@@ -1,0 +1,142 @@
+name: Cross-Platform CI (Windows + Linux)
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+    branches: [master, main]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  LAZARUS_VERSION: '4.4'
+  FPC_VERSION: '3.2.2'
+  LAZARUS_DIR: 'C:\lazarus'
+
+jobs:
+  windows-x64-x86:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache Lazarus ${{ env.LAZARUS_VERSION }} (Win64 + Win32 cross)
+        id: cache-lazarus
+        uses: actions/cache@v4
+        with:
+          path: C:\lazarus
+          key: lazarus-${{ env.LAZARUS_VERSION }}-fpc-${{ env.FPC_VERSION }}-win64-win32-v1
+
+      - name: Install Lazarus ${{ env.LAZARUS_VERSION }} (Win64 + Win32 cross)
+        if: steps.cache-lazarus.outputs.cache-hit != 'true'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $baseUrl = "https://sourceforge.net/projects/lazarus/files/Lazarus%20Windows%2064%20bits/Lazarus%20$($env:LAZARUS_VERSION)"
+          $win64Exe = Join-Path $env:RUNNER_TEMP "lazarus-$($env:LAZARUS_VERSION)-fpc-$($env:FPC_VERSION)-win64.exe"
+          $crossExe = Join-Path $env:RUNNER_TEMP "lazarus-$($env:LAZARUS_VERSION)-fpc-$($env:FPC_VERSION)-cross-i386-win32-win64.exe"
+
+          Invoke-WebRequest -Uri "$baseUrl/lazarus-$($env:LAZARUS_VERSION)-fpc-$($env:FPC_VERSION)-win64.exe/download" -OutFile $win64Exe
+          Start-Process -FilePath $win64Exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=$($env:LAZARUS_DIR)" -Wait
+
+          Invoke-WebRequest -Uri "$baseUrl/lazarus-$($env:LAZARUS_VERSION)-fpc-$($env:FPC_VERSION)-cross-i386-win32-win64.exe/download" -OutFile $crossExe
+          Start-Process -FilePath $crossExe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=$($env:LAZARUS_DIR)" -Wait
+
+      - name: Verify control pruning (-Preset minimal & -ScanDir tree-shaking)
+        run: |
+          .\build.bat -Arch x64 -Preset minimal
+          .\build.bat -Arch x64 -ScanDir examples\scada-studio
+          pwsh -NoProfile -File scripts\lfm-inspect.ps1 examples\scada-studio\forms\ScadaStudio.lfm build\lfm-inspect-pruned -Rebuild
+
+      - name: Build Win64 & Win32 DLLs, import libraries, widgets header, and SDK (lcl-all)
+        run: .\build.bat -Arch all -Preset lcl-all
+
+      - name: Run C++17 tests (x64 dynamic, x64 import-lib, x86 import-lib)
+        run: pwsh -NoProfile -File scripts\run-tests.ps1
+
+      - name: Verify C++17 workbench example (--inspect + --dark)
+        run: |
+          cmake -S examples\workbench -B build\workbench -A x64
+          cmake --build build\workbench --config Release
+          .\build\workbench\Release\lazcpp_workbench.exe --inspect build\workbench\preview.png
+          .\build\workbench\Release\lazcpp_workbench.exe --dark --inspect build\workbench\preview_dark.png
+
+      - name: Verify C++17 single-exe (lazcpp::sdk_embedded, /MT, zero DLL beside EXE)
+        run: |
+          cmake -S examples\single-exe -B build\single-exe -A x64
+          cmake --build build\single-exe --config Release
+          if (Test-Path build\single-exe\Release\lazcpp.dll) { throw 'Unexpected lazcpp.dll beside single-exe' }
+          .\build\single-exe\Release\lazcpp_single_exe.exe --inspect build\single-exe\preview.png
+          .\build\single-exe\Release\lazcpp_single_exe.exe --dark --inspect build\single-exe\preview_dark.png
+
+      - name: Verify pure .lfm ScadaStudio (5 tabs, zero-issue inspect + PNG)
+        run: pwsh -NoProfile -File scripts\lfm-inspect.ps1 examples\scada-studio\forms\ScadaStudio.lfm build\lfm-inspect
+
+      - name: Package Windows release archive
+        run: pwsh -NoProfile -File scripts\package.ps1
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: lazcpp-windows-artifacts
+          path: |
+            build/artifacts/*.zip
+            build/artifacts/*.zip.sha256
+            build/workbench/preview*.png
+            build/single-exe/preview*.png
+            build/lfm-inspect/*.png
+          if-no-files-found: error
+
+  linux-qt5-gtk2:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Lazarus, FPC, Qt5/GTK2 deps, and headless Xvfb tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            g++ cmake ninja-build python3 pkg-config \
+            lazarus lazarus-src fpc lcl-gtk2 lcl-qt5 \
+            libgtk2.0-dev libqt5pas-dev \
+            xvfb imagemagick scrot x11-utils fonts-wqy-zenhei
+
+      - name: Verify Linux pruning (--preset minimal & --scan-dir)
+        run: |
+          bash scripts/build-linux.sh --ws qt5 --preset minimal
+          bash scripts/build-linux.sh --ws qt5 --scan-dir examples/scada-studio
+
+      - name: Build, test, and inspect Linux Qt5 & GTK2 backends
+        run: |
+          bash scripts/test-linux.sh qt5
+          cmake -S examples/single-exe -B build/linux-single-exe -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/linux-single-exe
+          test ! -e build/linux-single-exe/liblazcpp.so
+          env -u WAYLAND_DISPLAY GDK_BACKEND=x11 QT_QPA_PLATFORM=xcb xvfb-run -a -s "-screen 0 1920x1080x24" \
+            ./build/linux-single-exe/lazcpp_single_exe --inspect build/linux-single-exe/preview.png
+          bash scripts/test-linux.sh gtk2
+
+      - name: Package Linux Qt5 & GTK2 release archives
+        run: |
+          bash scripts/package-linux.sh qt5
+          bash scripts/package-linux.sh gtk2
+
+      - name: Upload Linux artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: lazcpp-linux-artifacts
+          path: |
+            build/artifacts/*.tar.gz
+            build/artifacts/*.tar.gz.sha256
+            build/linux-test/qt5/workbench.png
+            build/linux-test/qt5/scada/*.png
+            build/linux-test/gtk2/workbench.png
+            build/linux-test/gtk2/scada/*.png
+            build/linux-single-exe/preview.png
+          if-no-files-found: error

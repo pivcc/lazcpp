@@ -1,0 +1,386 @@
+{
+  "version": 1,
+  "description": "Declarative public-method catalog for lazcpp. Single source of truth for src/laz_methods_gen.pas and include/lazcpp_widgets.hpp.",
+  "methods": [
+    {
+      "class": "TCustomEdit",
+      "applies_to": ["TEdit", "TLabeledEdit", "TMaskEdit", "TMemo"],
+      "feature": "core",
+      "name": "selectAll",
+      "id": "SelectAll",
+      "args": [],
+      "ret": "void",
+      "pascal": "TCustomEdit(Obj).SelectAll;"
+    },
+    {
+      "class": "TCustomEdit",
+      "applies_to": ["TEdit", "TLabeledEdit", "TMaskEdit", "TMemo"],
+      "feature": "core",
+      "name": "clearSelection",
+      "id": "ClearSelection",
+      "args": [],
+      "ret": "void",
+      "pascal": "TCustomEdit(Obj).ClearSelection;"
+    },
+    {
+      "class": "TCustomEdit",
+      "applies_to": ["TEdit", "TLabeledEdit", "TMaskEdit", "TMemo"],
+      "feature": "core",
+      "name": "copyToClipboard",
+      "id": "CopyToClipboard",
+      "args": [],
+      "ret": "void",
+      "pascal": "TCustomEdit(Obj).CopyToClipboard;"
+    },
+    {
+      "class": "TCustomEdit",
+      "applies_to": ["TEdit", "TLabeledEdit", "TMaskEdit", "TMemo"],
+      "feature": "core",
+      "name": "pasteFromClipboard",
+      "id": "PasteFromClipboard",
+      "args": [],
+      "ret": "void",
+      "pascal": "TCustomEdit(Obj).PasteFromClipboard;"
+    },
+    {
+      "class": "TCustomEdit",
+      "applies_to": ["TEdit", "TLabeledEdit", "TMaskEdit", "TMemo"],
+      "feature": "core",
+      "name": "undo",
+      "id": "Undo",
+      "args": [],
+      "ret": "void",
+      "pascal": "TCustomEdit(Obj).Undo;"
+    },
+    {
+      "class": "TCustomMemo",
+      "applies_to": ["TMemo"],
+      "feature": "core",
+      "name": "appendLine",
+      "id": "AppendLine",
+      "args": [{"name": "line", "type": "string"}],
+      "ret": "void",
+      "pascal": "TCustomMemo(Obj).Append(ArgS(0));"
+    },
+    {
+      "class": "TStringGrid",
+      "applies_to": ["TStringGrid"],
+      "feature": "grids",
+      "name": "autoSizeColumns",
+      "id": "AutoSizeColumns",
+      "args": [],
+      "ret": "void",
+      "pascal": "TStringGrid(Obj).AutoSizeColumns;"
+    },
+    {
+      "class": "TStringGrid",
+      "applies_to": ["TStringGrid"],
+      "feature": "grids",
+      "name": "autoSizeColumn",
+      "id": "AutoSizeColumn",
+      "args": [{"name": "col", "type": "int64"}],
+      "ret": "void",
+      "pascal": "TStringGrid(Obj).AutoSizeColumn(ArgI(0));"
+    },
+    {
+      "class": "TStringGrid",
+      "applies_to": ["TStringGrid"],
+      "feature": "grids",
+      "name": "sortColRow",
+      "id": "SortColRow",
+      "args": [{"name": "isColumn", "type": "bool"}, {"name": "index", "type": "int64"}],
+      "ret": "void",
+      "pascal": "TStringGrid(Obj).SortColRow(ArgB(0), ArgI(1));"
+    },
+    {
+      "class": "TStringGrid",
+      "applies_to": ["TStringGrid"],
+      "feature": "grids",
+      "name": "insertRowWithValues",
+      "id": "InsertRow",
+      "args": [{"name": "index", "type": "int64"}],
+      "ret": "void",
+      "pascal": "TStringGrid(Obj).InsertColRow(False, ArgI(0));"
+    },
+    {
+      "class": "TStringGrid",
+      "applies_to": ["TStringGrid"],
+      "feature": "grids",
+      "name": "deleteRow",
+      "id": "DeleteRow",
+      "args": [{"name": "index", "type": "int64"}],
+      "ret": "void",
+      "pascal": "TStringGrid(Obj).DeleteRow(ArgI(0));"
+    },
+    {
+      "class": "TStringGrid",
+      "applies_to": ["TStringGrid"],
+      "feature": "grids",
+      "name": "saveToCsvFile",
+      "id": "SaveToCSVFile",
+      "args": [{"name": "filePath", "type": "string"}],
+      "ret": "void",
+      "pascal": "TStringGrid(Obj).SaveToCSVFile(ArgS(0));"
+    },
+    {
+      "class": "TStringGrid",
+      "applies_to": ["TStringGrid"],
+      "feature": "grids",
+      "name": "loadFromCsvFile",
+      "id": "LoadFromCSVFile",
+      "args": [{"name": "filePath", "type": "string"}],
+      "ret": "void",
+      "pascal": "TStringGrid(Obj).LoadFromCSVFile(ArgS(0));"
+    },
+    {
+      "class": "TCheckListBox",
+      "applies_to": ["TCheckListBox"],
+      "feature": "ext",
+      "name": "setItemChecked",
+      "id": "SetItemChecked",
+      "args": [{"name": "index", "type": "int64"}, {"name": "checked", "type": "bool"}],
+      "ret": "void",
+      "pascal": "if (ArgI(0) >= 0) and (ArgI(0) < TCheckListBox(Obj).Count) then TCheckListBox(Obj).Checked[ArgI(0)] := ArgB(1);"
+    },
+    {
+      "class": "TCheckListBox",
+      "applies_to": ["TCheckListBox"],
+      "feature": "ext",
+      "name": "isItemChecked",
+      "id": "IsItemChecked",
+      "args": [{"name": "index", "type": "int64"}],
+      "ret": "bool",
+      "pascal": "if (ArgI(0) >= 0) and (ArgI(0) < TCheckListBox(Obj).Count) then RetB := TCheckListBox(Obj).Checked[ArgI(0)] else RetB := False;"
+    },
+    {
+      "class": "TCheckListBox",
+      "applies_to": ["TCheckListBox"],
+      "feature": "ext",
+      "name": "checkAll",
+      "id": "CheckAll",
+      "args": [{"name": "checked", "type": "bool"}],
+      "ret": "void",
+      "pascal": "if ArgB(0) then TCheckListBox(Obj).CheckAll(cbChecked) else TCheckListBox(Obj).CheckAll(cbUnchecked);"
+    },
+    {
+      "class": "TCheckGroup",
+      "applies_to": ["TCheckGroup"],
+      "feature": "ext",
+      "name": "setItemChecked",
+      "id": "SetItemChecked",
+      "args": [{"name": "index", "type": "int64"}, {"name": "checked", "type": "bool"}],
+      "ret": "void",
+      "pascal": "if (ArgI(0) >= 0) and (ArgI(0) < TCheckGroup(Obj).Items.Count) then TCheckGroup(Obj).Checked[ArgI(0)] := ArgB(1);"
+    },
+    {
+      "class": "TCheckGroup",
+      "applies_to": ["TCheckGroup"],
+      "feature": "ext",
+      "name": "isItemChecked",
+      "id": "IsItemChecked",
+      "args": [{"name": "index", "type": "int64"}],
+      "ret": "bool",
+      "pascal": "if (ArgI(0) >= 0) and (ArgI(0) < TCheckGroup(Obj).Items.Count) then RetB := TCheckGroup(Obj).Checked[ArgI(0)] else RetB := False;"
+    },
+    {
+      "class": "TProgressBar",
+      "applies_to": ["TProgressBar"],
+      "feature": "ext",
+      "name": "stepIt",
+      "id": "StepIt",
+      "args": [],
+      "ret": "void",
+      "pascal": "TProgressBar(Obj).StepIt;"
+    },
+    {
+      "class": "TProgressBar",
+      "applies_to": ["TProgressBar"],
+      "feature": "ext",
+      "name": "stepBy",
+      "id": "StepBy",
+      "args": [{"name": "delta", "type": "int64"}],
+      "ret": "void",
+      "pascal": "TProgressBar(Obj).StepBy(ArgI(0));"
+    },
+    {
+      "class": "TCustomTreeView",
+      "applies_to": ["TTreeView", "TShellTreeView"],
+      "feature": "grids",
+      "name": "fullExpand",
+      "id": "FullExpand",
+      "args": [],
+      "ret": "void",
+      "pascal": "TCustomTreeView(Obj).FullExpand;"
+    },
+    {
+      "class": "TCustomTreeView",
+      "applies_to": ["TTreeView", "TShellTreeView"],
+      "feature": "grids",
+      "name": "fullCollapse",
+      "id": "FullCollapse",
+      "args": [],
+      "ret": "void",
+      "pascal": "TCustomTreeView(Obj).FullCollapse;"
+    },
+    {
+      "class": "TCustomTreeView",
+      "applies_to": ["TTreeView", "TShellTreeView"],
+      "feature": "grids",
+      "name": "beginUpdate",
+      "id": "BeginUpdate",
+      "args": [],
+      "ret": "void",
+      "pascal": "TCustomTreeView(Obj).BeginUpdate;"
+    },
+    {
+      "class": "TCustomTreeView",
+      "applies_to": ["TTreeView", "TShellTreeView"],
+      "feature": "grids",
+      "name": "endUpdate",
+      "id": "EndUpdate",
+      "args": [],
+      "ret": "void",
+      "pascal": "TCustomTreeView(Obj).EndUpdate;"
+    },
+    {
+      "class": "TCustomListView",
+      "applies_to": ["TListView", "TShellListView"],
+      "feature": "grids",
+      "name": "beginUpdate",
+      "id": "BeginUpdate",
+      "args": [],
+      "ret": "void",
+      "pascal": "TCustomListView(Obj).BeginUpdate;"
+    },
+    {
+      "class": "TCustomListView",
+      "applies_to": ["TListView", "TShellListView"],
+      "feature": "grids",
+      "name": "endUpdate",
+      "id": "EndUpdate",
+      "args": [],
+      "ret": "void",
+      "pascal": "TCustomListView(Obj).EndUpdate;"
+    },
+    {
+      "class": "TCustomListView",
+      "applies_to": ["TListView", "TShellListView"],
+      "feature": "grids",
+      "name": "setItemCount",
+      "id": "SetItemCount",
+      "args": [{"name": "count", "type": "int64"}],
+      "ret": "void",
+      "pascal": "TCustomListView(Obj).Items.Count := ArgI(0);"
+    },
+    {
+      "class": "TShellTreeView",
+      "applies_to": ["TShellTreeView"],
+      "feature": "shell",
+      "name": "selectedPath",
+      "id": "GetPathFromSelected",
+      "args": [],
+      "ret": "string",
+      "pascal": "if TShellTreeView(Obj).Selected <> nil then RetS := TShellTreeView(Obj).GetPathFromNode(TShellTreeView(Obj).Selected) else RetS := '';"
+    },
+    {
+      "class": "TSynEdit",
+      "applies_to": ["TSynEdit"],
+      "feature": "synedit",
+      "name": "loadFromFile",
+      "id": "LoadFromFile",
+      "args": [{"name": "filePath", "type": "string"}],
+      "ret": "void",
+      "pascal": "TSynEdit(Obj).Lines.LoadFromFile(ArgS(0));"
+    },
+    {
+      "class": "TSynEdit",
+      "applies_to": ["TSynEdit"],
+      "feature": "synedit",
+      "name": "saveToFile",
+      "id": "SaveToFile",
+      "args": [{"name": "filePath", "type": "string"}],
+      "ret": "void",
+      "pascal": "TSynEdit(Obj).Lines.SaveToFile(ArgS(0));"
+    },
+    {
+      "class": "TSynEdit",
+      "applies_to": ["TSynEdit"],
+      "feature": "synedit",
+      "name": "gotoLine",
+      "id": "GotoLine",
+      "args": [{"name": "lineNumber", "type": "int64"}],
+      "ret": "void",
+      "pascal": "TSynEdit(Obj).CaretY := ArgI(0);"
+    },
+    {
+      "class": "TSynEdit",
+      "applies_to": ["TSynEdit"],
+      "feature": "synedit",
+      "name": "clearAll",
+      "id": "ClearAll",
+      "args": [],
+      "ret": "void",
+      "pascal": "TSynEdit(Obj).ClearAll;"
+    },
+    {
+      "class": "TChart",
+      "applies_to": ["TChart"],
+      "feature": "tachart",
+      "name": "addSeries",
+      "id": "AddSeries",
+      "args": [{"name": "series", "type": "obj"}],
+      "ret": "void",
+      "pascal": "if (ArgObj(0) <> nil) and (TObject(ArgObj(0)) is TBasicChartSeries) then TChart(Obj).AddSeries(TBasicChartSeries(ArgObj(0)));"
+    },
+    {
+      "class": "TChart",
+      "applies_to": ["TChart"],
+      "feature": "tachart",
+      "name": "clearSeries",
+      "id": "ClearSeries",
+      "args": [],
+      "ret": "void",
+      "pascal": "TChart(Obj).ClearSeries;"
+    },
+    {
+      "class": "TChart",
+      "applies_to": ["TChart"],
+      "feature": "tachart",
+      "name": "zoomFull",
+      "id": "ZoomFull",
+      "args": [],
+      "ret": "void",
+      "pascal": "TChart(Obj).ZoomFull;"
+    },
+    {
+      "class": "TChartSeries",
+      "applies_to": ["TLineSeries", "TBarSeries", "TAreaSeries", "TPieSeries"],
+      "feature": "tachart",
+      "name": "addXY",
+      "id": "AddXY",
+      "args": [{"name": "x", "type": "double"}, {"name": "y", "type": "double"}, {"name": "label", "type": "string", "default": "\"\""}],
+      "ret": "int64",
+      "pascal": "RetI := TChartSeries(Obj).AddXY(ArgF(0), ArgF(1), ArgS(2));"
+    },
+    {
+      "class": "TChartSeries",
+      "applies_to": ["TLineSeries", "TBarSeries", "TAreaSeries", "TPieSeries"],
+      "feature": "tachart",
+      "name": "clear",
+      "id": "Clear",
+      "args": [],
+      "ret": "void",
+      "pascal": "TChartSeries(Obj).Clear;"
+    },
+    {
+      "class": "TChartSeries",
+      "applies_to": ["TLineSeries", "TBarSeries", "TAreaSeries", "TPieSeries"],
+      "feature": "tachart",
+      "name": "count",
+      "id": "Count",
+      "args": [],
+      "ret": "int64",
+      "pascal": "RetI := TChartSeries(Obj).Count;"
+    }
+  ]
+}

@@ -1,0 +1,38 @@
+* text=auto eol=lf
+
+# Shell scripts & Unix/CMake/YAML/Source/Docs strictly LF
+*.sh        text eol=lf
+*.py        text eol=lf
+*.cmake     text eol=lf
+CMakeLists.txt text eol=lf
+*.yml       text eol=lf
+*.yaml      text eol=lf
+*.json      text eol=lf
+*.pas       text eol=lf
+*.inc       text eol=lf
+*.lpr       text eol=lf
+*.lpi       text eol=lf
+*.lfm       text eol=lf
+*.h         text eol=lf
+*.hpp       text eol=lf
+*.c         text eol=lf
+*.cpp       text eol=lf
+*.md        text eol=lf
+*.ps1       text eol=lf
+VERSION     text eol=lf
+
+# Windows batch files strictly CRLF
+*.bat       text eol=crlf
+*.cmd       text eol=crlf
+
+# Binary files
+*.png       binary
+*.ico       binary
+*.bmp       binary
+*.dll       binary
+*.exe       binary
+*.lib       binary
+*.so        binary
+*.a         binary
+*.zip       binary
+*.gz        binary

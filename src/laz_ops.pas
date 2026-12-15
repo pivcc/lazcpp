@@ -1,0 +1,1540 @@
+unit laz_ops;
+
+{$mode objfpc}{$H+}
+{$I laz_abi.inc}
+{$IFDEF LAZ_USE_GENERATED_FEATURES}{$I laz_active_features.inc}{$ELSE}{$I laz_features.inc}{$ENDIF}
+
+interface
+
+uses
+  {$IFDEF MSWINDOWS}Windows,{$ENDIF}
+  {$IFDEF LCLQT5}qtobjects,{$ENDIF}
+  Classes, SysUtils, Types, SyncObjs, DateUtils, Clipbrd, Graphics, GraphType, Controls, Forms,
+  ExtCtrls, ComCtrls, Dialogs, Menus
+  {$IFDEF LAZ_FEAT_GRIDS}, Grids, ValEdit{$ENDIF}
+  {$IFDEF LAZ_FEAT_DATETIME}, DateTimePicker{$ENDIF},
+  InterfaceBase, LCLProc, LCLType, laz_types;
+
+// Application & UI thread dispatch
+procedure laz_app_init; LAZ_CALL;
+procedure laz_app_run; LAZ_CALL;
+procedure laz_app_terminate; LAZ_CALL;
+procedure laz_app_process_messages; LAZ_CALL;
+procedure laz_app_set_title(Title: PChar); LAZ_CALL;
+function laz_app_get_title: PChar; LAZ_CALL;
+function laz_app_create_form: TLazHandle; LAZ_CALL;
+function laz_app_main_form: TLazHandle; LAZ_CALL;
+function laz_is_ui_thread: Int32; LAZ_CALL;
+function laz_run_on_ui(TaskCb: TLazUiTaskCb; UserData: Pointer): Int32; LAZ_CALL;
+function laz_post_to_ui(TaskCb: TLazUiTaskCb; UserData: Pointer; Dtor: TLazDtorCb): Int32; LAZ_CALL;
+
+// Dialogs & Clipboard
+procedure laz_show_message(Msg: PChar); LAZ_CALL;
+function laz_message_dlg(Msg: PChar; DlgType: Int32; ButtonsMask: UInt32): Int32; LAZ_CALL;
+function laz_dialog_execute(DlgObj: TLazHandle): Int32; LAZ_CALL;
+function laz_clipboard_get_text: PChar; LAZ_CALL;
+procedure laz_clipboard_set_text(Text: PChar); LAZ_CALL;
+
+// Object, Component, Control, WinControl, Form
+function laz_class_name(Obj: TLazHandle): PChar; LAZ_CALL;
+function laz_inherits_from(Obj: TLazHandle; ClassName: PChar): Int32; LAZ_CALL;
+function laz_find_component(Root: TLazHandle; Name: PChar): TLazHandle; LAZ_CALL;
+function laz_component_count(Root: TLazHandle): Int32; LAZ_CALL;
+function laz_component_at(Root: TLazHandle; Index: Int32): TLazHandle; LAZ_CALL;
+procedure laz_set_parent(Ctrl, Parent: TLazHandle); LAZ_CALL;
+function laz_get_parent(Ctrl: TLazHandle): TLazHandle; LAZ_CALL;
+procedure laz_set_bounds(Ctrl: TLazHandle; Left, Top, Width, Height: Int32); LAZ_CALL;
+procedure laz_get_bounds(Ctrl: TLazHandle; out Left, Top, Width, Height: Int32); LAZ_CALL;
+procedure laz_get_client_size(Ctrl: TLazHandle; out Width, Height: Int32); LAZ_CALL;
+procedure laz_set_client_size(Ctrl: TLazHandle; Width, Height: Int32); LAZ_CALL;
+function laz_get_hwnd(WinCtrl: TLazHandle): PtrUInt; LAZ_CALL;
+procedure laz_show(Ctrl: TLazHandle); LAZ_CALL;
+procedure laz_hide(Ctrl: TLazHandle); LAZ_CALL;
+procedure laz_focus(WinCtrl: TLazHandle); LAZ_CALL;
+function laz_focused(WinCtrl: TLazHandle): Int32; LAZ_CALL;
+procedure laz_invalidate(Ctrl: TLazHandle); LAZ_CALL;
+procedure laz_repaint(Ctrl: TLazHandle); LAZ_CALL;
+procedure laz_bring_to_front(Ctrl: TLazHandle); LAZ_CALL;
+procedure laz_send_to_back(Ctrl: TLazHandle); LAZ_CALL;
+function laz_control_count(WinCtrl: TLazHandle): Int32; LAZ_CALL;
+function laz_control_at(WinCtrl: TLazHandle; Index: Int32): TLazHandle; LAZ_CALL;
+function laz_form_show_modal(FormObj: TLazHandle): Int32; LAZ_CALL;
+procedure laz_form_close(FormObj: TLazHandle); LAZ_CALL;
+procedure laz_button_click(BtnObj: TLazHandle); LAZ_CALL;
+
+// TStrings operations
+function laz_strings_count(Strs: TLazHandle): Int32; LAZ_CALL;
+function laz_strings_get(Strs: TLazHandle; Index: Int32): PChar; LAZ_CALL;
+procedure laz_strings_set(Strs: TLazHandle; Index: Int32; Value: PChar); LAZ_CALL;
+function laz_strings_add(Strs: TLazHandle; Value: PChar): Int32; LAZ_CALL;
+procedure laz_strings_insert(Strs: TLazHandle; Index: Int32; Value: PChar); LAZ_CALL;
+procedure laz_strings_delete(Strs: TLazHandle; Index: Int32); LAZ_CALL;
+procedure laz_strings_clear(Strs: TLazHandle); LAZ_CALL;
+function laz_strings_index_of(Strs: TLazHandle; Value: PChar): Int32; LAZ_CALL;
+function laz_strings_get_text(Strs: TLazHandle): PChar; LAZ_CALL;
+procedure laz_strings_set_text(Strs: TLazHandle; Value: PChar); LAZ_CALL;
+
+// StringGrid & ValueListEditor
+function laz_grid_get_cell(Grid: TLazHandle; Col, Row: Int32): PChar; LAZ_CALL;
+procedure laz_grid_set_cell(Grid: TLazHandle; Col, Row: Int32; Value: PChar); LAZ_CALL;
+procedure laz_grid_set_col_width(Grid: TLazHandle; Col, WidthPx: Int32); LAZ_CALL;
+procedure laz_grid_set_row_height(Grid: TLazHandle; Row, HeightPx: Int32); LAZ_CALL;
+procedure laz_grid_clear(Grid: TLazHandle); LAZ_CALL;
+procedure laz_vle_set_value(Vle: TLazHandle; Key, Value: PChar); LAZ_CALL;
+function laz_vle_get_value(Vle: TLazHandle; Key: PChar): PChar; LAZ_CALL;
+
+// TreeView
+function laz_tree_add_root(Tree: TLazHandle; Text: PChar): TLazHandle; LAZ_CALL;
+function laz_tree_add_child(Tree, ParentNode: TLazHandle; Text: PChar): TLazHandle; LAZ_CALL;
+function laz_tree_node_get_text(Node: TLazHandle): PChar; LAZ_CALL;
+procedure laz_tree_node_set_text(Node: TLazHandle; Text: PChar); LAZ_CALL;
+procedure laz_tree_node_expand(Node: TLazHandle; Recurse: Int32); LAZ_CALL;
+procedure laz_tree_node_collapse(Node: TLazHandle; Recurse: Int32); LAZ_CALL;
+procedure laz_tree_node_delete(Node: TLazHandle); LAZ_CALL;
+function laz_tree_count(Tree: TLazHandle): Int32; LAZ_CALL;
+procedure laz_tree_clear(Tree: TLazHandle); LAZ_CALL;
+function laz_tree_selected(Tree: TLazHandle): TLazHandle; LAZ_CALL;
+procedure laz_tree_set_selected(Tree, Node: TLazHandle); LAZ_CALL;
+procedure laz_tree_full_expand(Tree: TLazHandle); LAZ_CALL;
+procedure laz_tree_full_collapse(Tree: TLazHandle); LAZ_CALL;
+
+// ListView
+function laz_lv_add_column(Lv: TLazHandle; Caption: PChar; WidthPx: Int32): TLazHandle; LAZ_CALL;
+function laz_lv_add_item(Lv: TLazHandle; Caption: PChar): TLazHandle; LAZ_CALL;
+function laz_lv_item_get_caption(Item: TLazHandle): PChar; LAZ_CALL;
+procedure laz_lv_item_set_caption(Item: TLazHandle; Caption: PChar); LAZ_CALL;
+procedure laz_lv_item_add_sub(Item: TLazHandle; SubText: PChar); LAZ_CALL;
+function laz_lv_item_get_sub(Item: TLazHandle; Index: Int32): PChar; LAZ_CALL;
+function laz_lv_item_get_checked(Item: TLazHandle): Int32; LAZ_CALL;
+procedure laz_lv_item_set_checked(Item: TLazHandle; Checked: Int32); LAZ_CALL;
+function laz_lv_count(Lv: TLazHandle): Int32; LAZ_CALL;
+function laz_lv_selected(Lv: TLazHandle): TLazHandle; LAZ_CALL;
+procedure laz_lv_clear(Lv: TLazHandle); LAZ_CALL;
+
+// PageControl, Menus, ToolBar, StatusBar
+function laz_pc_add_tab(Pc: TLazHandle; Caption: PChar): TLazHandle; LAZ_CALL;
+function laz_pc_page_count(Pc: TLazHandle): Int32; LAZ_CALL;
+function laz_pc_get_active_index(Pc: TLazHandle): Int32; LAZ_CALL;
+procedure laz_pc_set_active_index(Pc: TLazHandle; Index: Int32); LAZ_CALL;
+function laz_menu_add_item(MenuOrItem: TLazHandle; Caption: PChar): TLazHandle; LAZ_CALL;
+procedure laz_menu_set_shortcut(Item: TLazHandle; ShortCutText: PChar); LAZ_CALL;
+procedure laz_menu_clear(MenuOrItem: TLazHandle); LAZ_CALL;
+procedure laz_menu_popup(PopupMenu: TLazHandle; X, Y: Int32); LAZ_CALL;
+function laz_toolbar_add_button(Bar: TLazHandle; Caption: PChar; Style: Int32): TLazHandle; LAZ_CALL;
+function laz_statusbar_add_panel(Bar: TLazHandle; Text: PChar; WidthPx: Int32): TLazHandle; LAZ_CALL;
+
+// Canvas, Image, DateTimePicker, TrayIcon
+procedure laz_canvas_move_to(CanvasObj: TLazHandle; X, Y: Int32); LAZ_CALL;
+procedure laz_canvas_line_to(CanvasObj: TLazHandle; X, Y: Int32); LAZ_CALL;
+procedure laz_canvas_rectangle(CanvasObj: TLazHandle; X1, Y1, X2, Y2: Int32); LAZ_CALL;
+procedure laz_canvas_ellipse(CanvasObj: TLazHandle; X1, Y1, X2, Y2: Int32); LAZ_CALL;
+procedure laz_canvas_text_out(CanvasObj: TLazHandle; X, Y: Int32; Text: PChar); LAZ_CALL;
+procedure laz_canvas_set_pen(CanvasObj: TLazHandle; Color: UInt32; Width, Style: Int32); LAZ_CALL;
+procedure laz_canvas_set_brush(CanvasObj: TLazHandle; Color: UInt32; Style: Int32); LAZ_CALL;
+procedure laz_canvas_set_font(CanvasObj: TLazHandle; Name: PChar; Size: Int32; Color: UInt32; Bold: Int32); LAZ_CALL;
+procedure laz_canvas_polyline(CanvasObj: TLazHandle; XyPairs: PInt32; PointCount, Closed: Int32); LAZ_CALL;
+function laz_canvas_blit_rgba(CanvasObj: TLazHandle; X, Y, Width, Height: Int32;
+  Rgba: PByte; StrideBytes: Int32): Int32; LAZ_CALL;
+function laz_image_load_file(ImgObj: TLazHandle; FilePath: PChar): Int32; LAZ_CALL;
+function laz_dtp_get_unix(DtpObj: TLazHandle): Int64; LAZ_CALL;
+procedure laz_dtp_set_unix(DtpObj: TLazHandle; UnixTime: Int64); LAZ_CALL;
+procedure laz_tray_show_balloon(TrayObj: TLazHandle); LAZ_CALL;
+
+implementation
+
+type
+  TControlAccess = class(TControl);
+  {$IFDEF LAZ_FEAT_GRIDS}
+  TCustomGridAccess = class(TCustomGrid);
+  {$ENDIF}
+  TCustomListViewAccess = class(TCustomListView);
+
+  TUiSyncRunner = class
+  public
+    Cb: TLazUiTaskCb;
+    UserData: Pointer;
+    procedure Exec;
+  end;
+
+  PLazAsyncTask = ^TLazAsyncTask;
+  TLazAsyncTask = record
+    Cb: TLazUiTaskCb;
+    UserData: Pointer;
+    Dtor: TLazDtorCb;
+  end;
+
+  TAsyncDispatcher = class
+  public
+    procedure HandleAsync(Data: PtrInt);
+  end;
+
+var
+  GMainThreadId: TThreadID = 0;
+  GAsyncLock: SyncObjs.TCriticalSection = nil;
+  GAsyncPending: TFPList = nil;
+  GAsyncDispatcher: TAsyncDispatcher = nil;
+  {$IFDEF MSWINDOWS}
+  GAppOwnerHwnd: HWND = 0;
+  {$ENDIF}
+
+procedure TUiSyncRunner.Exec;
+begin
+  if Assigned(Cb) then
+    Cb(UserData);
+end;
+
+procedure TAsyncDispatcher.HandleAsync(Data: PtrInt);
+var
+  Node: PLazAsyncTask;
+  Idx: Integer;
+  Found: Boolean;
+begin
+  Node := PLazAsyncTask(Data);
+  if Node = nil then Exit;
+  Found := False;
+  if (GAsyncLock <> nil) and (GAsyncPending <> nil) then
+  begin
+    GAsyncLock.Acquire;
+    try
+      Idx := GAsyncPending.IndexOf(Node);
+      if Idx >= 0 then
+      begin
+        GAsyncPending.Delete(Idx);
+        Found := True;
+      end;
+    finally
+      GAsyncLock.Release;
+    end;
+  end;
+  if not Found then Exit;
+  try
+    if Assigned(Node^.Cb) then
+      Node^.Cb(Node^.UserData);
+  finally
+    if Assigned(Node^.Dtor) then
+    begin
+      try
+        Node^.Dtor(Node^.UserData);
+      except
+      end;
+    end;
+    Dispose(Node);
+  end;
+end;
+
+procedure laz_app_init; LAZ_CALL;
+begin
+  LazClearError;
+  GMainThreadId := GetCurrentThreadId;
+  try
+    {$IFDEF MSWINDOWS}
+    {$PUSH}{$WARN 5044 OFF}
+    // In DLL mode (IsLibrary = True), LCL's TWin32WidgetSet skips CreateAppHandle.
+    // Creating a hidden owner HWND and registering it as WidgetSet.AppHandle prevents
+    // Win32 error 1406 (ERROR_TLW_WITH_WSCHILD) in controls such as TStatusBar.
+    if (WidgetSet <> nil) and (WidgetSet.AppHandle = 0) then
+    begin
+      GAppOwnerHwnd := Windows.CreateWindowExW(
+        0, 'STATIC', 'lazcpp_app', WS_POPUP,
+        0, 0, 0, 0, 0, 0, HInstance, nil);
+      if GAppOwnerHwnd <> 0 then
+        WidgetSet.AppHandle := GAppOwnerHwnd;
+    end;
+    Application.MainFormOnTaskBar := True;
+    {$POP}
+    {$ENDIF}
+    Application.Scaled := True;
+    Application.Initialize;
+    {$IFDEF LCLQT5}
+    // Pre-initialize lazy Qt5 device contexts while QApplication is live so
+    // TQtWidgetSet.Destroy does not construct a QPixmap/QPainter during .so teardown.
+    QtDefaultContext;
+    QtScreenContext;
+    {$ENDIF}
+  except
+    on E: Exception do
+      LazSetError(LAZ_ERR_EXCEPTION, E.Message);
+  end;
+end;
+
+procedure laz_app_run; LAZ_CALL;
+begin
+  LazClearError;
+  try
+    Application.Run;
+  except
+    on E: Exception do
+      LazSetError(LAZ_ERR_EXCEPTION, E.Message);
+  end;
+end;
+
+procedure laz_app_terminate; LAZ_CALL;
+begin
+  LazClearError;
+  Application.Terminate;
+end;
+
+procedure laz_app_process_messages; LAZ_CALL;
+begin
+  LazClearError;
+  try
+    Application.ProcessMessages;
+  except
+    on E: Exception do
+      LazSetError(LAZ_ERR_EXCEPTION, E.Message);
+  end;
+end;
+
+procedure laz_app_set_title(Title: PChar); LAZ_CALL;
+begin
+  if Title <> nil then
+    Application.Title := string(Title)
+  else
+    Application.Title := '';
+end;
+
+function laz_app_get_title: PChar; LAZ_CALL;
+begin
+  Result := LazRetStr(Application.Title);
+end;
+
+function laz_app_create_form: TLazHandle; LAZ_CALL;
+var
+  F: TForm;
+begin
+  Result := nil;
+  LazClearError;
+  try
+    Application.CreateForm(TForm, F);
+    Result := F;
+  except
+    on E: Exception do
+      LazSetError(LAZ_ERR_EXCEPTION, E.Message);
+  end;
+end;
+
+function laz_app_main_form: TLazHandle; LAZ_CALL;
+begin
+  Result := Application.MainForm;
+end;
+
+function laz_is_ui_thread: Int32; LAZ_CALL;
+begin
+  if (GMainThreadId <> 0) and (GetCurrentThreadId = GMainThreadId) then
+    Result := 1
+  else if GetCurrentThreadId = MainThreadID then
+    Result := 1
+  else
+    Result := 0;
+end;
+
+function laz_run_on_ui(TaskCb: TLazUiTaskCb; UserData: Pointer): Int32; LAZ_CALL;
+var
+  Runner: TUiSyncRunner;
+begin
+  LazClearError;
+  if not Assigned(TaskCb) then
+    Exit(LAZ_ERR_INVALID);
+  try
+    if laz_is_ui_thread <> 0 then
+    begin
+      TaskCb(UserData);
+      Exit(LAZ_OK);
+    end;
+    Runner := TUiSyncRunner.Create;
+    try
+      Runner.Cb := TaskCb;
+      Runner.UserData := UserData;
+      TThread.Synchronize(nil, @Runner.Exec);
+    finally
+      Runner.Free;
+    end;
+    Result := LAZ_OK;
+  except
+    on E: Exception do
+    begin
+      LazSetError(LAZ_ERR_EXCEPTION, E.Message);
+      Result := LAZ_ERR_EXCEPTION;
+    end;
+  end;
+end;
+
+function laz_post_to_ui(TaskCb: TLazUiTaskCb; UserData: Pointer; Dtor: TLazDtorCb): Int32; LAZ_CALL;
+var
+  Node: PLazAsyncTask;
+begin
+  LazClearError;
+  if not Assigned(TaskCb) then
+  begin
+    if Assigned(Dtor) then Dtor(UserData);
+    Exit(LAZ_ERR_INVALID);
+  end;
+  if (GAsyncLock = nil) or (GAsyncPending = nil) or (GAsyncDispatcher = nil) then
+  begin
+    if Assigned(Dtor) then Dtor(UserData);
+    LazSetError(LAZ_ERR_INVALID, 'laz_post_to_ui: async dispatcher unavailable');
+    Exit(LAZ_ERR_INVALID);
+  end;
+  New(Node);
+  Node^.Cb := TaskCb;
+  Node^.UserData := UserData;
+  Node^.Dtor := Dtor;
+  try
+    GAsyncLock.Acquire;
+    try
+      GAsyncPending.Add(Node);
+    finally
+      GAsyncLock.Release;
+    end;
+    Application.QueueAsyncCall(@GAsyncDispatcher.HandleAsync, PtrInt(Node));
+    Result := LAZ_OK;
+  except
+    on E: Exception do
+    begin
+      GAsyncLock.Acquire;
+      try
+        GAsyncPending.Remove(Node);
+      finally
+        GAsyncLock.Release;
+      end;
+      if Assigned(Dtor) then
+      begin
+        try Dtor(UserData); except end;
+      end;
+      Dispose(Node);
+      LazSetError(LAZ_ERR_EXCEPTION, E.Message);
+      Result := LAZ_ERR_EXCEPTION;
+    end;
+  end;
+end;
+
+procedure laz_show_message(Msg: PChar); LAZ_CALL;
+begin
+  if Msg <> nil then
+    ShowMessage(string(Msg))
+  else
+    ShowMessage('');
+end;
+
+function laz_message_dlg(Msg: PChar; DlgType: Int32; ButtonsMask: UInt32): Int32; LAZ_CALL;
+var
+  Btns: TMsgDlgButtons;
+  B: TMsgDlgBtn;
+  DT: TMsgDlgType;
+begin
+  Btns := [];
+  for B := Low(TMsgDlgBtn) to High(TMsgDlgBtn) do
+    if (ButtonsMask and (UInt32(1) shl Ord(B))) <> 0 then
+      Include(Btns, B);
+  if (DlgType >= Ord(Low(TMsgDlgType))) and (DlgType <= Ord(High(TMsgDlgType))) then
+    DT := TMsgDlgType(DlgType)
+  else
+    DT := mtInformation;
+  if Msg <> nil then
+    Result := MessageDlg(string(Msg), DT, Btns, 0)
+  else
+    Result := MessageDlg('', DT, Btns, 0);
+end;
+
+function laz_dialog_execute(DlgObj: TLazHandle): Int32; LAZ_CALL;
+begin
+  Result := 0;
+  LazClearError;
+  if DlgObj = nil then Exit;
+  try
+    if TObject(DlgObj) is TCommonDialog then
+    begin
+      if TCommonDialog(DlgObj).Execute then Result := 1;
+    end
+    else if TObject(DlgObj) is TCustomTaskDialog then
+    begin
+      if TCustomTaskDialog(DlgObj).Execute then Result := 1;
+    end;
+  except
+    on E: Exception do
+      LazSetError(LAZ_ERR_EXCEPTION, E.Message);
+  end;
+end;
+
+function laz_clipboard_get_text: PChar; LAZ_CALL;
+begin
+  Result := LazRetStr(Clipboard.AsText);
+end;
+
+procedure laz_clipboard_set_text(Text: PChar); LAZ_CALL;
+begin
+  if Text <> nil then
+    Clipboard.AsText := string(Text)
+  else
+    Clipboard.AsText := '';
+end;
+
+function laz_class_name(Obj: TLazHandle): PChar; LAZ_CALL;
+begin
+  if Obj = nil then Exit(PChar(''));
+  Result := LazRetStr(TObject(Obj).ClassName);
+end;
+
+function laz_inherits_from(Obj: TLazHandle; ClassName: PChar): Int32; LAZ_CALL;
+var
+  C: TClass;
+  TargetName: string;
+begin
+  Result := 0;
+  if (Obj = nil) or (ClassName = nil) then Exit;
+  TargetName := string(ClassName);
+  C := TObject(Obj).ClassType;
+  while C <> nil do
+  begin
+    if SameText(C.ClassName, TargetName) then
+      Exit(1);
+    C := C.ClassParent;
+  end;
+end;
+
+function laz_find_component(Root: TLazHandle; Name: PChar): TLazHandle; LAZ_CALL;
+begin
+  Result := nil;
+  if (Root = nil) or (Name = nil) then Exit;
+  if TObject(Root) is TComponent then
+    Result := TComponent(Root).FindComponent(string(Name));
+end;
+
+function laz_component_count(Root: TLazHandle): Int32; LAZ_CALL;
+begin
+  Result := 0;
+  if (Root <> nil) and (TObject(Root) is TComponent) then
+    Result := TComponent(Root).ComponentCount;
+end;
+
+function laz_component_at(Root: TLazHandle; Index: Int32): TLazHandle; LAZ_CALL;
+var
+  C: TComponent;
+begin
+  Result := nil;
+  if (Root <> nil) and (TObject(Root) is TComponent) then
+  begin
+    C := TComponent(Root);
+    if (Index >= 0) and (Index < C.ComponentCount) then
+      Result := C.Components[Index];
+  end;
+end;
+
+procedure laz_set_parent(Ctrl, Parent: TLazHandle); LAZ_CALL;
+begin
+  LazClearError;
+  try
+    if (Ctrl <> nil) and (TObject(Ctrl) is TControl) then
+    begin
+      if (Parent <> nil) and (TObject(Parent) is TWinControl) then
+        TControl(Ctrl).Parent := TWinControl(Parent)
+      else
+        TControl(Ctrl).Parent := nil;
+    end;
+  except
+    on E: Exception do
+      LazSetError(LAZ_ERR_EXCEPTION, E.Message);
+  end;
+end;
+
+function laz_get_parent(Ctrl: TLazHandle): TLazHandle; LAZ_CALL;
+begin
+  Result := nil;
+  if (Ctrl <> nil) and (TObject(Ctrl) is TControl) then
+    Result := TControl(Ctrl).Parent;
+end;
+
+procedure laz_set_bounds(Ctrl: TLazHandle; Left, Top, Width, Height: Int32); LAZ_CALL;
+begin
+  LazClearError;
+  try
+    if (Ctrl <> nil) and (TObject(Ctrl) is TControl) then
+      TControl(Ctrl).SetBounds(Left, Top, Width, Height);
+  except
+    on E: Exception do
+      LazSetError(LAZ_ERR_EXCEPTION, E.Message);
+  end;
+end;
+
+procedure laz_get_bounds(Ctrl: TLazHandle; out Left, Top, Width, Height: Int32); LAZ_CALL;
+var
+  C: TControl;
+begin
+  Left := 0; Top := 0; Width := 0; Height := 0;
+  if (Ctrl <> nil) and (TObject(Ctrl) is TControl) then
+  begin
+    C := TControl(Ctrl);
+    Left := C.Left;
+    Top := C.Top;
+    Width := C.Width;
+    Height := C.Height;
+  end;
+end;
+
+procedure laz_get_client_size(Ctrl: TLazHandle; out Width, Height: Int32); LAZ_CALL;
+var
+  C: TControl;
+begin
+  Width := 0; Height := 0;
+  if (Ctrl <> nil) and (TObject(Ctrl) is TControl) then
+  begin
+    C := TControl(Ctrl);
+    Width := C.ClientWidth;
+    Height := C.ClientHeight;
+  end;
+end;
+
+procedure laz_set_client_size(Ctrl: TLazHandle; Width, Height: Int32); LAZ_CALL;
+var
+  C: TControl;
+begin
+  LazClearError;
+  try
+    if (Ctrl <> nil) and (TObject(Ctrl) is TControl) then
+    begin
+      C := TControl(Ctrl);
+      C.ClientWidth := Width;
+      C.ClientHeight := Height;
+    end;
+  except
+    on E: Exception do
+      LazSetError(LAZ_ERR_EXCEPTION, E.Message);
+  end;
+end;
+
+function laz_get_hwnd(WinCtrl: TLazHandle): PtrUInt; LAZ_CALL;
+begin
+  Result := 0;
+  LazClearError;
+  try
+    if (WinCtrl <> nil) and (TObject(WinCtrl) is TWinControl) then
+      Result := PtrUInt(TWinControl(WinCtrl).Handle);
+  except
+    on E: Exception do
+      LazSetError(LAZ_ERR_EXCEPTION, E.Message);
+  end;
+end;
+
+procedure laz_show(Ctrl: TLazHandle); LAZ_CALL;
+begin
+  LazClearError;
+  try
+    if (Ctrl <> nil) and (TObject(Ctrl) is TControl) then
+      TControl(Ctrl).Show;
+  except
+    on E: Exception do
+      LazSetError(LAZ_ERR_EXCEPTION, E.Message);
+  end;
+end;
+
+procedure laz_hide(Ctrl: TLazHandle); LAZ_CALL;
+begin
+  LazClearError;
+  try
+    if (Ctrl <> nil) and (TObject(Ctrl) is TControl) then
+      TControl(Ctrl).Hide;
+  except
+    on E: Exception do
+      LazSetError(LAZ_ERR_EXCEPTION, E.Message);
+  end;
+end;
+
+procedure laz_focus(WinCtrl: TLazHandle); LAZ_CALL;
+begin
+  if (WinCtrl <> nil) and (TObject(WinCtrl) is TWinControl) then
+    if TWinControl(WinCtrl).CanFocus then
+      TWinControl(WinCtrl).SetFocus;
+end;
+
+function laz_focused(WinCtrl: TLazHandle): Int32; LAZ_CALL;
+begin
+  Result := 0;
+  if (WinCtrl <> nil) and (TObject(WinCtrl) is TWinControl) then
+    if TWinControl(WinCtrl).Focused then Result := 1;
+end;
+
+procedure laz_invalidate(Ctrl: TLazHandle); LAZ_CALL;
+begin
+  if (Ctrl <> nil) and (TObject(Ctrl) is TControl) then
+    TControl(Ctrl).Invalidate;
+end;
+
+procedure laz_repaint(Ctrl: TLazHandle); LAZ_CALL;
+begin
+  if (Ctrl <> nil) and (TObject(Ctrl) is TControl) then
+    TControl(Ctrl).Repaint;
+end;
+
+procedure laz_bring_to_front(Ctrl: TLazHandle); LAZ_CALL;
+begin
+  if (Ctrl <> nil) and (TObject(Ctrl) is TControl) then
+    TControl(Ctrl).BringToFront;
+end;
+
+procedure laz_send_to_back(Ctrl: TLazHandle); LAZ_CALL;
+begin
+  if (Ctrl <> nil) and (TObject(Ctrl) is TControl) then
+    TControl(Ctrl).SendToBack;
+end;
+
+function laz_control_count(WinCtrl: TLazHandle): Int32; LAZ_CALL;
+begin
+  Result := 0;
+  if (WinCtrl <> nil) and (TObject(WinCtrl) is TWinControl) then
+    Result := TWinControl(WinCtrl).ControlCount;
+end;
+
+function laz_control_at(WinCtrl: TLazHandle; Index: Int32): TLazHandle; LAZ_CALL;
+var
+  W: TWinControl;
+begin
+  Result := nil;
+  if (WinCtrl <> nil) and (TObject(WinCtrl) is TWinControl) then
+  begin
+    W := TWinControl(WinCtrl);
+    if (Index >= 0) and (Index < W.ControlCount) then
+      Result := W.Controls[Index];
+  end;
+end;
+
+function laz_form_show_modal(FormObj: TLazHandle): Int32; LAZ_CALL;
+begin
+  Result := mrNone;
+  LazClearError;
+  try
+    if (FormObj <> nil) and (TObject(FormObj) is TCustomForm) then
+      Result := TCustomForm(FormObj).ShowModal;
+  except
+    on E: Exception do
+      LazSetError(LAZ_ERR_EXCEPTION, E.Message);
+  end;
+end;
+
+procedure laz_form_close(FormObj: TLazHandle); LAZ_CALL;
+begin
+  LazClearError;
+  try
+    if (FormObj <> nil) and (TObject(FormObj) is TCustomForm) then
+      TCustomForm(FormObj).Close;
+  except
+    on E: Exception do
+      LazSetError(LAZ_ERR_EXCEPTION, E.Message);
+  end;
+end;
+
+procedure laz_button_click(BtnObj: TLazHandle); LAZ_CALL;
+begin
+  LazClearError;
+  try
+    if (BtnObj <> nil) and (TObject(BtnObj) is TControl) then
+      TControlAccess(BtnObj).Click;
+  except
+    on E: Exception do
+      LazSetError(LAZ_ERR_EXCEPTION, E.Message);
+  end;
+end;
+
+// TStrings
+function laz_strings_count(Strs: TLazHandle): Int32; LAZ_CALL;
+begin
+  Result := 0;
+  if (Strs <> nil) and (TObject(Strs) is TStrings) then
+    Result := TStrings(Strs).Count;
+end;
+
+function laz_strings_get(Strs: TLazHandle; Index: Int32): PChar; LAZ_CALL;
+var
+  S: TStrings;
+begin
+  Result := PChar('');
+  if (Strs <> nil) and (TObject(Strs) is TStrings) then
+  begin
+    S := TStrings(Strs);
+    if (Index >= 0) and (Index < S.Count) then
+      Result := LazRetStr(S[Index]);
+  end;
+end;
+
+procedure laz_strings_set(Strs: TLazHandle; Index: Int32; Value: PChar); LAZ_CALL;
+var
+  S: TStrings;
+begin
+  if (Strs <> nil) and (TObject(Strs) is TStrings) then
+  begin
+    S := TStrings(Strs);
+    if (Index >= 0) and (Index < S.Count) then
+      if Value <> nil then S[Index] := string(Value) else S[Index] := '';
+  end;
+end;
+
+function laz_strings_add(Strs: TLazHandle; Value: PChar): Int32; LAZ_CALL;
+begin
+  Result := -1;
+  if (Strs <> nil) and (TObject(Strs) is TStrings) then
+    if Value <> nil then
+      Result := TStrings(Strs).Add(string(Value))
+    else
+      Result := TStrings(Strs).Add('');
+end;
+
+procedure laz_strings_insert(Strs: TLazHandle; Index: Int32; Value: PChar); LAZ_CALL;
+begin
+  if (Strs <> nil) and (TObject(Strs) is TStrings) then
+    if Value <> nil then
+      TStrings(Strs).Insert(Index, string(Value))
+    else
+      TStrings(Strs).Insert(Index, '');
+end;
+
+procedure laz_strings_delete(Strs: TLazHandle; Index: Int32); LAZ_CALL;
+var
+  S: TStrings;
+begin
+  if (Strs <> nil) and (TObject(Strs) is TStrings) then
+  begin
+    S := TStrings(Strs);
+    if (Index >= 0) and (Index < S.Count) then
+      S.Delete(Index);
+  end;
+end;
+
+procedure laz_strings_clear(Strs: TLazHandle); LAZ_CALL;
+begin
+  if (Strs <> nil) and (TObject(Strs) is TStrings) then
+    TStrings(Strs).Clear;
+end;
+
+function laz_strings_index_of(Strs: TLazHandle; Value: PChar): Int32; LAZ_CALL;
+begin
+  Result := -1;
+  if (Strs <> nil) and (TObject(Strs) is TStrings) and (Value <> nil) then
+    Result := TStrings(Strs).IndexOf(string(Value));
+end;
+
+function laz_strings_get_text(Strs: TLazHandle): PChar; LAZ_CALL;
+begin
+  Result := PChar('');
+  if (Strs <> nil) and (TObject(Strs) is TStrings) then
+    Result := LazRetStr(TStrings(Strs).Text);
+end;
+
+procedure laz_strings_set_text(Strs: TLazHandle; Value: PChar); LAZ_CALL;
+begin
+  if (Strs <> nil) and (TObject(Strs) is TStrings) then
+    if Value <> nil then TStrings(Strs).Text := string(Value)
+    else TStrings(Strs).Text := '';
+end;
+
+// StringGrid & ValueListEditor
+function laz_grid_get_cell(Grid: TLazHandle; Col, Row: Int32): PChar; LAZ_CALL;
+{$IFDEF LAZ_FEAT_GRIDS}
+var
+  G: TCustomStringGrid;
+begin
+  Result := PChar('');
+  if (Grid <> nil) and (TObject(Grid) is TCustomStringGrid) then
+  begin
+    G := TCustomStringGrid(Grid);
+    if (Col >= 0) and (Col < G.ColCount) and (Row >= 0) and (Row < G.RowCount) then
+      Result := LazRetStr(G.Cells[Col, Row]);
+  end;
+end;
+{$ELSE}
+begin Result := PChar(''); end;
+{$ENDIF}
+
+procedure laz_grid_set_cell(Grid: TLazHandle; Col, Row: Int32; Value: PChar); LAZ_CALL;
+{$IFDEF LAZ_FEAT_GRIDS}
+var
+  G: TCustomStringGrid;
+begin
+  if (Grid <> nil) and (TObject(Grid) is TCustomStringGrid) then
+  begin
+    G := TCustomStringGrid(Grid);
+    if (Col >= 0) and (Col < G.ColCount) and (Row >= 0) and (Row < G.RowCount) then
+      if Value <> nil then G.Cells[Col, Row] := string(Value)
+      else G.Cells[Col, Row] := '';
+  end;
+end;
+{$ELSE}
+begin end;
+{$ENDIF}
+
+procedure laz_grid_set_col_width(Grid: TLazHandle; Col, WidthPx: Int32); LAZ_CALL;
+{$IFDEF LAZ_FEAT_GRIDS}
+var
+  G: TCustomGridAccess;
+begin
+  if (Grid <> nil) and (TObject(Grid) is TCustomGrid) then
+  begin
+    G := TCustomGridAccess(Grid);
+    if (Col >= 0) and (Col < G.ColCount) then
+      G.ColWidths[Col] := WidthPx;
+  end;
+end;
+{$ELSE}
+begin end;
+{$ENDIF}
+
+procedure laz_grid_set_row_height(Grid: TLazHandle; Row, HeightPx: Int32); LAZ_CALL;
+{$IFDEF LAZ_FEAT_GRIDS}
+var
+  G: TCustomGridAccess;
+begin
+  if (Grid <> nil) and (TObject(Grid) is TCustomGrid) then
+  begin
+    G := TCustomGridAccess(Grid);
+    if (Row >= 0) and (Row < G.RowCount) then
+      G.RowHeights[Row] := HeightPx;
+  end;
+end;
+{$ELSE}
+begin end;
+{$ENDIF}
+
+procedure laz_grid_clear(Grid: TLazHandle); LAZ_CALL;
+{$IFDEF LAZ_FEAT_GRIDS}
+begin
+  if (Grid <> nil) and (TObject(Grid) is TCustomStringGrid) then
+    TCustomStringGrid(Grid).Clean;
+end;
+{$ELSE}
+begin end;
+{$ENDIF}
+
+procedure laz_vle_set_value(Vle: TLazHandle; Key, Value: PChar); LAZ_CALL;
+{$IFDEF LAZ_FEAT_GRIDS}
+var
+  V: TValueListEditor;
+  K, Val: string;
+begin
+  if (Vle <> nil) and (TObject(Vle) is TValueListEditor) and (Key <> nil) then
+  begin
+    V := TValueListEditor(Vle);
+    K := string(Key);
+    if Value <> nil then Val := string(Value) else Val := '';
+    V.Values[K] := Val;
+  end;
+end;
+{$ELSE}
+begin end;
+{$ENDIF}
+
+function laz_vle_get_value(Vle: TLazHandle; Key: PChar): PChar; LAZ_CALL;
+{$IFDEF LAZ_FEAT_GRIDS}
+begin
+  Result := PChar('');
+  if (Vle <> nil) and (TObject(Vle) is TValueListEditor) and (Key <> nil) then
+    Result := LazRetStr(TValueListEditor(Vle).Values[string(Key)]);
+end;
+{$ELSE}
+begin Result := PChar(''); end;
+{$ENDIF}
+
+// TreeView
+function laz_tree_add_root(Tree: TLazHandle; Text: PChar): TLazHandle; LAZ_CALL;
+var
+  S: string;
+begin
+  Result := nil;
+  if (Tree <> nil) and (TObject(Tree) is TCustomTreeView) then
+  begin
+    if Text <> nil then S := string(Text) else S := '';
+    Result := TCustomTreeView(Tree).Items.Add(nil, S);
+  end;
+end;
+
+function laz_tree_add_child(Tree, ParentNode: TLazHandle; Text: PChar): TLazHandle; LAZ_CALL;
+var
+  S: string;
+begin
+  Result := nil;
+  if (Tree <> nil) and (TObject(Tree) is TCustomTreeView) then
+  begin
+    if Text <> nil then S := string(Text) else S := '';
+    Result := TCustomTreeView(Tree).Items.AddChild(TTreeNode(ParentNode), S);
+  end;
+end;
+
+function laz_tree_node_get_text(Node: TLazHandle): PChar; LAZ_CALL;
+begin
+  Result := PChar('');
+  if (Node <> nil) and (TObject(Node) is TTreeNode) then
+    Result := LazRetStr(TTreeNode(Node).Text);
+end;
+
+procedure laz_tree_node_set_text(Node: TLazHandle; Text: PChar); LAZ_CALL;
+begin
+  if (Node <> nil) and (TObject(Node) is TTreeNode) then
+    if Text <> nil then TTreeNode(Node).Text := string(Text)
+    else TTreeNode(Node).Text := '';
+end;
+
+procedure laz_tree_node_expand(Node: TLazHandle; Recurse: Int32); LAZ_CALL;
+begin
+  if (Node <> nil) and (TObject(Node) is TTreeNode) then
+    TTreeNode(Node).Expand(Recurse <> 0);
+end;
+
+procedure laz_tree_node_collapse(Node: TLazHandle; Recurse: Int32); LAZ_CALL;
+begin
+  if (Node <> nil) and (TObject(Node) is TTreeNode) then
+    TTreeNode(Node).Collapse(Recurse <> 0);
+end;
+
+procedure laz_tree_node_delete(Node: TLazHandle); LAZ_CALL;
+begin
+  if (Node <> nil) and (TObject(Node) is TTreeNode) then
+    TTreeNode(Node).Delete;
+end;
+
+function laz_tree_count(Tree: TLazHandle): Int32; LAZ_CALL;
+begin
+  Result := 0;
+  if (Tree <> nil) and (TObject(Tree) is TCustomTreeView) then
+    Result := TCustomTreeView(Tree).Items.Count;
+end;
+
+procedure laz_tree_clear(Tree: TLazHandle); LAZ_CALL;
+begin
+  if (Tree <> nil) and (TObject(Tree) is TCustomTreeView) then
+    TCustomTreeView(Tree).Items.Clear;
+end;
+
+function laz_tree_selected(Tree: TLazHandle): TLazHandle; LAZ_CALL;
+begin
+  Result := nil;
+  if (Tree <> nil) and (TObject(Tree) is TCustomTreeView) then
+    Result := TCustomTreeView(Tree).Selected;
+end;
+
+procedure laz_tree_set_selected(Tree, Node: TLazHandle); LAZ_CALL;
+begin
+  if (Tree <> nil) and (TObject(Tree) is TCustomTreeView) then
+    TCustomTreeView(Tree).Selected := TTreeNode(Node);
+end;
+
+procedure laz_tree_full_expand(Tree: TLazHandle); LAZ_CALL;
+begin
+  if (Tree <> nil) and (TObject(Tree) is TCustomTreeView) then
+    TCustomTreeView(Tree).FullExpand;
+end;
+
+procedure laz_tree_full_collapse(Tree: TLazHandle); LAZ_CALL;
+begin
+  if (Tree <> nil) and (TObject(Tree) is TCustomTreeView) then
+    TCustomTreeView(Tree).FullCollapse;
+end;
+
+// ListView
+function laz_lv_add_column(Lv: TLazHandle; Caption: PChar; WidthPx: Int32): TLazHandle; LAZ_CALL;
+var
+  Col: TListColumn;
+begin
+  Result := nil;
+  if (Lv <> nil) and (TObject(Lv) is TCustomListView) then
+  begin
+    Col := TCustomListViewAccess(Lv).Columns.Add;
+    if Caption <> nil then Col.Caption := string(Caption);
+    Col.Width := WidthPx;
+    Result := Col;
+  end;
+end;
+
+function laz_lv_add_item(Lv: TLazHandle; Caption: PChar): TLazHandle; LAZ_CALL;
+var
+  It: TListItem;
+begin
+  Result := nil;
+  if (Lv <> nil) and (TObject(Lv) is TCustomListView) then
+  begin
+    It := TCustomListView(Lv).Items.Add;
+    if Caption <> nil then It.Caption := string(Caption);
+    Result := It;
+  end;
+end;
+
+function laz_lv_item_get_caption(Item: TLazHandle): PChar; LAZ_CALL;
+begin
+  Result := PChar('');
+  if (Item <> nil) and (TObject(Item) is TListItem) then
+    Result := LazRetStr(TListItem(Item).Caption);
+end;
+
+procedure laz_lv_item_set_caption(Item: TLazHandle; Caption: PChar); LAZ_CALL;
+begin
+  if (Item <> nil) and (TObject(Item) is TListItem) then
+    if Caption <> nil then TListItem(Item).Caption := string(Caption)
+    else TListItem(Item).Caption := '';
+end;
+
+procedure laz_lv_item_add_sub(Item: TLazHandle; SubText: PChar); LAZ_CALL;
+begin
+  if (Item <> nil) and (TObject(Item) is TListItem) then
+    if SubText <> nil then TListItem(Item).SubItems.Add(string(SubText))
+    else TListItem(Item).SubItems.Add('');
+end;
+
+function laz_lv_item_get_sub(Item: TLazHandle; Index: Int32): PChar; LAZ_CALL;
+var
+  Subs: TStrings;
+begin
+  Result := PChar('');
+  if (Item <> nil) and (TObject(Item) is TListItem) then
+  begin
+    Subs := TListItem(Item).SubItems;
+    if (Index >= 0) and (Index < Subs.Count) then
+      Result := LazRetStr(Subs[Index]);
+  end;
+end;
+
+function laz_lv_item_get_checked(Item: TLazHandle): Int32; LAZ_CALL;
+begin
+  Result := 0;
+  if (Item <> nil) and (TObject(Item) is TListItem) then
+    if TListItem(Item).Checked then Result := 1;
+end;
+
+procedure laz_lv_item_set_checked(Item: TLazHandle; Checked: Int32); LAZ_CALL;
+begin
+  if (Item <> nil) and (TObject(Item) is TListItem) then
+    TListItem(Item).Checked := Checked <> 0;
+end;
+
+function laz_lv_count(Lv: TLazHandle): Int32; LAZ_CALL;
+begin
+  Result := 0;
+  if (Lv <> nil) and (TObject(Lv) is TCustomListView) then
+    Result := TCustomListView(Lv).Items.Count;
+end;
+
+function laz_lv_selected(Lv: TLazHandle): TLazHandle; LAZ_CALL;
+begin
+  Result := nil;
+  if (Lv <> nil) and (TObject(Lv) is TCustomListView) then
+    Result := TCustomListView(Lv).Selected;
+end;
+
+procedure laz_lv_clear(Lv: TLazHandle); LAZ_CALL;
+begin
+  if (Lv <> nil) and (TObject(Lv) is TCustomListView) then
+    TCustomListView(Lv).Items.Clear;
+end;
+
+// PageControl, Menus, ToolBar, StatusBar
+function laz_pc_add_tab(Pc: TLazHandle; Caption: PChar): TLazHandle; LAZ_CALL;
+var
+  Sheet: TTabSheet;
+begin
+  Result := nil;
+  if (Pc <> nil) and (TObject(Pc) is TPageControl) then
+  begin
+    Sheet := TTabSheet.Create(TPageControl(Pc));
+    Sheet.PageControl := TPageControl(Pc);
+    if Caption <> nil then Sheet.Caption := string(Caption);
+    Result := Sheet;
+  end;
+end;
+
+function laz_pc_page_count(Pc: TLazHandle): Int32; LAZ_CALL;
+begin
+  Result := 0;
+  if (Pc <> nil) and (TObject(Pc) is TPageControl) then
+    Result := TPageControl(Pc).PageCount;
+end;
+
+function laz_pc_get_active_index(Pc: TLazHandle): Int32; LAZ_CALL;
+begin
+  Result := -1;
+  if (Pc <> nil) and (TObject(Pc) is TPageControl) then
+    Result := TPageControl(Pc).ActivePageIndex;
+end;
+
+procedure laz_pc_set_active_index(Pc: TLazHandle; Index: Int32); LAZ_CALL;
+var
+  P: TPageControl;
+begin
+  if (Pc <> nil) and (TObject(Pc) is TPageControl) then
+  begin
+    P := TPageControl(Pc);
+    if (Index >= 0) and (Index < P.PageCount) then
+      P.ActivePageIndex := Index;
+  end;
+end;
+
+function laz_menu_add_item(MenuOrItem: TLazHandle; Caption: PChar): TLazHandle; LAZ_CALL;
+var
+  ParentItem, NewItem: TMenuItem;
+  OwnerComp: TComponent;
+begin
+  Result := nil;
+  if MenuOrItem = nil then Exit;
+  if TObject(MenuOrItem) is TMenu then
+  begin
+    ParentItem := TMenu(MenuOrItem).Items;
+    OwnerComp := TMenu(MenuOrItem);
+  end
+  else if TObject(MenuOrItem) is TMenuItem then
+  begin
+    ParentItem := TMenuItem(MenuOrItem);
+    OwnerComp := ParentItem;
+  end
+  else
+    Exit;
+
+  NewItem := TMenuItem.Create(OwnerComp);
+  if Caption <> nil then NewItem.Caption := string(Caption);
+  ParentItem.Add(NewItem);
+  Result := NewItem;
+end;
+
+procedure laz_menu_set_shortcut(Item: TLazHandle; ShortCutText: PChar); LAZ_CALL;
+begin
+  if (Item <> nil) and (TObject(Item) is TMenuItem) and (ShortCutText <> nil) then
+    TMenuItem(Item).ShortCut := TextToShortCut(string(ShortCutText));
+end;
+
+procedure laz_menu_clear(MenuOrItem: TLazHandle); LAZ_CALL;
+begin
+  if MenuOrItem = nil then Exit;
+  if TObject(MenuOrItem) is TMenu then
+    TMenu(MenuOrItem).Items.Clear
+  else if TObject(MenuOrItem) is TMenuItem then
+    TMenuItem(MenuOrItem).Clear;
+end;
+
+procedure laz_menu_popup(PopupMenu: TLazHandle; X, Y: Int32); LAZ_CALL;
+begin
+  if (PopupMenu <> nil) and (TObject(PopupMenu) is TPopupMenu) then
+    TPopupMenu(PopupMenu).PopUp(X, Y);
+end;
+
+function laz_toolbar_add_button(Bar: TLazHandle; Caption: PChar; Style: Int32): TLazHandle; LAZ_CALL;
+var
+  TB: TToolBar;
+  Btn: TToolButton;
+  NextLeft, I: Integer;
+begin
+  Result := nil;
+  if (Bar <> nil) and (TObject(Bar) is TToolBar) then
+  begin
+    TB := TToolBar(Bar);
+    NextLeft := 1;
+    for I := 0 to TB.ButtonCount - 1 do
+      if (TB.Buttons[I].Left + TB.Buttons[I].Width) > NextLeft then
+        NextLeft := TB.Buttons[I].Left + TB.Buttons[I].Width;
+    Btn := TToolButton.Create(TB);
+    Btn.Left := NextLeft;
+    if Caption <> nil then Btn.Caption := string(Caption);
+    if (Style >= Ord(Low(TToolButtonStyle))) and (Style <= Ord(High(TToolButtonStyle))) then
+      Btn.Style := TToolButtonStyle(Style);
+    if Btn.Style in [tbsSeparator, tbsDivider] then
+      Btn.Width := 8;
+    Btn.Parent := TB;
+    Result := Btn;
+  end;
+end;
+
+function laz_statusbar_add_panel(Bar: TLazHandle; Text: PChar; WidthPx: Int32): TLazHandle; LAZ_CALL;
+var
+  SB: TStatusBar;
+  P: TStatusPanel;
+begin
+  Result := nil;
+  if (Bar <> nil) and (TObject(Bar) is TStatusBar) then
+  begin
+    SB := TStatusBar(Bar);
+    SB.SimplePanel := False;
+    P := SB.Panels.Add;
+    if Text <> nil then P.Text := string(Text);
+    P.Width := WidthPx;
+    Result := P;
+  end;
+end;
+
+// Canvas, Image, DateTimePicker, TrayIcon
+procedure laz_canvas_move_to(CanvasObj: TLazHandle; X, Y: Int32); LAZ_CALL;
+begin
+  if (CanvasObj <> nil) and (TObject(CanvasObj) is TCanvas) then
+    TCanvas(CanvasObj).MoveTo(X, Y);
+end;
+
+procedure laz_canvas_line_to(CanvasObj: TLazHandle; X, Y: Int32); LAZ_CALL;
+begin
+  if (CanvasObj <> nil) and (TObject(CanvasObj) is TCanvas) then
+    TCanvas(CanvasObj).LineTo(X, Y);
+end;
+
+procedure laz_canvas_rectangle(CanvasObj: TLazHandle; X1, Y1, X2, Y2: Int32); LAZ_CALL;
+begin
+  if (CanvasObj <> nil) and (TObject(CanvasObj) is TCanvas) then
+    TCanvas(CanvasObj).Rectangle(X1, Y1, X2, Y2);
+end;
+
+procedure laz_canvas_ellipse(CanvasObj: TLazHandle; X1, Y1, X2, Y2: Int32); LAZ_CALL;
+begin
+  if (CanvasObj <> nil) and (TObject(CanvasObj) is TCanvas) then
+    TCanvas(CanvasObj).Ellipse(X1, Y1, X2, Y2);
+end;
+
+procedure laz_canvas_text_out(CanvasObj: TLazHandle; X, Y: Int32; Text: PChar); LAZ_CALL;
+begin
+  if (CanvasObj <> nil) and (TObject(CanvasObj) is TCanvas) then
+    if Text <> nil then TCanvas(CanvasObj).TextOut(X, Y, string(Text))
+    else TCanvas(CanvasObj).TextOut(X, Y, '');
+end;
+
+procedure laz_canvas_set_pen(CanvasObj: TLazHandle; Color: UInt32; Width, Style: Int32); LAZ_CALL;
+var
+  C: TCanvas;
+begin
+  if (CanvasObj <> nil) and (TObject(CanvasObj) is TCanvas) then
+  begin
+    C := TCanvas(CanvasObj);
+    C.Pen.Color := TColor(Color);
+    if Width > 0 then C.Pen.Width := Width;
+    if (Style >= Ord(Low(TPenStyle))) and (Style <= Ord(High(TPenStyle))) then
+      C.Pen.Style := TPenStyle(Style);
+  end;
+end;
+
+procedure laz_canvas_set_brush(CanvasObj: TLazHandle; Color: UInt32; Style: Int32); LAZ_CALL;
+var
+  C: TCanvas;
+begin
+  if (CanvasObj <> nil) and (TObject(CanvasObj) is TCanvas) then
+  begin
+    C := TCanvas(CanvasObj);
+    C.Brush.Color := TColor(Color);
+    if (Style >= Ord(Low(TBrushStyle))) and (Style <= Ord(High(TBrushStyle))) then
+      C.Brush.Style := TBrushStyle(Style);
+  end;
+end;
+
+procedure laz_canvas_set_font(CanvasObj: TLazHandle; Name: PChar; Size: Int32; Color: UInt32; Bold: Int32); LAZ_CALL;
+var
+  C: TCanvas;
+begin
+  if (CanvasObj <> nil) and (TObject(CanvasObj) is TCanvas) then
+  begin
+    C := TCanvas(CanvasObj);
+    if (Name <> nil) and (Name^ <> #0) then C.Font.Name := string(Name);
+    if Size > 0 then C.Font.Size := Size;
+    C.Font.Color := TColor(Color);
+    if Bold <> 0 then C.Font.Style := C.Font.Style + [fsBold]
+    else C.Font.Style := C.Font.Style - [fsBold];
+  end;
+end;
+
+procedure laz_canvas_polyline(CanvasObj: TLazHandle; XyPairs: PInt32; PointCount, Closed: Int32); LAZ_CALL;
+var
+  Pts: array of TPoint;
+  I: Int32;
+begin
+  if (CanvasObj = nil) or (XyPairs = nil) or (PointCount < 2) or not (TObject(CanvasObj) is TCanvas) then
+    Exit;
+  SetLength(Pts, PointCount);
+  for I := 0 to PointCount - 1 do
+  begin
+    Pts[I].X := XyPairs[I * 2];
+    Pts[I].Y := XyPairs[I * 2 + 1];
+  end;
+  if Closed <> 0 then
+    TCanvas(CanvasObj).Polygon(Pts)
+  else
+    TCanvas(CanvasObj).Polyline(Pts);
+end;
+
+function laz_canvas_blit_rgba(CanvasObj: TLazHandle; X, Y, Width, Height: Int32;
+  Rgba: PByte; StrideBytes: Int32): Int32; LAZ_CALL;
+var
+  C: TCanvas;
+  Bmp: TBitmap;
+  Desc: TRawImageDescription;
+  Bpp, DstStride, SrcStride: SizeInt;
+  RShift, GShift, BShift, AShift, PadShift: Integer;
+  HasAlpha, BottomUp: Boolean;
+  Row, Col, DstY: Int32;
+  SrcRow, DstRow, SrcPx, DstPx: PByte;
+begin
+  LazClearError;
+  if (CanvasObj = nil) or (Rgba = nil) or (Width <= 0) or (Height <= 0) or
+     not (TObject(CanvasObj) is TCanvas) then
+  begin
+    LazSetError(LAZ_ERR_INVALID, 'laz_canvas_blit_rgba: invalid argument');
+    Exit(LAZ_ERR_INVALID);
+  end;
+  C := TCanvas(CanvasObj);
+  if StrideBytes <= 0 then
+    SrcStride := SizeInt(Width) * 4
+  else
+    SrcStride := SizeInt(StrideBytes);
+  Bmp := TBitmap.Create;
+  try
+    Bmp.PixelFormat := pf32bit;
+    Bmp.SetSize(Width, Height);
+    Desc := Bmp.RawImage.Description;
+    Bpp := Desc.BitsPerPixel div 8;
+    if ((Bpp = 3) or (Bpp = 4)) and (Desc.RedPrec = 8) and (Desc.GreenPrec = 8) and (Desc.BluePrec = 8) and
+       (Bmp.RawImage.Data <> nil) then
+    begin
+      DstStride := Desc.BytesPerLine;
+      RShift := Desc.RedShift div 8;
+      GShift := Desc.GreenShift div 8;
+      BShift := Desc.BlueShift div 8;
+      HasAlpha := (Bpp = 4) and (Desc.AlphaPrec = 8);
+      AShift := Desc.AlphaShift div 8;
+      PadShift := 6 - RShift - GShift - BShift;
+      BottomUp := Desc.LineOrder = riloBottomToTop;
+      Bmp.BeginUpdate(False);
+      try
+        for Row := 0 to Height - 1 do
+        begin
+          if BottomUp then DstY := Height - 1 - Row else DstY := Row;
+          SrcRow := Rgba + SizeInt(Row) * SrcStride;
+          DstRow := Bmp.RawImage.Data + SizeInt(DstY) * DstStride;
+          for Col := 0 to Width - 1 do
+          begin
+            SrcPx := SrcRow + SizeInt(Col) * 4;
+            DstPx := DstRow + SizeInt(Col) * Bpp;
+            DstPx[RShift] := SrcPx[0];
+            DstPx[GShift] := SrcPx[1];
+            DstPx[BShift] := SrcPx[2];
+            if HasAlpha then
+              DstPx[AShift] := SrcPx[3]
+            else if (Bpp = 4) and (PadShift >= 0) and (PadShift <= 3) then
+              DstPx[PadShift] := 255;
+          end;
+        end;
+      finally
+        Bmp.EndUpdate(False);
+      end;
+    end
+    else
+    begin
+      for Row := 0 to Height - 1 do
+      begin
+        SrcRow := Rgba + SizeInt(Row) * SrcStride;
+        for Col := 0 to Width - 1 do
+        begin
+          SrcPx := SrcRow + SizeInt(Col) * 4;
+          Bmp.Canvas.Pixels[Col, Row] :=
+            TColor(UInt32(SrcPx[0]) or (UInt32(SrcPx[1]) shl 8) or (UInt32(SrcPx[2]) shl 16));
+        end;
+      end;
+    end;
+    C.Draw(X, Y, Bmp);
+    Result := LAZ_OK;
+  except
+    on E: Exception do
+    begin
+      LazSetError(LAZ_ERR_EXCEPTION, E.Message);
+      Result := LAZ_ERR_EXCEPTION;
+    end;
+  end;
+  Bmp.Free;
+end;
+
+function laz_image_load_file(ImgObj: TLazHandle; FilePath: PChar): Int32; LAZ_CALL;
+begin
+  LazClearError;
+  if (ImgObj = nil) or (FilePath = nil) or not (TObject(ImgObj) is TImage) then
+    Exit(LAZ_ERR_INVALID);
+  try
+    TImage(ImgObj).Picture.LoadFromFile(string(FilePath));
+    Result := LAZ_OK;
+  except
+    on E: Exception do
+    begin
+      LazSetError(LAZ_ERR_EXCEPTION, E.Message);
+      Result := LAZ_ERR_EXCEPTION;
+    end;
+  end;
+end;
+
+function laz_dtp_get_unix(DtpObj: TLazHandle): Int64; LAZ_CALL;
+{$IFDEF LAZ_FEAT_DATETIME}
+begin
+  Result := 0;
+  if (DtpObj <> nil) and (TObject(DtpObj) is TDateTimePicker) then
+    Result := DateTimeToUnix(TDateTimePicker(DtpObj).DateTime, False);
+end;
+{$ELSE}
+begin Result := 0; end;
+{$ENDIF}
+
+procedure laz_dtp_set_unix(DtpObj: TLazHandle; UnixTime: Int64); LAZ_CALL;
+{$IFDEF LAZ_FEAT_DATETIME}
+begin
+  if (DtpObj <> nil) and (TObject(DtpObj) is TDateTimePicker) then
+    TDateTimePicker(DtpObj).DateTime := UnixToDateTime(UnixTime, False);
+end;
+{$ELSE}
+begin end;
+{$ENDIF}
+
+procedure laz_tray_show_balloon(TrayObj: TLazHandle); LAZ_CALL;
+begin
+  if (TrayObj <> nil) and (TObject(TrayObj) is TCustomTrayIcon) then
+    TCustomTrayIcon(TrayObj).ShowBalloonHint;
+end;
+
+procedure CleanupPendingAsyncTasks;
+var
+  I: Integer;
+  Node: PLazAsyncTask;
+begin
+  if (Application <> nil) and (GAsyncDispatcher <> nil) then
+  begin
+    try
+      Application.RemoveAsyncCalls(GAsyncDispatcher);
+    except
+    end;
+  end;
+  if (GAsyncLock <> nil) and (GAsyncPending <> nil) then
+  begin
+    GAsyncLock.Acquire;
+    try
+      for I := GAsyncPending.Count - 1 downto 0 do
+      begin
+        Node := PLazAsyncTask(GAsyncPending[I]);
+        GAsyncPending.Delete(I);
+        if Node <> nil then
+        begin
+          if Assigned(Node^.Dtor) then
+          begin
+            try Node^.Dtor(Node^.UserData); except end;
+          end;
+          Dispose(Node);
+        end;
+      end;
+    finally
+      GAsyncLock.Release;
+    end;
+  end;
+  FreeAndNil(GAsyncPending);
+  FreeAndNil(GAsyncDispatcher);
+  FreeAndNil(GAsyncLock);
+end;
+
+initialization
+  GAsyncLock := SyncObjs.TCriticalSection.Create;
+  GAsyncPending := TFPList.Create;
+  GAsyncDispatcher := TAsyncDispatcher.Create;
+
+finalization
+  CleanupPendingAsyncTasks;
+{$IFDEF MSWINDOWS}
+  {$PUSH}{$WARN 5044 OFF}
+  if GAppOwnerHwnd <> 0 then
+  begin
+    if (WidgetSet <> nil) and (WidgetSet.AppHandle = GAppOwnerHwnd) then
+      WidgetSet.AppHandle := 0;
+    if Windows.IsWindow(GAppOwnerHwnd) then
+      Windows.DestroyWindow(GAppOwnerHwnd);
+    GAppOwnerHwnd := 0;
+  end;
+  {$POP}
+{$ENDIF}
+
+end.

@@ -1,0 +1,596 @@
+unit laz_lfm;
+
+{$mode objfpc}{$H+}
+{$I laz_abi.inc}
+{$IFDEF LAZ_USE_GENERATED_FEATURES}{$I laz_active_features.inc}{$ELSE}{$I laz_features.inc}{$ENDIF}
+
+interface
+
+uses
+  Classes, SysUtils, TypInfo, Controls, Forms, StdCtrls, ExtCtrls, ComCtrls, Menus,
+  LResources, laz_types
+  {$IFDEF LAZ_FEAT_EXT}, Buttons, Spin, CheckLst, MaskEdit, ColorBox, EditBtn, ComboEx,
+    ActnList, ButtonPanel, PairSplitter, Arrow, PopupNotifier{$ENDIF}
+  {$IFDEF LAZ_FEAT_GRIDS}, Grids, ValEdit{$ENDIF}
+  {$IFDEF LAZ_FEAT_DATETIME}, DateTimePicker, Calendar{$ENDIF}
+  {$IFDEF LAZ_FEAT_DIALOGS}, Dialogs, ExtDlgs{$ENDIF}
+  {$IFDEF LAZ_FEAT_SHELL}, ShellCtrls, FileCtrl{$ENDIF}
+  {$IFDEF LAZ_FEAT_LAZCTRLS}, DividerBevel, ExtendedNotebook, ListFilterEdit,
+    ListViewFilterEdit, TreeFilterEdit, CheckBoxThemed, ShortPathEdit{$ENDIF}
+  {$IFDEF LAZ_FEAT_STORAGE}, IniPropStorage, XMLPropStorage, JSONPropStorage{$ENDIF}
+  {$IFDEF LAZ_FEAT_PRINTERS}, PrintersDlgs{$ENDIF}
+  {$IFDEF LAZ_FEAT_SYNEDIT}, SynEdit, SynHighlighterCpp, SynHighlighterPas,
+    SynHighlighterHTML, SynHighlighterXML, SynHighlighterSQL, SynHighlighterIni,
+    SynHighlighterPython{$ENDIF}
+  {$IFDEF LAZ_FEAT_TACHART}, TAGraph, TASeries{$ENDIF}
+  {$IFDEF LAZ_HAS_3RDPARTY}{$I laz_3rdparty_uses.inc}{$ENDIF};
+
+function LazFindRegisteredClass(const AClassName: string): TComponentClass;
+
+function laz_create(ClassName: PChar; Owner: TLazHandle): TLazHandle; LAZ_CALL;
+function laz_create_control(ClassName: PChar; Owner, Parent: TLazHandle): TLazHandle; LAZ_CALL;
+procedure laz_free(Obj: TLazHandle); LAZ_CALL;
+function laz_load_lfm_file(FormObj: TLazHandle; FilePath: PChar): Int32; LAZ_CALL;
+function laz_load_lfm_memory(FormObj: TLazHandle; Data: Pointer; DataLen: Int32): Int32; LAZ_CALL;
+function laz_export_rtti_json: PChar; LAZ_CALL;
+
+implementation
+
+uses
+  fgl;
+
+type
+  TClassMap = specialize TFPGMap<string, TComponentClass>;
+
+  TLazFormReader = class
+  public
+    procedure HandleFindComponentClass(AReader: TReader; const AClassName: string;
+      var AComponentClass: TComponentClass);
+    procedure HandlePropertyNotFound(AReader: TReader; AInstance: TPersistent;
+      var APropName: string; AIsPath: Boolean; var AHandled, ASkip: Boolean);
+    procedure HandleFindMethod(AReader: TReader; const AMethodName: string;
+      var Address: CodePointer; var Error: Boolean);
+    procedure HandleError(AReader: TReader; const AMessage: string;
+      var AHandled: Boolean);
+    function ReadStreamIntoForm(AStream: TStream; ARoot: TComponent): Int32;
+  end;
+
+var
+  GClassMap: TClassMap;
+
+procedure RegClass(C: TComponentClass); inline;
+begin
+  if C <> nil then
+    GClassMap.AddOrSetData(UpperCase(C.ClassName), C);
+end;
+
+procedure RegClasses(const Arr: array of TComponentClass);
+var
+  C: TComponentClass;
+begin
+  for C in Arr do
+    RegClass(C);
+end;
+
+procedure RegisterBuiltInClasses;
+begin
+  GClassMap := TClassMap.Create;
+  GClassMap.Sorted := True;
+
+  {$IFDEF LAZ_CUSTOM_CLASS_FILTER}
+    {$I laz_custom_register.inc}
+  {$ELSE}
+    // Feature: core (always enabled - 23 essential LCL classes)
+    RegClasses([
+      TForm, TFrame,
+      TPanel, TGroupBox, TScrollBox, TSplitter, TPageControl, TTabSheet,
+      TPaintBox, TImage,
+      TButton, TLabel, TEdit, TMemo,
+      TCheckBox, TRadioButton, TListBox, TComboBox,
+      TMainMenu, TPopupMenu, TMenuItem, TStatusBar, TTimer
+    ]);
+
+    {$IFDEF LAZ_FEAT_EXT}
+    // Feature: ext (47 extended standard LCL controls)
+    RegClasses([
+      TFlowPanel, THeaderControl, TBevel, TShape, TScrollBar,
+      TButtonPanel, TPairSplitter, TPairSplitterSide, TNotebook, TPage,
+      TControlBar, TTabControl, TArrow,
+      TBitBtn, TSpeedButton, TColorButton, TToggleBox, TStaticText,
+      TLabeledEdit, TMaskEdit, TSpinEdit, TFloatSpinEdit,
+      TDirectoryEdit, TFileNameEdit, TDateEdit, TTimeEdit, TCalcEdit,
+      TRadioGroup, TCheckGroup, TCheckListBox,
+      TComboBoxEx, TCheckComboBox, TColorBox, TColorListBox,
+      TToolBar, TToolButton, TCoolBar, TActionList, TAction,
+      TProgressBar, TTrackBar, TUpDown, TImageList,
+      TTrayIcon, TIdleTimer, TApplicationProperties, TPopupNotifier
+    ]);
+    {$ENDIF}
+
+    {$IFDEF LAZ_FEAT_GRIDS}
+    // Feature: grids (5 data views: grids, tree, listview)
+    RegClasses([
+      TStringGrid, TDrawGrid, TValueListEditor, TTreeView, TListView
+    ]);
+    {$ENDIF}
+
+    {$IFDEF LAZ_FEAT_DATETIME}
+    // Feature: datetime (2 date/calendar controls)
+    RegClasses([
+      TDateTimePicker, TCalendar
+    ]);
+    {$ENDIF}
+
+    {$IFDEF LAZ_FEAT_DIALOGS}
+    // Feature: dialogs (12 standard & extended system dialogs)
+    RegClasses([
+      TOpenDialog, TSaveDialog, TSelectDirectoryDialog,
+      TColorDialog, TFontDialog, TTaskDialog,
+      TOpenPictureDialog, TSavePictureDialog,
+      TFindDialog, TReplaceDialog, TCalculatorDialog, TCalendarDialog
+    ]);
+    {$ENDIF}
+
+    {$IFDEF LAZ_FEAT_SHELL}
+    // Feature: shell (4 file/shell explorer controls)
+    RegClasses([
+      TShellTreeView, TShellListView, TFileListBox, TFilterComboBox
+    ]);
+    {$ENDIF}
+
+    {$IFDEF LAZ_FEAT_LAZCTRLS}
+    // Feature: lazctrls (7 LazControls package controls)
+    RegClasses([
+      TDividerBevel, TExtendedNotebook,
+      TListFilterEdit, TListViewFilterEdit, TTreeFilterEdit,
+      TCheckBoxThemed, TShortPathEdit
+    ]);
+    {$ENDIF}
+
+    {$IFDEF LAZ_FEAT_STORAGE}
+    // Feature: storage (3 form property storage components)
+    RegClasses([
+      TIniPropStorage, TXMLPropStorage, TJSONPropStorage
+    ]);
+    {$ENDIF}
+
+    {$IFDEF LAZ_FEAT_PRINTERS}
+    // Feature: printers (3 printer dialogs)
+    RegClasses([
+      TPrintDialog, TPrinterSetupDialog, TPageSetupDialog
+    ]);
+    {$ENDIF}
+
+    {$IFDEF LAZ_FEAT_SYNEDIT}
+    // Feature: synedit (8 code editor + syntax highlighters)
+    RegClasses([
+      TSynEdit, TSynCppSyn, TSynPasSyn, TSynHTMLSyn,
+      TSynXMLSyn, TSynSQLSyn, TSynIniSyn, TSynPythonSyn
+    ]);
+    {$ENDIF}
+
+    {$IFDEF LAZ_FEAT_TACHART}
+    // Feature: tachart (5 scientific chart & series classes)
+    RegClasses([
+      TChart, TLineSeries, TBarSeries, TAreaSeries, TPieSeries
+    ]);
+    {$ENDIF}
+
+    {$IFDEF LAZ_HAS_3RDPARTY}
+    {$I laz_3rdparty_register.inc}
+    {$ENDIF}
+  {$ENDIF}
+end;
+
+function LazFindRegisteredClass(const AClassName: string): TComponentClass;
+var
+  Idx: Integer;
+begin
+  Result := nil;
+  if GClassMap.Find(UpperCase(AClassName), Idx) then
+    Result := GClassMap.Data[Idx];
+end;
+
+procedure TLazFormReader.HandleFindComponentClass(AReader: TReader;
+  const AClassName: string; var AComponentClass: TComponentClass);
+var
+  Found: TComponentClass;
+begin
+  Found := LazFindRegisteredClass(AClassName);
+  if Found <> nil then
+    AComponentClass := Found;
+end;
+
+procedure TLazFormReader.HandlePropertyNotFound(AReader: TReader;
+  AInstance: TPersistent; var APropName: string; AIsPath: Boolean;
+  var AHandled, ASkip: Boolean);
+begin
+  ASkip := True;
+end;
+
+procedure TLazFormReader.HandleFindMethod(AReader: TReader;
+  const AMethodName: string; var Address: CodePointer; var Error: Boolean);
+begin
+  // Ignore Lazarus IDE design-time event stubs; C++ binds events by component name.
+  Address := nil;
+  Error := False;
+end;
+
+procedure TLazFormReader.HandleError(AReader: TReader;
+  const AMessage: string; var AHandled: Boolean);
+begin
+  // Do not silently swallow real class-not-found or property-type errors;
+  // benign IDE design-time properties and event stubs are already handled
+  // by HandlePropertyNotFound and HandleFindMethod.
+  AHandled := False;
+end;
+
+function TLazFormReader.ReadStreamIntoForm(AStream: TStream; ARoot: TComponent): Int32;
+const
+  TPF0_MAGIC: array[0..3] of Byte = ($54, $50, $46, $30);
+var
+  Hdr: array[0..63] of Byte;
+  ReadN, StartPos, I: Integer;
+  Prefix: string;
+  BinStream: TMemoryStream;
+  ReadSrc: TStream;
+  Reader: TReader;
+begin
+  LazClearError;
+  if (AStream = nil) or (ARoot = nil) then
+  begin
+    LazSetError(LAZ_ERR_INVALID, 'ReadStreamIntoForm: null stream or root');
+    Exit(LAZ_ERR_INVALID);
+  end;
+
+  BinStream := nil;
+  try
+    AStream.Position := 0;
+    ReadN := AStream.Read(Hdr[0], SizeOf(Hdr));
+    if (ReadN >= 4) and CompareMem(@Hdr[0], @TPF0_MAGIC[0], 4) then
+    begin
+      AStream.Position := 0;
+      ReadSrc := AStream;
+    end
+    else
+    begin
+      StartPos := 0;
+      if (ReadN >= 3) and (Hdr[0] = $EF) and (Hdr[1] = $BB) and (Hdr[2] = $BF) then
+        StartPos := 3;
+      I := StartPos;
+      while (I < ReadN) and (Hdr[I] in [9, 10, 13, 32]) do
+        Inc(I);
+      Prefix := '';
+      while (I < ReadN) and (Length(Prefix) < 12) do
+      begin
+        Prefix := Prefix + Chr(Hdr[I]);
+        Inc(I);
+      end;
+      Prefix := LowerCase(Prefix);
+      if (Copy(Prefix, 1, 7) <> 'object ') and
+         (Copy(Prefix, 1, 10) <> 'inherited ') and
+         (Copy(Prefix, 1, 7) <> 'inline ') then
+      begin
+        LazSetError(LAZ_ERR_INVALID, 'Invalid LFM or TPF0 form resource header');
+        Exit(LAZ_ERR_INVALID);
+      end;
+
+      BinStream := TMemoryStream.Create;
+      AStream.Position := StartPos;
+      LRSObjectTextToBinary(AStream, BinStream);
+      BinStream.Position := 0;
+      ReadSrc := BinStream;
+    end;
+
+    Reader := TReader.Create(ReadSrc, 4096);
+    try
+      Reader.OnFindComponentClass := @HandleFindComponentClass;
+      Reader.OnPropertyNotFound := @HandlePropertyNotFound;
+      Reader.OnFindMethod := @HandleFindMethod;
+      Reader.OnError := @HandleError;
+
+      BeginGlobalLoading;
+      try
+        Reader.ReadRootComponent(ARoot);
+        {$IFDEF LCLGTK3}{$IFDEF LAZ_FEAT_EXT}
+        for I := 0 to ARoot.ComponentCount - 1 do
+          if (ARoot.Components[I] is TCustomFloatSpinEdit) and
+             (Abs(TCustomFloatSpinEdit(ARoot.Components[I]).Increment) < 1.0) then
+            TCustomFloatSpinEdit(ARoot.Components[I]).Increment := 1.0;
+        {$ENDIF}{$ENDIF}
+        NotifyGlobalLoading;
+      finally
+        EndGlobalLoading;
+      end;
+    finally
+      Reader.Free;
+    end;
+    Result := LAZ_OK;
+  except
+    on E: Exception do
+    begin
+      LazSetError(LAZ_ERR_EXCEPTION, 'Failed to load form resource: ' + E.Message);
+      Result := LAZ_ERR_EXCEPTION;
+    end;
+  end;
+  BinStream.Free;
+end;
+
+function laz_create(ClassName: PChar; Owner: TLazHandle): TLazHandle; LAZ_CALL;
+var
+  Cls: TComponentClass;
+  Comp: TComponent;
+begin
+  Result := nil;
+  LazClearError;
+  if ClassName = nil then
+  begin
+    LazSetError(LAZ_ERR_INVALID, 'laz_create: ClassName is null');
+    Exit;
+  end;
+  try
+    if SameText(string(ClassName), 'TStringList') then
+    begin
+      Result := TStringList.Create;
+      Exit;
+    end;
+    Cls := LazFindRegisteredClass(string(ClassName));
+    if Cls = nil then
+    begin
+      LazSetError(LAZ_ERR_NOT_FOUND, 'Unknown class: ' + string(ClassName));
+      Exit;
+    end;
+    if Cls = TForm then
+      Comp := TForm.CreateNew(TComponent(Owner))
+    else
+      Comp := Cls.Create(TComponent(Owner));
+    Result := Comp;
+  except
+    on E: Exception do
+      LazSetError(LAZ_ERR_EXCEPTION, E.Message);
+  end;
+end;
+
+function laz_create_control(ClassName: PChar; Owner, Parent: TLazHandle): TLazHandle; LAZ_CALL;
+var
+  Obj: TObject;
+begin
+  Result := laz_create(ClassName, Owner);
+  if (Result <> nil) and (Parent <> nil) then
+  begin
+    try
+      Obj := TObject(Result);
+      if (Obj is TControl) and (TObject(Parent) is TWinControl) then
+        TControl(Obj).Parent := TWinControl(Parent);
+    except
+      on E: Exception do
+        LazSetError(LAZ_ERR_EXCEPTION, E.Message);
+    end;
+  end;
+end;
+
+procedure laz_free(Obj: TLazHandle); LAZ_CALL;
+begin
+  LazClearError;
+  if Obj = nil then Exit;
+  try
+    TObject(Obj).Free;
+  except
+    on E: Exception do
+      LazSetError(LAZ_ERR_EXCEPTION, E.Message);
+  end;
+end;
+
+function laz_load_lfm_file(FormObj: TLazHandle; FilePath: PChar): Int32; LAZ_CALL;
+var
+  FS: TFileStream;
+  Loader: TLazFormReader;
+begin
+  LazClearError;
+  if (FormObj = nil) or (FilePath = nil) or not (TObject(FormObj) is TComponent) then
+  begin
+    LazSetError(LAZ_ERR_INVALID, 'laz_load_lfm_file: invalid arguments');
+    Exit(LAZ_ERR_INVALID);
+  end;
+  Loader := TLazFormReader.Create;
+  try
+    try
+      FS := TFileStream.Create(string(FilePath), fmOpenRead or fmShareDenyNone);
+      try
+        Result := Loader.ReadStreamIntoForm(FS, TComponent(FormObj));
+      finally
+        FS.Free;
+      end;
+    except
+      on E: Exception do
+      begin
+        LazSetError(LAZ_ERR_EXCEPTION, E.Message);
+        Result := LAZ_ERR_EXCEPTION;
+      end;
+    end;
+  finally
+    Loader.Free;
+  end;
+end;
+
+function laz_load_lfm_memory(FormObj: TLazHandle; Data: Pointer; DataLen: Int32): Int32; LAZ_CALL;
+var
+  MS: TMemoryStream;
+  Loader: TLazFormReader;
+begin
+  LazClearError;
+  if (FormObj = nil) or (Data = nil) or (DataLen <= 0) or not (TObject(FormObj) is TComponent) then
+  begin
+    LazSetError(LAZ_ERR_INVALID, 'laz_load_lfm_memory: invalid arguments');
+    Exit(LAZ_ERR_INVALID);
+  end;
+  Loader := TLazFormReader.Create;
+  MS := TMemoryStream.Create;
+  try
+    MS.WriteBuffer(Data^, DataLen);
+    MS.Position := 0;
+    Result := Loader.ReadStreamIntoForm(MS, TComponent(FormObj));
+  finally
+    MS.Free;
+    Loader.Free;
+  end;
+end;
+
+function JsonEscape(const S: string): string;
+var
+  I: SizeInt;
+  Ch: Char;
+begin
+  Result := '';
+  for I := 1 to Length(S) do
+  begin
+    Ch := S[I];
+    case Ch of
+      '"': Result := Result + '\"';
+      '\': Result := Result + '\\';
+      #8:  Result := Result + '\b';
+      #9:  Result := Result + '\t';
+      #10: Result := Result + '\n';
+      #12: Result := Result + '\f';
+      #13: Result := Result + '\r';
+    else
+      if Ord(Ch) >= 32 then
+        Result := Result + Ch;
+    end;
+  end;
+end;
+
+function laz_export_rtti_json: PChar; LAZ_CALL;
+var
+  SB: TStringList;
+  I, J, K, PropCount: Integer;
+  Cls: TComponentClass;
+  PropList: PPropList;
+  PI: PPropInfo;
+  PT: PTypeInfo;
+  TD: PTypeData;
+  KindStr, TypeNameStr, EnumStr, ParentName, RoStr, IsCtrl, IsWinCtrl, Line: string;
+  FirstProp, FirstEnum: Boolean;
+begin
+  Result := PChar('{}');
+  LazClearError;
+  SB := TStringList.Create;
+  try
+    SB.LineBreak := #10;
+    SB.Add('{');
+    SB.Add('  "abi_version": ' + IntToStr(LAZ_ABI_VER) + ',');
+    SB.Add('  "class_count": ' + IntToStr(GClassMap.Count) + ',');
+    SB.Add('  "classes": [');
+
+    for I := 0 to GClassMap.Count - 1 do
+    begin
+      Cls := GClassMap.Data[I];
+      if Cls.ClassParent <> nil then
+        ParentName := Cls.ClassParent.ClassName
+      else
+        ParentName := '';
+      if Cls.InheritsFrom(TControl) then IsCtrl := 'true' else IsCtrl := 'false';
+      if Cls.InheritsFrom(TWinControl) then IsWinCtrl := 'true' else IsWinCtrl := 'false';
+
+      SB.Add('    {');
+      SB.Add('      "name": "' + JsonEscape(Cls.ClassName) + '",');
+      SB.Add('      "parent": "' + JsonEscape(ParentName) + '",');
+      SB.Add('      "is_control": ' + IsCtrl + ',');
+      SB.Add('      "is_wincontrol": ' + IsWinCtrl + ',');
+      SB.Add('      "props": [');
+
+      PropCount := GetPropList(Cls.ClassInfo, TypInfo.tkProperties + [TypInfo.tkMethod], nil);
+      if PropCount > 0 then
+      begin
+        GetMem(PropList, PropCount * SizeOf(PPropInfo));
+        try
+          GetPropList(Cls.ClassInfo, TypInfo.tkProperties + [TypInfo.tkMethod], PropList, True);
+          FirstProp := True;
+          for J := 0 to PropCount - 1 do
+          begin
+            PI := PropList^[J];
+            if (PI = nil) or (PI^.PropType = nil) then Continue;
+            PT := PI^.PropType;
+            TypeNameStr := string(PT^.Name);
+            EnumStr := '';
+
+            case PT^.Kind of
+              TypInfo.tkBool:
+                KindStr := 'bool';
+              TypInfo.tkInteger, TypInfo.tkInt64, TypInfo.tkQWord, TypInfo.tkChar, TypInfo.tkWChar:
+                KindStr := 'int';
+              TypInfo.tkFloat:
+                KindStr := 'float';
+              TypInfo.tkSString, TypInfo.tkLString, TypInfo.tkAString, TypInfo.tkWString, TypInfo.tkUString:
+                KindStr := 'str';
+              TypInfo.tkEnumeration:
+                begin
+                  if (PT = TypeInfo(Boolean)) or SameText(TypeNameStr, 'Boolean') then
+                    KindStr := 'bool'
+                  else
+                  begin
+                    KindStr := 'enum';
+                    TD := GetTypeData(PT);
+                    if (TD <> nil) and (TD^.MaxValue >= TD^.MinValue) and ((TD^.MaxValue - TD^.MinValue) <= 64) then
+                    begin
+                      EnumStr := ', "enums": [';
+                      FirstEnum := True;
+                      for K := TD^.MinValue to TD^.MaxValue do
+                      begin
+                        if not FirstEnum then EnumStr := EnumStr + ', ';
+                        EnumStr := EnumStr + '"' + JsonEscape(GetEnumName(PT, K)) + '"';
+                        FirstEnum := False;
+                      end;
+                      EnumStr := EnumStr + ']';
+                    end;
+                  end;
+                end;
+              TypInfo.tkSet:
+                KindStr := 'set';
+              TypInfo.tkClass:
+                KindStr := 'obj';
+              TypInfo.tkMethod:
+                KindStr := 'event';
+            else
+              Continue;
+            end;
+
+            if PI^.SetProc = nil then RoStr := 'true' else RoStr := 'false';
+            Line := '        {"name": "' + JsonEscape(string(PI^.Name)) +
+                    '", "kind": "' + KindStr +
+                    '", "type": "' + JsonEscape(TypeNameStr) +
+                    '", "ro": ' + RoStr + EnumStr + '}';
+            if not FirstProp then
+              SB[SB.Count - 1] := SB[SB.Count - 1] + ',';
+            SB.Add(Line);
+            FirstProp := False;
+          end;
+        finally
+          FreeMem(PropList);
+        end;
+      end;
+
+      SB.Add('      ]');
+      if I < GClassMap.Count - 1 then
+        SB.Add('    },')
+      else
+        SB.Add('    }');
+    end;
+
+    SB.Add('  ]');
+    SB.Add('}');
+    Result := LazRetStr(SB.Text);
+  except
+    on E: Exception do
+      LazSetError(LAZ_ERR_EXCEPTION, E.Message);
+  end;
+  SB.Free;
+end;
+
+initialization
+  RegisterBuiltInClasses;
+
+finalization
+  FreeAndNil(GClassMap);
+
+end.

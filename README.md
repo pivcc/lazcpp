@@ -1,0 +1,153 @@
+**English** | [简体中文](README.zh-CN.md)
+
+# lazcpp — Modern C++17 & Native `.lfm` Desktop GUI Bridge for Lazarus LCL
+
+A lightweight, native **C++17 + `.lfm` desktop GUI framework** built directly on top of **Lazarus 4.4 LCL / FPC 3.2.2**, supporting **Windows (Win64 / Win32)** and **Linux `x86_64` (Qt5 / GTK2 / GTK3)** — with **4-line CMake integration**, **single-file standalone executable packaging (`lazcpp::sdk_embedded`)**, and an **AI-ready zero-recompile `.lfm` visual inspection loop**.
+
+Instead of generating tens of thousands of duplicated C exports per widget property, `lazcpp` freezes the entire runtime behind **140 orthogonal C ABI v1 symbols** backed by a **universal FPC `TypInfo` RTTI reflection engine**, a **single-entry declarative method dispatcher**, **re-entrant-safe zero-leak event slots**, **thread-safe `AliveToken` async UI dispatch**, and **native pure-text `.lfm` loading**.
+
+## Real-Device Screenshots (Same C++17 / `.lfm` Code Across Windows 11 & Linux Qt5)
+
+| Windows 11 · SCADA Studio (Pure-Text `.lfm`, 145 Widgets / 5 Tabs) | Linux Qt5 · SCADA Studio (Exact Same `.lfm`) |
+|---|---|
+| ![Windows 11 SCADA Studio](doc/images/win11-scada.png) | ![Linux Qt5 SCADA Studio](doc/images/linux-qt5-scada.png) |
+
+| Windows 11 · Native Dark Mode Workbench (`applyDarkTheme`) | Linux Qt5 · `sdk_embedded` Standalone Single Binary (2.7 MB, Zero `.so`) |
+|---|---|
+| ![Windows 11 Dark Workbench](doc/images/win11-workbench-dark.png) | ![Linux Qt5 Single-Binary](doc/images/linux-qt5-single-exe.png) |
+
+## Key Highlights
+
+- **Tiny Footprint & Zero-ABI-Breakage Pruning**:
+  - Frozen **140 C ABI exports** (`__stdcall` on Win, `cdecl` on Unix), compatible across MSVC 2019–2026 (`/MT` & `/MD`), Clang, MinGW, and GCC — **C++ consumers do not need Lazarus or FPC installed**.
+  - Three pruning tiers (`minimal`, `-ScanDir` automatic tree-shaking, `lcl-all`, `full`):
+    - **Windows Win64 DLL**: `3.08 MB` (`minimal`) / `3.82 MB` (`ScanDir` SCADA) / `4.74 MB` (`lcl-all`, 104 classes) / `7.11 MB` (`full`, 119 classes incl. `SynEdit` + `TAChart`); **Win32 x86**: `3.48 MB`.
+    - **Linux Qt5 `.so`**: `4.32 MB` (`minimal`) / `5.42 MB` (`ScanDir`) / `6.92 MB` (`lcl-all`) / `9.80 MB` (`full`).
+- **Single-File Portable Executables (`lazcpp::sdk_embedded`)**:
+  - Switch one CMake target (`lazcpp::sdk_import` → `lazcpp::sdk_embedded`) with **zero C++ code changes** to ship a **single standalone executable**:
+    - **Windows**: ~**1.7–2.0 MB** standalone `.exe` (works with static `/MT` CRT — zero `lazcpp.dll`, zero `vcruntime140.dll`, CRC32-verified atomic cache).
+    - **Linux**: ~**2.7 MB** standalone binary (Qt5 automatically bundles `libQt5Pas.so.1`; loads directly in memory via `memfd_create` with automatic disk-cache fallback).
+- **Strongly-Typed Modern C++17 + `3rd-party/` Zero-Glue Plugins**:
+  - Hand-crafted core SDK (`include/lazcpp.hpp`) + auto-generated strongly-typed `include/lazcpp_widgets.hpp` (**104 classes, 100 `enum class` types, 3,365 RTTI properties/events, 52 declarative methods**, and sub-object proxies).
+  - Drop any third-party Pascal LCL component into `3rd-party/<name>/` with a 15-line `lazcpp_plugin.json` (see bundled `TLazLedGauge`) to auto-expose it to `.lfm`, RTTI, and C++17.
+- **Measured Cross-Platform Stress & Zero-Leak Verification** ([tests/test_stress.cpp](tests/test_stress.cpp)):
+  - Hardened against mid-callback re-entrant self-rebind/self-unbind/self-destroying forms, cross-thread dangling handles (`AliveToken` + `postToUI`), and C++ exceptions crossing the FFI boundary.
+  - Verified on **Windows 11 (Win64 & Win32)** and **Alibaba Cloud Linux 4 (Qt5 / GTK2 / GTK3)**:
+    - 300-cycle `.lfm`/widget/event soak: **Win64 & Win32 GDI Δ=0, USER Δ=0, RSS Δ=0 MB, C++ CallbackBox Δ=0**; **Linux FD Δ=0, RSS Δ ≤ 8 KB, CallbackBox Δ=0**.
+    - 8-thread 2,000× `postToUI(AliveToken, ...)` with mid-flight form destruction: **`1000/1000` live hits, `0` hits after destroy**.
+    - 100-frame `320×240` `blitRgba` + 500-pt `polyline`: **Win64 590 FPS / Linux Qt5 380 FPS / GTK2 1095 FPS**.
+    - 100,000-row virtual `ListView` (`OwnerData`): `< 0.01 ms` setup, true viewport virtualization on Windows & Linux Qt5.
+- **Human + AI Co-Authoring with Pure-Text `.lfm`**:
+  - Humans drag-and-drop layouts in Lazarus IDE; AI edits the exact same pure-text `.lfm` and runs `scripts/lfm-inspect.ps1` for **zero-recompile** overlap/overflow auditing and per-tab PNG verification.
+- **Honest Scope & Trade-Offs**:
+  - Focuses on classic native Windows / Linux productivity UIs rather than CSS/QML animations. When modern web dashboards or GPU viewports are needed, embed Edge WebView2 / DirectX / OpenGL directly via `Panel::hwnd()`, draw custom graphics with `PaintBox` + `Canvas`, or drop `BGRAControls` into `3rd-party/`.
+
+## Documentation
+
+| English | 简体中文 | Topic |
+|---|---|---|
+| [doc/en/architecture.md](doc/en/architecture.md) | [doc/架构设计.md](doc/架构设计.md) | **Core Spec**: 5-layer architecture, ABI v1, universal RTTI, re-entrant zero-leak events, `AliveToken`, `.lfm` loader |
+| [doc/en/AI_GUIDE.md](doc/en/AI_GUIDE.md) | [doc/AI_GUIDE.md](doc/AI_GUIDE.md) | High-density C++17 & `.lfm` cheat sheet for developers and AI coding agents |
+| [doc/en/evaluation-and-migration.md](doc/en/evaluation-and-migration.md) | [doc/选型与迁移.md](doc/选型与迁移.md) | Objective comparison vs Qt 6 / wxWidgets / ImGui / FLTK / WinUI 3, all 119 built-in classes & Qt migration guide |
+| [doc/en/linux-backends.md](doc/en/linux-backends.md) | [doc/Linux跨平台实测与后端指南.md](doc/Linux跨平台实测与后端指南.md) | Linux Qt5 / GTK2 / GTK3 benchmarks, Alibaba Linux 4 + Win11 stress results, and troubleshooting |
+| [doc/en/third-party-controls.md](doc/en/third-party-controls.md) | [doc/第三方控件接入.md](doc/第三方控件接入.md) | `3rd-party/` zero-glue plugin spec, `TLazLedGauge` example, and open-source Lazarus widget integration |
+| [doc/en/build-and-release.md](doc/en/build-and-release.md) | [doc/构建与发布.md](doc/构建与发布.md) | Win64/Win32 & Linux builds, 3-tier pruning, `sdk_embedded` static libs, Authenticode signing & CI packaging |
+| [AGENTS.md](AGENTS.md) | — | Quick workspace guide for Coding Agents |
+| [examples/single-exe/](examples/single-exe/README.md) | — | **`lazcpp::sdk_embedded` standalone single-binary example** (Win64 `/MT` + Linux Qt5 `memfd` + `AliveToken`) |
+| [examples/workbench/](examples/workbench/README.md) | — | Pure C++17 3-pane adaptive workbench (Win11 Dark Mode, Canvas plot & layout audit) |
+| [examples/scada-studio/](examples/scada-studio/README.md) | — | 145-widget / 5-tab industrial SCADA UI loaded natively from pure-text `.lfm` |
+
+## Quick Start (C++17 SDK)
+
+### 4-Line CMake Integration
+
+```cmake
+cmake_minimum_required(VERSION 3.15)
+project(myapp LANGUAGES CXX)
+find_package(lazcpp CONFIG REQUIRED)              # -DCMAKE_PREFIX_PATH=<repo>/build/sdk
+add_executable(myapp WIN32 main.cpp)
+target_link_libraries(myapp PRIVATE lazcpp::sdk_import)
+# Pick any linking mode (zero C++ code changes):
+# - lazcpp::sdk          : dynamic load lazcpp.dll / liblazcpp.so
+# - lazcpp::sdk_import   : import library / direct link (default)
+# - lazcpp::sdk_embedded : static single-file executable (zero DLL/SO beside binary;
+#                          Win /MT & /MD compatible; Linux memfd_create + bundled libQt5Pas)
+lazcpp_configure_app(myapp)
+```
+
+### Style 1: Pure C++17 Code (No Lazarus Required)
+
+```cpp
+#include "lazcpp.hpp"
+
+int main() {
+    laz::Runtime runtime; // No path needed for sdk_import / sdk_embedded; pass DLL path for dynamic mode
+    auto app = laz::Application::instance();
+    app.title("Hello lazcpp").initialize();
+
+    auto form = app.createForm();
+    form.caption("Hello lazcpp C++17").clientSize(420, 180).center();
+
+    auto edit = form.add<laz::Edit>("world").bounds(20, 20, 380, 26);
+    auto btn  = form.add<laz::Button>("Greet").bounds(20, 64, 120, 30);
+    btn.onClick([&]() {
+        laz::Application::showMessage("Hello, " + edit.text() + "!");
+    });
+
+    app.run();
+    return 0;
+}
+```
+
+### Style 2: Pure-Text `.lfm` UI + Pure C++ Business Logic
+
+```cpp
+#include "lazcpp.hpp"
+
+int main() {
+    laz::Runtime runtime;
+    auto app = laz::Application::instance();
+    app.initialize();
+
+    // Loads pure-text .lfm natively (auto-ignores Lazarus IDE design-time event stubs)
+    auto form = app.createForm();
+    form.loadFromFile("forms/ScadaStudio.lfm");
+
+    auto btnSend = form.find<laz::Button>("BtnConsoleSend");
+    auto edCmd   = form.find<laz::Edit>("EdConsoleCmd");
+    auto memoOut = form.find<laz::Memo>("ConsoleOutputMemo");
+
+    btnSend.onClick([&]() {
+        memoOut.append("scada> " + edCmd.text());
+        edCmd.clear();
+    });
+
+    app.run();
+    return 0;
+}
+```
+
+## Build & Verify From Source
+
+```powershell
+# Windows: build Win64 + Win32 DLLs, MSVC import libs, sdk_embedded static libs & CMake SDK
+.\build.bat -Arch all
+
+# Run full Windows test + stress/leak suite (Win64 dyn/lib/embedded + Win32 lib/embedded)
+pwsh -NoProfile -File scripts\run-tests.ps1
+
+# Zero-recompile .lfm audit & per-tab HiDPI PNG capture
+pwsh -NoProfile -File scripts\lfm-inspect.ps1 examples\scada-studio\forms\ScadaStudio.lfm build\lfm-inspect
+```
+
+```bash
+# Linux (Qt5 or GTK2): build .so + liblazcpp_embedded.a and run full test + stress + visual suite under Xvfb
+bash scripts/test-linux.sh qt5
+bash scripts/test-linux.sh gtk2
+```
+
+## License
+
+`lazcpp` is licensed under the **GNU LGPL v2 with the Lazarus static-linking exception (modified LGPL)** — compatible with proprietary closed-source commercial applications. See [LICENSE](LICENSE) and [COPYING.LGPL](COPYING.LGPL).
+
+> When redistributing prebuilt Linux Qt5 `sdk_embedded` archives that bundle `libQt5Pas.so.1`, note that `libQt5Pas` is built from Lazarus upstream (`lcl/interfaces/qt5/cbindings`) under the **GNU LGPL v3**.

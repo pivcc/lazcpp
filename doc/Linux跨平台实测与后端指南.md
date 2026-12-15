@@ -1,0 +1,134 @@
+[English](en/linux-backends.md) | **简体中文**
+
+# Linux 跨平台实测与 GTK2 / Qt5 / GTK3 后端指南
+
+`lazcpp` 采用同一套原生 LCL 源码与冻结的 **140 导出 C ABI**，除 Windows（Win64 / Win32）外，已原生支持 Linux `x86_64` 产出 `liblazcpp.so`，并在 **Ubuntu 26.04.1 LTS (WSL2)** 与 **Alibaba Cloud Linux 4 (`glibc 2.38`, `GCC 12.3.0`, `Qt 5.15.11`, 独立云主机)** 双 Linux 发行版环境下完成 **GTK2、Qt5、GTK3** 三套后端的真机编译、双模式单测、并发与资源泄漏压测（[tests/test_stress.cpp](../tests/test_stress.cpp)）、可视化渲染截图与发行包打包实测。
+
+---
+
+## 1. 三套 Linux 后端实测总览
+
+> 测试环境：WSL2 Ubuntu 26.04.1 LTS (`x86_64`) / Lazarus `4.4+dfsg-4` / FPC `3.2.2+dfsg-49` / `g++` C++17 / Xvfb `1920x1080x24`（`env -u WAYLAND_DISPLAY GDK_BACKEND=x11 QT_QPA_PLATFORM=xcb`）。
+
+| 后端 | `minimal` 体积 (23 类) | `lcl-all` + `3rd-party` 体积 (104 类) | `sdk_embedded` `.a` | C++17 单测与压测 | `ScadaStudio.lfm` (145 组件 / 5 Tab) | 综合评级与建议 |
+|---|---:|---:|---:|---|---|---|
+| **Linux Qt5** | **4.32 MB** | **6.92 MB** | **2.48 MB**（含 `libQt5Pas.so.1`） | **全部 PASS**（`dlopen`、直接链接、`memfd`、`disk`、26/26 压测） | **5/5 Tab `issues=0`**，原生 Fusion/Breeze 质感最佳 | **★★★★★ 生产首选（颜值与稳定性俱佳）** |
+| **Linux GTK2** | **4.39 MB** | **6.78 MB** | **1.89 MB** | **全部 PASS**（`dlopen`、直接链接、`memfd`、`disk`、26/26 压测） | **5/5 Tab `issues=0`**，零控制台警告 | **★★★★★ 生产首选（依赖最轻、老发行版最稳）** |
+| **Linux GTK3** | **4.13 MB** | **6.59 MB** | — | **全部 PASS**（已规避 Lazarus 4.4 `TFloatSpinEdit` 崩溃、26/26 压测） | 5/5 Tab 可渲染无崩溃，但存在上游 GTK3 控件布局与菜单/状态栏局限 | **★★★☆☆ 实验性（受限于 Lazarus 4.4 上游 GTK3 成熟度）** |
+| *(对照)* Windows Win64 | 3.08 MB | 4.74 MB | 1.57 MB | 全部 PASS（Win64 + Win32 三模式、27/27 压测） | 5/5 Tab `issues=0` | ★★★★★ Windows 生产首选 |
+
+### 1.1 独立 Linux 云主机（Alibaba Cloud Linux 4）+ Windows 11 全量压测与泄漏实测
+
+> 运行套件：[tests/test_stress.cpp](../tests/test_stress.cpp)（含重入自改绑/自毁 UAF 防护、8 线程 2000 次 `postToUI`+`AliveToken` 销毁竞态、300 轮 `.lfm`/控件/事件循环泄漏门禁、100 帧 `320×240` `blitRgba`+500 点折线测速、10 万行虚拟 `ListView` + `onDrawCell`、畸形 `.lfm`/空句柄/1 MB UTF-8 模糊测试）。
+
+| 平台与后端 | `lcl-all` 体积 (140 导出) | 压测结果 | 300 轮循环耗时 | C++ 回调泄漏 | 资源句柄泄漏 (FD / GDI / USER) | 300 轮 RSS 增量 | `320×240 blitRgba` + 500 点折线 | 10 万行虚拟 `ListView` 设置 |
+|---|---|---|---|---|---|---|---|---|
+| **Alibaba Linux 4 · Qt5** | **6.92 MB**（tar.gz 2.1 MB） | **26/26 PASS** | 57.1 ms（0.19 ms/窗体） | `1 → 1` (**0**) | FD: `9 → 9` (**0**) | **+0.008 MB** | **379.8 FPS** (`2.63 ms`) | `0.006 ms` (`onDataHits=30` 真虚拟化) |
+| **Alibaba Linux 4 · GTK2** | **6.78 MB**（tar.gz 2.1 MB） | **26/26 PASS** | 79.0 ms（0.26 ms/窗体） | `1 → 1` (**0**) | FD: `9 → 9` (**0**) | **+0.004 MB** | **1095.8 FPS** (`0.91 ms`) | `0.004 ms`（注：GTK2 TreeView 初始布局遍历行数较多） |
+| **Alibaba Linux 4 · GTK3** | **6.59 MB** | **26/26 PASS** | 58.8 ms（0.20 ms/窗体） | `1 → 1` (**0**) | FD: `8 → 8` (**0**) | **0.000 MB** | **53.2 FPS** (`18.81 ms`) | `0.003 ms` |
+| **Windows 11 · Win64** | **4.74 MB**（zip 3.1 MB） | **27/27 PASS** | 80.5 ms（0.27 ms/窗体） | `1 → 1` (**0**) | **GDI `11→11` (0) / USER `5→5` (0)** | **0.000 MB** | **590.7 FPS** (`1.69 ms`) | `0.004 ms` (`onDataHits=10` 真虚拟化) |
+| **Windows 11 · Win32 (x86)** | **3.48 MB** | **27/27 PASS** | 67.5 ms（0.22 ms/窗体） | `1 → 1` (**0**) | **GDI `11→11` (0) / USER `5→5` (0)** | **0.000 MB** | **462.5 FPS** (`2.16 ms`) | `0.003 ms` (`onDataHits=10` 真虚拟化) |
+
+> **实测洞察**：
+> 1. **RHEL / Alibaba Cloud Linux / Rocky 系安装要点**：若发行版仓库不含 `fpc`/`lazarus`/`qt5pas`，可直接安装 SourceForge 官方 Lazarus 4.4 x86_64 RPM（`fpc-laz-3.2.2`、`fpc-src-laz-3.2.2`、`lazarus-project-4.4`），并安装 `qt5-qtbase-devel qt5-qtx11extras-devel` 后在 `/usr/share/lazarus/lcl/interfaces/qt5/cbindings` 执行 `qmake-qt5 Qt5Pas.pro && make -j$(nproc) && make install && ldconfig` 即可产出本机匹配 Qt 5.15 的 `libQt5Pas.so.1`。
+> 2. **十万行虚拟 `ListView` 后端差异**：Windows Win32（`onDataHits=10`）与 Linux Qt5（`onDataHits=30`）均为严格的按可视区按需回调；GTK2 的 `GtkTreeView` 在首次布局时会触发全量行高探测回调，超大列表场景下 Linux 推荐优先使用 **Qt5** 后端。
+
+### 选型结论
+
+1. **Linux 桌面生产环境首推 `qt5`**：界面最现代美观（圆角按钮、平滑进度条、抗锯齿字体、完整菜单栏与状态栏），145 个工业控件 5 个标签页全绿零重叠，`minimal` 裁剪后仅 **4.32 MB**，10 万行虚拟列表按可视区真虚拟化（`onDataHits=30`），且 `lazcpp::sdk_embedded` 自动内置 `libQt5Pas.so.1`（目标机器无需预装 `libqt5pas`）。
+2. **追求极简依赖或兼容老 Linux 发行版选 `gtk2`**：零 Qt 依赖、零 GTK 控制台警告、控件行为与 Windows Win32 高度一致、145 个控件全绿零重叠。
+3. **`gtk3` 暂作实验性支持**：`lazcpp` 已在运行时层规避了上游 `TFloatSpinEdit` 段错误并通过全量 C++17 单测，但 Lazarus 4.4 的 LCL GTK3 后端本身仍处 Beta 阶段（详见第 4 节已知上游局限）。
+
+---
+
+## 2. Ubuntu / WSL2 环境安装与一键构建测试
+
+### 2.1 安装编译与运行依赖（Ubuntu / Debian）
+
+```bash
+sudo apt update && sudo apt install -y \
+  g++ cmake ninja-build python3 pkg-config \
+  lazarus lazarus-src fpc lcl-gtk2 lcl-qt5 \
+  libgtk2.0-dev libgtk-3-dev libqt5pas-dev \
+  xvfb imagemagick scrot x11-utils fonts-wqy-zenhei
+```
+
+> 若仅需单后端（如只编 Qt5），可只安装对应开发包（`lcl-qt5 libqt5pas-dev` 或 `lcl-gtk2 libgtk2.0-dev`）。
+
+### 2.2 构建 `liblazcpp.so`（支持三后端、四档预设与 `--scan-dir` 自动树摇）
+
+```bash
+# 构建 Qt5 完整版（自动发现 3rd-party/laz_gauge，输出 build/sdk/linux-x64/liblazcpp.so，约 6.92 MB）
+bash scripts/build-linux.sh --ws qt5 --preset lcl-all
+
+# 构建 GTK2 / GTK3 完整版
+bash scripts/build-linux.sh --ws gtk2 --preset lcl-all
+bash scripts/build-linux.sh --ws gtk3 --preset lcl-all
+
+# 最小化裁剪构建（仅 23 个核心类，约 4.13~4.39 MB，自动排除 3rd-party）
+bash scripts/build-linux.sh --ws qt5 --preset minimal
+
+# 按业务目录自动树摇裁剪（仅保留扫描到的控件，如 ScadaStudio 35 类仅 5.42 MB）
+bash scripts/build-linux.sh --ws qt5 --scan-dir examples/scada-studio
+
+# 全功能重型包（含 SynEdit + TAChart + Printers，共 120 类，约 9.80 MB）
+bash scripts/build-linux.sh --ws qt5 --preset full
+
+# 打包 Linux 分发压缩包（产出 build/artifacts/lazcpp-v1.0.0-linux-x64-<ws>.tar.gz + .sha256）
+bash scripts/package-linux.sh qt5
+bash scripts/package-linux.sh gtk2
+```
+
+### 2.3 运行全量自动化单测与无头截图体检
+
+```bash
+# 一键完成：编译 liblazcpp.so -> 跑 dlopen & 直接链接双模式 C++17 单测 -> 编跑 workbench 与 ScadaStudio 5 Tab 体检截图
+bash scripts/test-linux.sh qt5
+bash scripts/test-linux.sh gtk2
+bash scripts/test-linux.sh gtk3
+```
+
+产物与截图输出在 `build/linux-test/<ws>/`（包含 `workbench.png` 和 `scada/tab0.png` ~ `tab4.png`）。
+
+### 2.4 CMake 接入 Linux 工程（与 Windows 完全同一份 `CMakeLists.txt`）
+
+`cmake/lazcppConfig.cmake` 已自动识别 Linux 平台并提供三种接入目标（C++ 源码零改动）：
+- `lazcpp::sdk` / `lazcpp::sdk_import`：自动定位 `liblazcpp.so`、链接 `dl` 与 `pthread`，`lazcpp_configure_app` 自动设置 `$ORIGIN` RPATH 并拷贝 `.so`；
+- **`lazcpp::sdk_embedded`（单文件静态嵌入）**：链接 `liblazcpp_embedded.a`（**Qt5 自动一并内嵌 `libQt5Pas.so.1 + liblazcpp.so` 压缩为 2.48 MB，GTK2 仅 1.89 MB**），`lazcpp_configure_app` 自动跳过 `.so` 拷贝，产出约 **2.7 MB** 的独立单文件可执行程序；运行期优先通过 Linux `memfd_create` 纯内存加载（零落盘），受限环境自动降级至 `$XDG_CACHE_HOME/lazcpp/<tag>/` 原子缓存（亦支持环境变量 `LAZCPP_EMBED_MODE=disk` 与 `LAZCPP_EMBED_CACHE_DIR`）。
+
+```bash
+cmake -S examples/scada-studio -B build/linux-scada -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build/linux-scada
+./build/linux-scada/lazcpp_scada_studio
+```
+
+---
+
+## 3. 实测发现并已内置修复的 6 项跨平台问题
+
+| # | 影响后端 | 实测现象与根因 | `lazcpp` 内置修复位置 |
+|---|---|---|---|
+| 1 | **Qt5** | 进程退出时 `TQtWidgetSet.Destroy` 调用 `QtDefaultContext.Free`，因惰性单例为 `nil` 而在析构阶段新建 `QPixmap/QPainter` 导致 `libQt5Gui` 段错误 | [src/laz_ops.pas](../src/laz_ops.pas)：在 `laz_app_init`（`{$IFDEF LCLQT5}`）预初始化 `QtDefaultContext` 与 `QtScreenContext` |
+| 2 | **Qt5** | Linux ELF `.fini_array` 析构顺序导致 `libQt5Core` 的 `QThreadStorage` 先于 `liblazcpp.so` 的 `TApplication.DoBeforeFinalization` 销毁，释放含 `TStatusBar` 的主窗体时触发 `QStatusBar::reformat()` 段错误；此外 `dlclose()` 卸载 Qt5/GTK 动态库会引发 `atexit` 崩溃 | [include/lazcpp.hpp](../include/lazcpp.hpp)：Linux 下 `dlopen` 附加 `RTLD_NODELETE`，并在 `laz::Runtime` 析构（`main()` 返回前）主动释放 `laz_app_main_form()` |
+| 3 | **Qt5 `memfd`** | `sdk_embedded` 预载完 `libQt5Pas.so.1` 后若立刻关闭 `memfd`（fd=3），下一个 `memfd_create` 会复用 fd=3，导致 `dlopen("/proc/self/fd/3")` 命中 glibc DSO 缓存而未真正加载 `liblazcpp.so` | [include/lazcpp_embedded.hpp](../include/lazcpp_embedded.hpp)：保持所有 `memfd` 描述符打开，待全部 `dlopen` 完成后再统一关闭 |
+| 4 | **GTK3** | Lazarus 4.4 上游 `gtk3widgets.pas` 中 `TGtk3SpinEdit.CreateWidget` 将 `TFloatSpinEdit` 强转为 `TCustomSpinEdit` 并调用 `Round(Increment)`，导致 `Increment < 1.0`（包括 `0.5` 银行家舍入为 `0`）传入 `gtk_spin_button_new_with_range(..., 0.0)` 返回 `NULL` 引发无限递归栈溢出 | [src/laz_rtti.pas](../src/laz_rtti.pas) 与 [src/laz_lfm.pas](../src/laz_lfm.pas)：仅在 `{$IFDEF LCLGTK3}` 下对 `TCustomFloatSpinEdit` 的 `< 1.0` 步长安全钳制为 `1.0`（不影响 Win32/GTK2/Qt5 的小数步长） |
+| 5 | **GTK3 / WSLg** | WSL2 默认导出 `WAYLAND_DISPLAY=wayland-0`，导致 GTK3 绕过 `xvfb-run` 渲染到 WSLg Wayland 并叠加 150% 缩放，致使 Xvfb 截屏全黑；且 GTK3 帧时钟异步绘制需等待多轮消息泵 | [scripts/test-linux.sh](../scripts/test-linux.sh) 统一 `env -u WAYLAND_DISPLAY GDK_BACKEND=x11 QT_QPA_PLATFORM=xcb`；[include/lazcpp_inspect.hpp](../include/lazcpp_inspect.hpp) Linux `capturePng()` 截屏前自动刷新帧时钟 |
+| 6 | **GTK2 / GTK3** | Linux 默认无衬线字体略宽于 Windows `Segoe UI`，导致紧凑型下拉框（`Kalman 2nd-Order`）与标签偏挤；GTK3 Adwaita 主题强制输入框最小高度为 `34px` | 放宽 [examples/scada-studio/forms/ScadaStudio.lfm](../examples/scada-studio/forms/ScadaStudio.lfm) 中 `Calibration Date` / `Signal Filter` 宽度，调整 [tests/test_lazcpp.cpp](../tests/test_lazcpp.cpp) 表单行距以四平台统一 `issues=0` |
+
+---
+
+## 4. Lazarus 4.4 上游 GTK3 已知局限与跨平台 `.lfm` 编写建议
+
+实测中观测到以下现象属于 **Lazarus 4.4 LCL GTK3 后端自身尚未完善之处**（GTK2 与 Qt5 均完全正常）：
+
+1. **主菜单栏 `TMainMenu` 不显示**：GTK3 后端在挂载 `TMainMenu` 时输出 `gtk_menu_shell_insert: assertion 'GTK_IS_MENU_SHELL' failed`。
+2. **状态栏 `TStatusBar` 面板文字未绘制**：`TStatusBar` 占位正常，但子面板文本未在 GTK3 下渲染。
+3. **Adwaita 最小控件尺寸偏大**：`TEdit` / `TComboBox` / `TButton` / `TSpinEdit` 在 GTK3 Adwaita 下被 CSS 强制拉伸至约 `34px` 高、按钮最小宽度增大，紧凑绝对坐标界面（如 `24px` 行高或紧邻按钮）容易贴边或轻微重叠。
+4. **`TPageControl` 标签文本未转义 `&&`**：如 `Alarms && Events` 会原样显示双 `&`。
+
+### 跨平台 `.lfm` 布局最佳实践
+
+- 优先使用 **`Align` + `BorderSpacing` + `ChildSizing`** 弹性布局，减少硬编码坐标；
+- 为 `TLabel` / `TComboBox` 预留约 **15%~20%** 的横向文字冗余，以兼容 Windows `Segoe UI` 与 Linux `DejaVu Sans` / `WenQuanYi` 字体宽度差异；
+- 若需兼容 GTK3 Adwaita 主题，表单行距（`rowHeight + gap`）建议不小于 **36px**，按钮水平间距不小于 **12px**；
+- Linux 生产发布优先打包 **`qt5`** 或 **`gtk2`** 后端。

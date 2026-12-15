@@ -1,0 +1,102 @@
+**English** | [简体中文](../Linux跨平台实测与后端指南.md)
+
+# Linux Cross-Platform Benchmarks & Backend Guide (Qt5 / GTK2 / GTK3)
+
+`lazcpp` builds `liblazcpp.so` and `liblazcpp_embedded.a` for Linux `x86_64` from the exact same codebase and frozen **140-export C ABI**. All three widgetset backends (**Qt5**, **GTK2**, **GTK3**) have been compiled, stress-tested, and visually inspected on both **Ubuntu 26.04.1 LTS (WSL2)** and an independent **Alibaba Cloud Linux 4 (`glibc 2.38`, `GCC 12.3.0`, `Qt 5.15.11`)** host with Lazarus 4.4 and FPC 3.2.2.
+
+---
+
+## 1. Backend Comparison Overview
+
+| Backend | `minimal` (23 classes) | `lcl-all` + `3rd-party` (104 classes) | `sdk_embedded` `.a` | Functional & Stress Suites | `ScadaStudio.lfm` (145 widgets / 5 Tabs) | Verdict |
+|---|---:|---:|---:|---|---|---|
+| **Linux Qt5** | **4.32 MB** | **6.92 MB** | **2.48 MB** (incl. `libQt5Pas.so.1`) | **PASS** (`dlopen`, link, `memfd`, `disk`, 26/26 stress) | **5/5 Tabs `issues=0`**, crisp Fusion/Breeze rendering | **★★★★★ Recommended for Production** |
+| **Linux GTK2** | **4.39 MB** | **6.78 MB** | **1.89 MB** | **PASS** (`dlopen`, link, `memfd`, `disk`, 26/26 stress) | **5/5 Tabs `issues=0`**, zero console warnings | **★★★★★ Recommended (Lightest Deps)** |
+| **Linux GTK3** | **4.13 MB** | **6.59 MB** | — | **PASS** (upstream `TFloatSpinEdit` crash guarded; 26/26 stress) | Renders without crash; upstream Lazarus GTK3 layout caveats | **★★★☆☆ Experimental (Upstream Beta)** |
+| *(Ref)* Windows Win64 | 3.08 MB | 4.74 MB | 1.57 MB | **PASS** (Win64 + Win32, 27/27 stress) | **5/5 Tabs `issues=0`** | **★★★★★ Production** |
+
+### 1.1 Measured Stress, Concurrency & Resource-Leak Benchmarks (`tests/test_stress.cpp`)
+
+> Suite covers: 200× mid-callback re-entrant self-rebind/self-unbind/self-destroying owner form UAF test, 8-thread 2,000-call `postToUI(AliveToken, ...)` mid-flight destroy chaos, 300-cycle `.lfm`/widget/event leak soak, 100-frame `320×240 blitRgba` + 500-pt `polyline` benchmark, 100,000-row virtual `ListView` + `onDrawCell`, and malformed `.lfm` / null-handle / 1 MB UTF-8 fuzz tests.
+
+| Platform & Backend | Stress Result | 300-Cycle Time | C++ Callback Leak | OS Handle Leak (FD / GDI / USER) | 300-Cycle RSS Delta | `320×240 blitRgba` + 500-pt `polyline` | 100k Virtual `ListView` (`itemCount`) |
+|---|---|---|---|---|---|---|---|
+| **Alibaba Linux 4 · Qt5** | **26/26 PASS** | 57.1 ms (`0.19 ms/form`) | `1 → 1` (**0**) | FD: `9 → 9` (**0**) | **+0.008 MB** | **379.8 FPS** (`2.63 ms`) | `0.006 ms` (`onDataHits=30`, true virtual) |
+| **Alibaba Linux 4 · GTK2** | **26/26 PASS** | 79.0 ms (`0.26 ms/form`) | `1 → 1` (**0**) | FD: `9 → 9` (**0**) | **+0.004 MB** | **1095.8 FPS** (`0.91 ms`) | `0.004 ms` *(GTK2 TreeView probes rows eagerly)* |
+| **Alibaba Linux 4 · GTK3** | **26/26 PASS** | 58.8 ms (`0.20 ms/form`) | `1 → 1` (**0**) | FD: `8 → 8` (**0**) | **0.000 MB** | **53.2 FPS** (`18.81 ms`) | `0.003 ms` |
+| **Windows 11 · Win64** | **27/27 PASS** | 80.5 ms (`0.27 ms/form`) | `1 → 1` (**0**) | **GDI `11→11` (0) / USER `5→5` (0)** | **0.000 MB** | **590.7 FPS** (`1.69 ms`) | `0.004 ms` (`onDataHits=10`, true virtual) |
+| **Windows 11 · Win32 (x86)** | **27/27 PASS** | 67.5 ms (`0.22 ms/form`) | `1 → 1` (**0**) | **GDI `11→11` (0) / USER `5→5` (0)** | **0.000 MB** | **462.5 FPS** (`2.16 ms`) | `0.003 ms` (`onDataHits=10`, true virtual) |
+
+> **Production Takeaways**:
+> - **Qt5** is the top Linux choice: modern appearance, HiDPI support, true viewport virtualization for 100k-row `ListView` (`onDataHits=30`), and `lazcpp::sdk_embedded` automatically bundles `libQt5Pas.so.1` so target hosts do **not** need `libqt5pas` pre-installed.
+> - **GTK2** is ideal for minimal dependencies, older distros, and ultra-fast 2D X11 blitting (`1095 FPS`). For 100k+ virtual `ListView` lists, prefer Qt5.
+
+---
+
+## 2. Installing Dependencies & Building on Linux
+
+### 2.1 Ubuntu / Debian
+```bash
+sudo apt update && sudo apt install -y \
+  g++ cmake ninja-build python3 pkg-config \
+  lazarus lazarus-src fpc lcl-gtk2 lcl-qt5 \
+  libgtk2.0-dev libgtk-3-dev libqt5pas-dev \
+  xvfb imagemagick scrot x11-utils fonts-wqy-zenhei
+```
+
+### 2.2 RHEL / Rocky / Alibaba Cloud Linux
+If your distro repos do not ship Lazarus/FPC/`qt5pas`:
+1. Install the official Lazarus 4.4 `x86_64` RPMs from SourceForge (`fpc-laz-3.2.2`, `fpc-src-laz-3.2.2`, `lazarus-project-4.4`);
+2. Install `gtk2-devel gtk3-devel qt5-qtbase-devel qt5-qtx11extras-devel xorg-x11-server-Xvfb ImageMagick ninja-build cmake g++ python3`;
+3. Build `libQt5Pas.so.1` matching your system Qt5 directly from Lazarus's bundled cbindings:
+   ```bash
+   cd /usr/share/lazarus/lcl/interfaces/qt5/cbindings
+   qmake-qt5 Qt5Pas.pro && make -j"$(nproc)" && sudo make install && sudo ldconfig
+   ```
+
+### 2.3 Build, Test & Package Commands
+```bash
+# Build liblazcpp.so + liblazcpp_embedded.a (qt5 | gtk2 | gtk3)
+bash scripts/build-linux.sh --ws qt5 --preset lcl-all
+
+# Pruning presets & automatic tree-shaking
+bash scripts/build-linux.sh --ws qt5 --preset minimal                  # 4.32 MB
+bash scripts/build-linux.sh --ws qt5 --scan-dir examples/scada-studio  # 5.42 MB (35 classes)
+bash scripts/build-linux.sh --ws qt5 --preset full                     # 9.80 MB (SynEdit + TAChart + Printers)
+
+# Full test suite under Xvfb (dlopen + direct link + embedded memfd/disk + 26/26 stress + workbench + scada)
+bash scripts/test-linux.sh qt5
+bash scripts/test-linux.sh gtk2
+
+# Package release tarballs (build/artifacts/lazcpp-v1.0.0-linux-x64-<ws>.tar.gz + .sha256)
+bash scripts/package-linux.sh qt5
+bash scripts/package-linux.sh gtk2
+```
+
+### 2.4 CMake Integration (Same `CMakeLists.txt` as Windows)
+- `lazcpp::sdk` / `lazcpp::sdk_import`: auto-links `dl` + `pthread`, sets `$ORIGIN` RPATH, copies `liblazcpp.so`;
+- **`lazcpp::sdk_embedded`**: links `liblazcpp_embedded.a` (2.48 MB for Qt5 incl. `libQt5Pas.so.1`; 1.89 MB for GTK2), skips `.so` copy, producing a **~2.7 MB standalone single binary** loaded via `memfd_create` in pure memory (falling back to `$XDG_CACHE_HOME/lazcpp/<tag>/`; override with `LAZCPP_EMBED_MODE=disk` or `LAZCPP_EMBED_CACHE_DIR`).
+
+---
+
+## 3. Six Cross-Platform Issues Fixed in `lazcpp`
+
+| # | Backend | Root Cause | Built-In Fix |
+|---|---|---|---|
+| 1 | **Qt5** | `TQtWidgetSet.Destroy` lazily constructed `QtDefaultContext` during teardown, segfaulting `libQt5Gui` | [src/laz_ops.pas](../../src/laz_ops.pas): pre-initialize `QtDefaultContext` / `QtScreenContext` in `laz_app_init` (`{$IFDEF LCLQT5}`) |
+| 2 | **Qt5** | ELF `.fini_array` unloaded `libQt5Core`'s `QThreadStorage` before `TApplication` freed `MainForm` | [include/lazcpp.hpp](../../include/lazcpp.hpp): `dlopen(..., RTLD_NODELETE)` + `laz::Runtime` destructor frees `laz_app_main_form()` before `main()` returns |
+| 3 | **Qt5 `memfd`** | Closing `memfd` fd=3 after preloading `libQt5Pas.so.1` caused the next `memfd_create` to reuse `/proc/self/fd/3`, hitting glibc's cached DSO handle | [include/lazcpp_embedded.hpp](../../include/lazcpp_embedded.hpp): keep all `memfd` descriptors open until every `dlopen` completes, then close all |
+| 4 | **GTK3** | Upstream Lazarus 4.4 `TGtk3SpinEdit.CreateWidget` calls `Round(Increment)`, producing `0` for `Increment < 1.0` and causing stack overflow | [src/laz_rtti.pas](../../src/laz_rtti.pas) & [src/laz_lfm.pas](../../src/laz_lfm.pas): safely clamp `< 1.0` to `1.0` only under `{$IFDEF LCLGTK3}` |
+| 5 | **GTK3 / WSLg** | `WAYLAND_DISPLAY` caused GTK3 to bypass `xvfb-run` and render black frames under headless Xvfb | [scripts/test-linux.sh](../../scripts/test-linux.sh) forces `env -u WAYLAND_DISPLAY GDK_BACKEND=x11 QT_QPA_PLATFORM=xcb`; [include/lazcpp_inspect.hpp](../../include/lazcpp_inspect.hpp) pumps frame clock before `capturePng` |
+| 6 | **GTK2 / GTK3** | Default Linux sans-serif fonts are wider than Windows `Segoe UI`, and GTK3 Adwaita enforces `34 px` minimum edit height | Widened `Calibration Date` / `Signal Filter` in [ScadaStudio.lfm](../../examples/scada-studio/forms/ScadaStudio.lfm) and adjusted form row spacing in [test_lazcpp.cpp](../../tests/test_lazcpp.cpp) for uniform `issues=0` across all platforms |
+
+---
+
+## 4. Upstream Lazarus 4.4 GTK3 Caveats & Cross-Platform `.lfm` Tips
+
+Observed upstream LCL GTK3 beta limitations (Qt5 and GTK2 are unaffected): `TMainMenu` not rendered, `TStatusBar` panel text missing, Adwaita minimum control height (~34 px) larger than Win32/GTK2, and `TPageControl` tab `&&` not unescaped.
+
+- Prefer `Align` + `BorderSpacing` + `ChildSizing` over hardcoded pixel coordinates;
+- Leave ~15–20% horizontal text margin on labels/combos to accommodate `Segoe UI` vs `DejaVu Sans` / CJK font metric differences;
+- If targeting GTK3 Adwaita, keep form row pitch (`rowHeight + gap`) at least **36 px** and horizontal button spacing at least **12 px**;
+- Ship **`qt5`** or **`gtk2`** for Linux production deployments.

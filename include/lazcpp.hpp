@@ -1,0 +1,1817 @@
+#ifndef LAZCPP_HPP
+#define LAZCPP_HPP
+
+#include "lazcpp.h"
+
+#if defined(LAZCPP_USE_EMBEDDED) && defined(LAZCPP_USE_IMPORT_LIB)
+#  error "LAZCPP_USE_EMBEDDED and LAZCPP_USE_IMPORT_LIB are mutually exclusive"
+#endif
+
+#ifdef LAZCPP_USE_EMBEDDED
+#  include "lazcpp_embedded.hpp"
+#endif
+
+#ifdef _WIN32
+#  ifndef WIN32_LEAN_AND_MEAN
+#    define WIN32_LEAN_AND_MEAN
+#  endif
+#  ifndef NOMINMAX
+#    define NOMINMAX
+#  endif
+#  include <windows.h>
+#else
+#  include <dlfcn.h>
+#endif
+
+#include <atomic>
+#include <cctype>
+#include <cstdint>
+#include <cstdlib>
+#include <exception>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <stdexcept>
+#include <string>
+#include <type_traits>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+namespace laz {
+
+inline uint32_t colorRgb(uint8_t r, uint8_t g, uint8_t b) noexcept {
+    return static_cast<uint32_t>(r) |
+           (static_cast<uint32_t>(g) << 8) |
+           (static_cast<uint32_t>(b) << 16);
+}
+
+constexpr uint32_t kColorBlack   = 0x000000u;
+constexpr uint32_t kColorWhite   = 0xFFFFFFu;
+constexpr uint32_t kColorRed     = 0x0000FFu;
+constexpr uint32_t kColorGreen   = 0x008000u;
+constexpr uint32_t kColorBlue    = 0xFF0000u;
+constexpr uint32_t kColorGray    = 0x808080u;
+constexpr uint32_t kColorBtnFace = 0x8000000Fu;
+
+namespace detail {
+
+static_assert(sizeof(LazVal) == 16, "LazVal ABI size must be 16 bytes on Win32 and Win64");
+
+inline LazVal makeArgInt(int64_t x) noexcept { LazVal r{}; r.kind = LAZ_ARG_INT; r.v.i = x; return r; }
+inline LazVal makeArgBool(bool x) noexcept { LazVal r{}; r.kind = LAZ_ARG_BOOL; r.v.i = x ? 1 : 0; return r; }
+inline LazVal makeArgFloat(double x) noexcept { LazVal r{}; r.kind = LAZ_ARG_FLOAT; r.v.f = x; return r; }
+inline LazVal makeArgStr(const char *x) noexcept { LazVal r{}; r.kind = LAZ_ARG_STR; r.v.s = x; return r; }
+inline LazVal makeArgObj(LazHandle x) noexcept { LazVal r{}; r.kind = LAZ_ARG_OBJ; r.v.obj = x; return r; }
+
+inline std::string copyStr(const char *s) {
+    return s ? std::string(s) : std::string();
+}
+
+struct RuntimeState {
+    std::recursive_mutex mu;
+#ifdef _WIN32
+    HMODULE module = nullptr;
+#else
+    void *module = nullptr;
+#endif
+    bool ownsModule = false;
+    bool initialized = false;
+    std::atomic<uint64_t> generation{0};
+    std::atomic<int64_t> activeCallbacks{0};
+    std::unordered_map<std::string, void *> procCache;
+    std::function<void(const std::exception &)> exceptionHandler;
+
+    static RuntimeState &get() {
+        static RuntimeState st;
+        return st;
+    }
+
+    void *resolve(const char *name) {
+        std::lock_guard<std::recursive_mutex> lock(mu);
+        if (!initialized || !module) {
+            throw std::runtime_error(std::string("laz::Runtime not initialized when resolving: ") + name);
+        }
+        auto it = procCache.find(name);
+        if (it != procCache.end()) return it->second;
+#ifdef _WIN32
+        void *p = reinterpret_cast<void *>(GetProcAddress(module, name));
+        if (!p) {
+            throw std::runtime_error(std::string("lazcpp.dll export not found: ") + name);
+        }
+#else
+        dlerror();
+        void *p = dlsym(module, name);
+        if (!p) {
+            const char *err = dlerror();
+            throw std::runtime_error(std::string("liblazcpp.so export not found: ") + name +
+                                     (err ? (std::string(" (") + err + ")") : ""));
+        }
+#endif
+        procCache.emplace(name, p);
+        return p;
+    }
+
+    void reportException(const std::exception &ex) noexcept {
+        std::function<void(const std::exception &)> handler;
+        {
+            std::lock_guard<std::recursive_mutex> lock(mu);
+            handler = exceptionHandler;
+        }
+        if (handler) {
+            try { handler(ex); } catch (...) {}
+        }
+    }
+};
+
+#ifdef LAZCPP_USE_IMPORT_LIB
+#  define LAZ_INVOKE(fn, ...) (::fn(__VA_ARGS__))
+#else
+#  define LAZ_INVOKE(fn, ...)                                                                       \
+    (([]() -> decltype(&::fn) {                                                                     \
+        static ::std::atomic<uint64_t> laz_gen_{0};                                                 \
+        static ::std::atomic<void *> laz_fn_{nullptr};                                              \
+        auto &laz_st_ = ::laz::detail::RuntimeState::get();                                         \
+        uint64_t laz_cur_ = laz_st_.generation.load(::std::memory_order_acquire);                   \
+        void *laz_p_ = laz_fn_.load(::std::memory_order_acquire);                                   \
+        if (laz_gen_.load(::std::memory_order_acquire) != laz_cur_ || !laz_p_) {                    \
+            laz_p_ = laz_st_.resolve(#fn);                                                          \
+            laz_fn_.store(laz_p_, ::std::memory_order_release);                                     \
+            laz_gen_.store(laz_cur_, ::std::memory_order_release);                                  \
+        }                                                                                           \
+        return reinterpret_cast<decltype(&::fn)>(laz_p_);                                           \
+    }())(__VA_ARGS__))
+#endif
+
+template <typename Fn>
+struct CallbackBox {
+    Fn fn;
+    std::atomic<int32_t> refs{1};
+    explicit CallbackBox(Fn &&f) : fn(std::move(f)) {
+        RuntimeState::get().activeCallbacks.fetch_add(1, std::memory_order_relaxed);
+    }
+    ~CallbackBox() {
+        RuntimeState::get().activeCallbacks.fetch_sub(1, std::memory_order_relaxed);
+    }
+    struct Guard {
+        CallbackBox *box;
+        explicit Guard(CallbackBox *b) noexcept : box(b) {
+            if (box) box->refs.fetch_add(1, std::memory_order_relaxed);
+        }
+        ~Guard() {
+            if (box && box->refs.fetch_sub(1, std::memory_order_acq_rel) == 1) {
+                delete box;
+            }
+        }
+        Guard(const Guard &) = delete;
+        Guard &operator=(const Guard &) = delete;
+    };
+    static void LAZ_CALL destroy(void *ud) {
+        auto *b = static_cast<CallbackBox *>(ud);
+        if (b && b->refs.fetch_sub(1, std::memory_order_acq_rel) == 1) {
+            delete b;
+        }
+    }
+};
+
+inline void bindNotifyVoid(LazHandle obj, const char *eventName, std::function<void()> fn) {
+    if (!fn) {
+        LAZ_INVOKE(laz_on_notify, obj, eventName, nullptr, nullptr, nullptr);
+        return;
+    }
+    using Box = CallbackBox<std::function<void()>>;
+    struct Thunk {
+        static void LAZ_CALL invoke(LazHandle, void *ud) {
+            auto *b = static_cast<Box *>(ud);
+            typename Box::Guard guard(b);
+            try {
+                b->fn();
+            } catch (const std::exception &ex) {
+                RuntimeState::get().reportException(ex);
+            } catch (...) {
+                RuntimeState::get().reportException(std::runtime_error("unknown C++ exception in callback"));
+            }
+        }
+    };
+    auto *box = new Box(std::move(fn));
+    LAZ_INVOKE(laz_on_notify, obj, eventName, &Thunk::invoke, box, &Box::destroy);
+}
+
+inline void bindNotifySender(LazHandle obj, const char *eventName, std::function<void(LazHandle)> fn) {
+    if (!fn) {
+        LAZ_INVOKE(laz_on_notify, obj, eventName, nullptr, nullptr, nullptr);
+        return;
+    }
+    using Box = CallbackBox<std::function<void(LazHandle)>>;
+    struct Thunk {
+        static void LAZ_CALL invoke(LazHandle sender, void *ud) {
+            auto *b = static_cast<Box *>(ud);
+            typename Box::Guard guard(b);
+            try {
+                b->fn(sender);
+            } catch (const std::exception &ex) {
+                RuntimeState::get().reportException(ex);
+            } catch (...) {
+                RuntimeState::get().reportException(std::runtime_error("unknown C++ exception in callback"));
+            }
+        }
+    };
+    auto *box = new Box(std::move(fn));
+    LAZ_INVOKE(laz_on_notify, obj, eventName, &Thunk::invoke, box, &Box::destroy);
+}
+
+} // namespace detail
+
+// Thread-safe liveness token tied to any LCL TComponent's destructor via laz_watch_destroy.
+// Pass to Runtime::postToUI(token, fn) to prevent dangling-handle UAF when windows close mid-flight.
+class AliveToken {
+public:
+    AliveToken() noexcept = default;
+    explicit AliveToken(std::shared_ptr<std::atomic<bool>> flag) noexcept : flag_(std::move(flag)) {}
+    bool alive() const noexcept { return flag_ && flag_->load(std::memory_order_acquire); }
+    explicit operator bool() const noexcept { return alive(); }
+
+private:
+    std::shared_ptr<std::atomic<bool>> flag_;
+};
+
+// ============================================================================
+// Runtime & Cross-Thread UI Dispatch
+// ============================================================================
+class Runtime {
+public:
+    explicit Runtime(const char *dllPath = nullptr) {
+        auto &st = detail::RuntimeState::get();
+        std::lock_guard<std::recursive_mutex> lock(st.mu);
+        if (st.initialized) {
+            throw std::runtime_error("laz::Runtime is already active in this process");
+        }
+#ifndef LAZCPP_USE_IMPORT_LIB
+#  ifdef LAZCPP_USE_EMBEDDED
+        if (!dllPath || !*dllPath) {
+            st.module = detail::embed::loadEmbeddedModule();
+            st.ownsModule = true;
+        } else {
+#    ifdef _WIN32
+            st.module = LoadLibraryA(dllPath);
+            if (!st.module) {
+                throw std::runtime_error(std::string("Failed to load ") + dllPath);
+            }
+            st.ownsModule = true;
+#    else
+            int dlFlags = RTLD_NOW | RTLD_GLOBAL;
+#      ifdef RTLD_NODELETE
+            dlFlags |= RTLD_NODELETE;
+#      endif
+            st.module = dlopen(dllPath, dlFlags);
+            if (!st.module) {
+                const char *err = dlerror();
+                throw std::runtime_error(std::string("Failed to load ") + dllPath +
+                                         (err ? (std::string(": ") + err) : ""));
+            }
+            st.ownsModule = true;
+#    endif
+        }
+#  elif defined(_WIN32)
+        const char *target = (dllPath && *dllPath) ? dllPath : "lazcpp.dll";
+        st.module = LoadLibraryA(target);
+        if (!st.module) {
+            throw std::runtime_error(std::string("Failed to load ") + target);
+        }
+        st.ownsModule = true;
+#  else
+        const char *target = (dllPath && *dllPath) ? dllPath : "liblazcpp.so";
+        int dlFlags = RTLD_NOW | RTLD_GLOBAL;
+#    ifdef RTLD_NODELETE
+        dlFlags |= RTLD_NODELETE;
+#    endif
+        st.module = dlopen(target, dlFlags);
+        if (!st.module && (!dllPath || !*dllPath)) {
+            st.module = dlopen("./liblazcpp.so", dlFlags);
+        }
+        if (!st.module) {
+            const char *err = dlerror();
+            throw std::runtime_error(std::string("Failed to load ") + target +
+                                     (err ? (std::string(": ") + err) : ""));
+        }
+        st.ownsModule = true;
+#  endif
+#else
+        (void)dllPath;
+        st.ownsModule = false;
+#endif
+        st.procCache.clear();
+        st.initialized = true;
+        st.generation.fetch_add(1, std::memory_order_release);
+
+        uint32_t ver = LAZ_INVOKE(laz_abi_version);
+        if (ver != LAZ_ABI_VERSION) {
+            shutdownLocked(st);
+            throw std::runtime_error("lazcpp ABI version mismatch");
+        }
+        const LazAbiInfo *info = LAZ_INVOKE(laz_get_abi_info);
+        if (!info || info->struct_size < sizeof(LazAbiInfo) || info->pointer_size != sizeof(void *)) {
+            shutdownLocked(st);
+            throw std::runtime_error("lazcpp ABI layout mismatch");
+        }
+    }
+
+    ~Runtime() {
+        auto &st = detail::RuntimeState::get();
+        std::lock_guard<std::recursive_mutex> lock(st.mu);
+        shutdownLocked(st);
+    }
+
+    Runtime(const Runtime &) = delete;
+    Runtime &operator=(const Runtime &) = delete;
+
+    uint32_t abiVersion() const { return LAZ_INVOKE(laz_abi_version); }
+    std::string versionString() const {
+        const LazAbiInfo *info = LAZ_INVOKE(laz_get_abi_info);
+        return info && info->version_str ? std::string(info->version_str) : std::string();
+    }
+    int32_t lastErrorCode() const { return LAZ_INVOKE(laz_last_error_code); }
+    std::string lastErrorMessage() const { return detail::copyStr(LAZ_INVOKE(laz_last_error_message)); }
+    void clearError() const { LAZ_INVOKE(laz_clear_error); }
+    std::string exportRttiJson() const { return detail::copyStr(LAZ_INVOKE(laz_export_rtti_json)); }
+
+    static void setExceptionHandler(std::function<void(const std::exception &)> fn) {
+        auto &st = detail::RuntimeState::get();
+        std::lock_guard<std::recursive_mutex> lock(st.mu);
+        st.exceptionHandler = std::move(fn);
+    }
+
+    static bool isUIThread() { return LAZ_INVOKE(laz_is_ui_thread) != 0; }
+    static int64_t activeCallbackCount() noexcept {
+        return detail::RuntimeState::get().activeCallbacks.load(std::memory_order_relaxed);
+    }
+
+    template <typename Fn>
+    static auto runOnUI(Fn &&fn) -> decltype(fn()) {
+        using Ret = decltype(fn());
+        if constexpr (std::is_void_v<Ret>) {
+            struct Ctx {
+                Fn *fn;
+                std::exception_ptr ex;
+                static void LAZ_CALL invoke(void *ud) {
+                    auto *c = static_cast<Ctx *>(ud);
+                    try { (*(c->fn))(); } catch (...) { c->ex = std::current_exception(); }
+                }
+            } ctx{&fn, nullptr};
+            LAZ_INVOKE(laz_run_on_ui, &Ctx::invoke, &ctx);
+            if (ctx.ex) std::rethrow_exception(ctx.ex);
+        } else {
+            struct Ctx {
+                Fn *fn;
+                Ret value{};
+                std::exception_ptr ex;
+                static void LAZ_CALL invoke(void *ud) {
+                    auto *c = static_cast<Ctx *>(ud);
+                    try { c->value = (*(c->fn))(); } catch (...) { c->ex = std::current_exception(); }
+                }
+            } ctx{&fn, {}, nullptr};
+            LAZ_INVOKE(laz_run_on_ui, &Ctx::invoke, &ctx);
+            if (ctx.ex) std::rethrow_exception(ctx.ex);
+            return std::move(ctx.value);
+        }
+    }
+
+    static bool postToUI(std::function<void()> fn) {
+        if (!fn) return false;
+        using Box = detail::CallbackBox<std::function<void()>>;
+        struct Thunk {
+            static void LAZ_CALL invoke(void *ud) {
+                auto *b = static_cast<Box *>(ud);
+                typename Box::Guard guard(b);
+                try {
+                    b->fn();
+                } catch (const std::exception &ex) {
+                    detail::RuntimeState::get().reportException(ex);
+                } catch (...) {
+                    detail::RuntimeState::get().reportException(
+                        std::runtime_error("unknown C++ exception in postToUI callback"));
+                }
+            }
+        };
+        auto *box = new Box(std::move(fn));
+        return LAZ_INVOKE(laz_post_to_ui, &Thunk::invoke, box, &Box::destroy) == LAZ_OK;
+    }
+
+    // Safe overload: skips execution on the UI thread if target component was destroyed while queued.
+    static bool postToUI(const AliveToken &guard, std::function<void()> fn) {
+        if (!fn || !guard.alive()) return false;
+        return postToUI([guard, fn = std::move(fn)]() mutable {
+            if (guard.alive()) fn();
+        });
+    }
+
+private:
+    static void shutdownLocked(detail::RuntimeState &st) noexcept {
+        if (!st.initialized) return;
+#ifndef _WIN32
+        // On Linux (especially Qt5), free Application.MainForm before main() exits so LCL
+        // tears down native widgets while libQt5Core/QThreadStorage is still alive.
+        try {
+            if (LazHandle mf = LAZ_INVOKE(laz_app_main_form)) {
+                LAZ_INVOKE(laz_free, mf);
+            }
+        } catch (...) {}
+#endif
+        st.initialized = false;
+        st.procCache.clear();
+        st.exceptionHandler = nullptr;
+        st.generation.fetch_add(1, std::memory_order_release);
+#ifdef _WIN32
+        if (st.ownsModule && st.module) {
+            FreeLibrary(st.module);
+        }
+        st.module = nullptr;
+#else
+        if (st.ownsModule && st.module) {
+            dlclose(st.module);
+        }
+        st.module = nullptr;
+#endif
+        st.ownsModule = false;
+    }
+};
+
+// ============================================================================
+// RAII Ownership Wrapper for Standalone Objects (e.g. Modal Forms)
+// ============================================================================
+template <typename Widget>
+class Owned {
+public:
+    explicit Owned(LazHandle h = nullptr) noexcept : w_(h) {}
+    ~Owned() { reset(); }
+    Owned(const Owned &) = delete;
+    Owned &operator=(const Owned &) = delete;
+    Owned(Owned &&o) noexcept : w_(o.w_.raw()) { o.w_ = Widget(nullptr); }
+    Owned &operator=(Owned &&o) noexcept {
+        if (this != &o) {
+            reset();
+            w_ = o.w_;
+            o.w_ = Widget(nullptr);
+        }
+        return *this;
+    }
+
+    void reset() noexcept {
+        if (w_.raw()) {
+            try { LAZ_INVOKE(laz_free, w_.raw()); } catch (...) {}
+            w_ = Widget(nullptr);
+        }
+    }
+
+    Widget *operator->() noexcept { return &w_; }
+    const Widget *operator->() const noexcept { return &w_; }
+    Widget &operator*() noexcept { return w_; }
+    const Widget &operator*() const noexcept { return w_; }
+    explicit operator bool() const noexcept { return static_cast<bool>(w_); }
+    LazHandle raw() const noexcept { return w_.raw(); }
+
+private:
+    Widget w_;
+};
+
+// ============================================================================
+// Helper Value Types: Strings, StringList, Clipboard, Canvas
+// ============================================================================
+class Strings {
+public:
+    explicit Strings(LazHandle h = nullptr) noexcept : h_(h) {}
+    LazHandle raw() const noexcept { return h_; }
+    explicit operator bool() const noexcept { return h_ != nullptr; }
+
+    int32_t count() const { return LAZ_INVOKE(laz_strings_count, h_); }
+    std::string at(int32_t i) const { return detail::copyStr(LAZ_INVOKE(laz_strings_get, h_, i)); }
+    Strings &set(int32_t i, const std::string &v) { LAZ_INVOKE(laz_strings_set, h_, i, v.c_str()); return *this; }
+    int32_t add(const std::string &v) { return LAZ_INVOKE(laz_strings_add, h_, v.c_str()); }
+    Strings &insert(int32_t i, const std::string &v) { LAZ_INVOKE(laz_strings_insert, h_, i, v.c_str()); return *this; }
+    Strings &removeAt(int32_t i) { LAZ_INVOKE(laz_strings_delete, h_, i); return *this; }
+    Strings &clear() { LAZ_INVOKE(laz_strings_clear, h_); return *this; }
+    int32_t indexOf(const std::string &v) const { return LAZ_INVOKE(laz_strings_index_of, h_, v.c_str()); }
+    std::string text() const { return detail::copyStr(LAZ_INVOKE(laz_strings_get_text, h_)); }
+    Strings &text(const std::string &v) { LAZ_INVOKE(laz_strings_set_text, h_, v.c_str()); return *this; }
+
+    std::vector<std::string> toVector() const {
+        int32_t n = count();
+        std::vector<std::string> out;
+        if (n > 0) {
+            out.reserve(static_cast<size_t>(n));
+            for (int32_t i = 0; i < n; ++i) out.push_back(at(i));
+        }
+        return out;
+    }
+
+protected:
+    LazHandle h_;
+};
+
+class StringList : public Strings {
+public:
+    StringList() : Strings(LAZ_INVOKE(laz_create, "TStringList", nullptr)) {}
+    ~StringList() { reset(); }
+    StringList(const StringList &) = delete;
+    StringList &operator=(const StringList &) = delete;
+    StringList(StringList &&o) noexcept : Strings(o.h_) { o.h_ = nullptr; }
+    StringList &operator=(StringList &&o) noexcept {
+        if (this != &o) { reset(); h_ = o.h_; o.h_ = nullptr; }
+        return *this;
+    }
+    void reset() noexcept {
+        if (h_) {
+            try { LAZ_INVOKE(laz_free, h_); } catch (...) {}
+            h_ = nullptr;
+        }
+    }
+};
+
+class Clipboard {
+public:
+    static std::string text() { return detail::copyStr(LAZ_INVOKE(laz_clipboard_get_text)); }
+    static void setText(const std::string &v) { LAZ_INVOKE(laz_clipboard_set_text, v.c_str()); }
+};
+
+class Canvas {
+public:
+    explicit Canvas(LazHandle h = nullptr) noexcept : h_(h) {}
+    LazHandle raw() const noexcept { return h_; }
+    explicit operator bool() const noexcept { return h_ != nullptr; }
+
+    Canvas &pen(uint32_t color, int32_t width = 1, int32_t style = 0) {
+        LAZ_INVOKE(laz_canvas_set_pen, h_, color, width, style);
+        return *this;
+    }
+    Canvas &brush(uint32_t color, int32_t style = 0) {
+        LAZ_INVOKE(laz_canvas_set_brush, h_, color, style);
+        return *this;
+    }
+    Canvas &font(const std::string &name, int32_t size, uint32_t color, bool bold = false) {
+        LAZ_INVOKE(laz_canvas_set_font, h_, name.c_str(), size, color, bold ? 1 : 0);
+        return *this;
+    }
+    Canvas &moveTo(int32_t x, int32_t y) { LAZ_INVOKE(laz_canvas_move_to, h_, x, y); return *this; }
+    Canvas &lineTo(int32_t x, int32_t y) { LAZ_INVOKE(laz_canvas_line_to, h_, x, y); return *this; }
+    Canvas &rectangle(int32_t x1, int32_t y1, int32_t x2, int32_t y2) {
+        LAZ_INVOKE(laz_canvas_rectangle, h_, x1, y1, x2, y2);
+        return *this;
+    }
+    Canvas &ellipse(int32_t x1, int32_t y1, int32_t x2, int32_t y2) {
+        LAZ_INVOKE(laz_canvas_ellipse, h_, x1, y1, x2, y2);
+        return *this;
+    }
+    Canvas &textOut(int32_t x, int32_t y, const std::string &text) {
+        LAZ_INVOKE(laz_canvas_text_out, h_, x, y, text.c_str());
+        return *this;
+    }
+    Canvas &polyline(const int32_t *xyPairs, int32_t pointCount) {
+        if (xyPairs && pointCount >= 2) LAZ_INVOKE(laz_canvas_polyline, h_, xyPairs, pointCount, 0);
+        return *this;
+    }
+    Canvas &polyline(const std::vector<int32_t> &xyPairs) {
+        return polyline(xyPairs.data(), static_cast<int32_t>(xyPairs.size() / 2));
+    }
+    Canvas &polygon(const int32_t *xyPairs, int32_t pointCount) {
+        if (xyPairs && pointCount >= 3) LAZ_INVOKE(laz_canvas_polyline, h_, xyPairs, pointCount, 1);
+        return *this;
+    }
+    Canvas &polygon(const std::vector<int32_t> &xyPairs) {
+        return polygon(xyPairs.data(), static_cast<int32_t>(xyPairs.size() / 2));
+    }
+    bool blitRgba(int32_t x, int32_t y, int32_t w, int32_t h, const uint8_t *rgba, int32_t strideBytes = 0) {
+        return LAZ_INVOKE(laz_canvas_blit_rgba, h_, x, y, w, h, rgba, strideBytes) == LAZ_OK;
+    }
+
+private:
+    LazHandle h_;
+};
+
+// Lightweight sub-object proxies (auto-returned by lazcpp_widgets.hpp for Font/BorderSpacing/ChildSizing)
+class FontProxy {
+public:
+    explicit FontProxy(LazHandle h = nullptr) noexcept : h_(h) {}
+    LazHandle raw() const noexcept { return h_; }
+    explicit operator bool() const noexcept { return h_ != nullptr; }
+
+    FontProxy &name(const std::string &v) { LAZ_INVOKE(laz_prop_set_str, h_, "Name", v.c_str()); return *this; }
+    std::string name() const { return detail::copyStr(LAZ_INVOKE(laz_prop_get_str, h_, "Name")); }
+    FontProxy &size(int32_t pt) { LAZ_INVOKE(laz_prop_set_int, h_, "Size", pt); return *this; }
+    int32_t size() const { int64_t v = 0; LAZ_INVOKE(laz_prop_get_int, h_, "Size", &v); return static_cast<int32_t>(v); }
+    FontProxy &color(uint32_t c) { LAZ_INVOKE(laz_prop_set_int, h_, "Color", c); return *this; }
+    uint32_t color() const { int64_t v = 0; LAZ_INVOKE(laz_prop_get_int, h_, "Color", &v); return static_cast<uint32_t>(v); }
+    FontProxy &style(const std::string &s) { LAZ_INVOKE(laz_prop_set_str, h_, "Style", s.c_str()); return *this; }
+    std::string style() const { return detail::copyStr(LAZ_INVOKE(laz_prop_get_str, h_, "Style")); }
+    FontProxy &bold(bool b) { return style(b ? "[fsBold]" : "[]"); }
+
+private:
+    LazHandle h_;
+};
+
+class BorderSpacingProxy {
+public:
+    explicit BorderSpacingProxy(LazHandle h = nullptr) noexcept : h_(h) {}
+    LazHandle raw() const noexcept { return h_; }
+    explicit operator bool() const noexcept { return h_ != nullptr; }
+
+    BorderSpacingProxy &around(int32_t px) { LAZ_INVOKE(laz_prop_set_int, h_, "Around", px); return *this; }
+    int32_t around() const { int64_t v = 0; LAZ_INVOKE(laz_prop_get_int, h_, "Around", &v); return static_cast<int32_t>(v); }
+    BorderSpacingProxy &left(int32_t px) { LAZ_INVOKE(laz_prop_set_int, h_, "Left", px); return *this; }
+    BorderSpacingProxy &top(int32_t px) { LAZ_INVOKE(laz_prop_set_int, h_, "Top", px); return *this; }
+    BorderSpacingProxy &right(int32_t px) { LAZ_INVOKE(laz_prop_set_int, h_, "Right", px); return *this; }
+    BorderSpacingProxy &bottom(int32_t px) { LAZ_INVOKE(laz_prop_set_int, h_, "Bottom", px); return *this; }
+    BorderSpacingProxy &innerBorder(int32_t px) { LAZ_INVOKE(laz_prop_set_int, h_, "InnerBorder", px); return *this; }
+
+private:
+    LazHandle h_;
+};
+
+class ChildSizingProxy {
+public:
+    explicit ChildSizingProxy(LazHandle h = nullptr) noexcept : h_(h) {}
+    LazHandle raw() const noexcept { return h_; }
+    explicit operator bool() const noexcept { return h_ != nullptr; }
+
+    ChildSizingProxy &controlsPerLine(int32_t n) { LAZ_INVOKE(laz_prop_set_int, h_, "ControlsPerLine", n); return *this; }
+    ChildSizingProxy &horizontalSpacing(int32_t px) { LAZ_INVOKE(laz_prop_set_int, h_, "HorizontalSpacing", px); return *this; }
+    ChildSizingProxy &verticalSpacing(int32_t px) { LAZ_INVOKE(laz_prop_set_int, h_, "VerticalSpacing", px); return *this; }
+    ChildSizingProxy &leftRightSpacing(int32_t px) { LAZ_INVOKE(laz_prop_set_int, h_, "LeftRightSpacing", px); return *this; }
+    ChildSizingProxy &topBottomSpacing(int32_t px) { LAZ_INVOKE(laz_prop_set_int, h_, "TopBottomSpacing", px); return *this; }
+    ChildSizingProxy &layout(const std::string &v) { LAZ_INVOKE(laz_prop_set_str, h_, "Layout", v.c_str()); return *this; }
+    ChildSizingProxy &enlargeHorizontal(const std::string &v) { LAZ_INVOKE(laz_prop_set_str, h_, "EnlargeHorizontal", v.c_str()); return *this; }
+    ChildSizingProxy &enlargeVertical(const std::string &v) { LAZ_INVOKE(laz_prop_set_str, h_, "EnlargeVertical", v.c_str()); return *this; }
+
+private:
+    LazHandle h_;
+};
+
+// ============================================================================
+// Base CRTP Mixins: ComponentBase -> ControlBase -> WinControlBase
+// All properties flow cleanly through the universal RTTI engine!
+// ============================================================================
+template <typename Derived>
+class ComponentBase {
+public:
+    explicit ComponentBase(LazHandle h = nullptr) noexcept : h_(h) {}
+
+    LazHandle raw() const noexcept { return h_; }
+    bool valid() const noexcept { return h_ != nullptr; }
+    explicit operator bool() const noexcept { return h_ != nullptr; }
+
+    // Creates a thread-safe AliveToken that turns false automatically when this LCL component is destroyed.
+    AliveToken aliveToken() const {
+        if (!h_) return AliveToken();
+        auto flag = std::make_shared<std::atomic<bool>>(true);
+        auto *holder = new std::shared_ptr<std::atomic<bool>>(flag);
+        struct Watcher {
+            static void LAZ_CALL onDestroy(void *ud) {
+                auto *sp = static_cast<std::shared_ptr<std::atomic<bool>> *>(ud);
+                if (sp && *sp) (*sp)->store(false, std::memory_order_release);
+                delete sp;
+            }
+        };
+        if (LAZ_INVOKE(laz_watch_destroy, h_, &Watcher::onDestroy, holder) != LAZ_OK) {
+            delete holder;
+            return AliveToken();
+        }
+        return AliveToken(std::move(flag));
+    }
+
+    std::string className() const { return detail::copyStr(LAZ_INVOKE(laz_class_name, h_)); }
+    bool inheritsFrom(const char *cls) const { return LAZ_INVOKE(laz_inherits_from, h_, cls) != 0; }
+
+    // Universal RTTI property access (supports dotted paths like "Font.Size", "BorderSpacing.Around")
+    bool hasProp(const char *path) const { return LAZ_INVOKE(laz_prop_exists, h_, path) != 0; }
+
+    Derived &setInt(const char *path, int64_t v) { LAZ_INVOKE(laz_prop_set_int, h_, path, v); return self(); }
+    int64_t getInt(const char *path) const {
+        int64_t out = 0;
+        LAZ_INVOKE(laz_prop_get_int, h_, path, &out);
+        return out;
+    }
+
+    Derived &setBool(const char *path, bool v) { return setInt(path, v ? 1 : 0); }
+    bool getBool(const char *path) const { return getInt(path) != 0; }
+
+    Derived &setFloat(const char *path, double v) { LAZ_INVOKE(laz_prop_set_float, h_, path, v); return self(); }
+    double getFloat(const char *path) const {
+        double out = 0.0;
+        LAZ_INVOKE(laz_prop_get_float, h_, path, &out);
+        return out;
+    }
+
+    Derived &setStr(const char *path, const std::string &v) {
+        LAZ_INVOKE(laz_prop_set_str, h_, path, v.c_str());
+        return self();
+    }
+    std::string getStr(const char *path) const {
+        return detail::copyStr(LAZ_INVOKE(laz_prop_get_str, h_, path));
+    }
+
+    Derived &setObj(const char *path, LazHandle v) { LAZ_INVOKE(laz_prop_set_obj, h_, path, v); return self(); }
+    LazHandle getObj(const char *path) const { return LAZ_INVOKE(laz_prop_get_obj, h_, path); }
+
+    // Declarative public method invocation (backed by spec/methods.json via laz_call_method)
+    void callMethodVoid(const char *methodId, const LazVal *args = nullptr, int32_t argc = 0) const {
+        LAZ_INVOKE(laz_call_method, h_, methodId, args, argc, nullptr);
+    }
+    int64_t callMethodInt(const char *methodId, const LazVal *args = nullptr, int32_t argc = 0) const {
+        LazVal ret{};
+        LAZ_INVOKE(laz_call_method, h_, methodId, args, argc, &ret);
+        return ret.v.i;
+    }
+    bool callMethodBool(const char *methodId, const LazVal *args = nullptr, int32_t argc = 0) const {
+        return callMethodInt(methodId, args, argc) != 0;
+    }
+    double callMethodFloat(const char *methodId, const LazVal *args = nullptr, int32_t argc = 0) const {
+        LazVal ret{};
+        LAZ_INVOKE(laz_call_method, h_, methodId, args, argc, &ret);
+        return ret.v.f;
+    }
+    std::string callMethodStr(const char *methodId, const LazVal *args = nullptr, int32_t argc = 0) const {
+        LazVal ret{};
+        LAZ_INVOKE(laz_call_method, h_, methodId, args, argc, &ret);
+        return detail::copyStr(ret.v.s);
+    }
+    LazHandle callMethodObj(const char *methodId, const LazVal *args = nullptr, int32_t argc = 0) const {
+        LazVal ret{};
+        LAZ_INVOKE(laz_call_method, h_, methodId, args, argc, &ret);
+        return ret.v.obj;
+    }
+
+    Derived &name(const std::string &v) { return setStr("Name", v); }
+    std::string name() const { return getStr("Name"); }
+    Derived &tag(int64_t v) { return setInt("Tag", v); }
+    int64_t tag() const { return getInt("Tag"); }
+
+    template <typename TargetWidget>
+    TargetWidget find(const std::string &componentName) const {
+        return TargetWidget(LAZ_INVOKE(laz_find_component, h_, componentName.c_str()));
+    }
+
+    Derived &onEvent(const char *eventName, std::function<void()> fn) {
+        detail::bindNotifyVoid(h_, eventName, std::move(fn));
+        return self();
+    }
+    Derived &onEvent(const char *eventName, std::function<void(LazHandle)> fn) {
+        detail::bindNotifySender(h_, eventName, std::move(fn));
+        return self();
+    }
+    Derived &clearEvent(const char *eventName) {
+        LAZ_INVOKE(laz_on_notify, h_, eventName, nullptr, nullptr, nullptr);
+        return self();
+    }
+
+protected:
+    Derived &self() noexcept { return static_cast<Derived &>(*this); }
+    LazHandle h_;
+};
+
+template <typename Derived>
+class ControlBase : public ComponentBase<Derived> {
+protected:
+    using Base = ComponentBase<Derived>;
+    using Base::h_;
+    using Base::self;
+
+public:
+    using Base::Base;
+
+    Derived &parent(LazHandle p) { LAZ_INVOKE(laz_set_parent, h_, p); return self(); }
+    template <typename ParentWidget>
+    Derived &parent(const ParentWidget &p) { return parent(p.raw()); }
+    LazHandle parent() const { return LAZ_INVOKE(laz_get_parent, h_); }
+
+    Derived &left(int32_t v) { return this->setInt("Left", v); }
+    int32_t left() const { return static_cast<int32_t>(this->getInt("Left")); }
+    Derived &top(int32_t v) { return this->setInt("Top", v); }
+    int32_t top() const { return static_cast<int32_t>(this->getInt("Top")); }
+    Derived &width(int32_t v) { return this->setInt("Width", v); }
+    int32_t width() const { return static_cast<int32_t>(this->getInt("Width")); }
+    Derived &height(int32_t v) { return this->setInt("Height", v); }
+    int32_t height() const { return static_cast<int32_t>(this->getInt("Height")); }
+
+    Derived &bounds(int32_t x, int32_t y, int32_t w, int32_t h) {
+        LAZ_INVOKE(laz_set_bounds, h_, x, y, w, h);
+        return self();
+    }
+    Derived &align(LazAlign a) { return this->setInt("Align", static_cast<int64_t>(a)); }
+    Derived &align(const std::string &enumName) { return this->setStr("Align", enumName); }
+    Derived &anchors(const std::string &setExpr) { return this->setStr("Anchors", setExpr); }
+
+    Derived &margin(int32_t around) { return this->setInt("BorderSpacing.Around", around); }
+    Derived &margin(int32_t l, int32_t t, int32_t r, int32_t b) {
+        this->setInt("BorderSpacing.Left", l);
+        this->setInt("BorderSpacing.Top", t);
+        this->setInt("BorderSpacing.Right", r);
+        this->setInt("BorderSpacing.Bottom", b);
+        return self();
+    }
+
+    Derived &caption(const std::string &v) { return this->setStr("Caption", v); }
+    std::string caption() const { return this->getStr("Caption"); }
+    Derived &enabled(bool v) { return this->setBool("Enabled", v); }
+    bool enabled() const { return this->getBool("Enabled"); }
+    Derived &visible(bool v) { return this->setBool("Visible", v); }
+    bool visible() const { return this->getBool("Visible"); }
+    Derived &hint(const std::string &v) { return this->setStr("Hint", v); }
+    Derived &showHint(bool v) { return this->setBool("ShowHint", v); }
+    Derived &color(uint32_t c) { return this->setInt("Color", c); }
+    Derived &fontSize(int32_t pt) { return this->setInt("Font.Size", pt); }
+    Derived &fontColor(uint32_t c) { return this->setInt("Font.Color", c); }
+    Derived &fontBold(bool b) { return this->setStr("Font.Style", b ? "[fsBold]" : "[]"); }
+    FontProxy font() const { return FontProxy(this->getObj("Font")); }
+    BorderSpacingProxy borderSpacing() const { return BorderSpacingProxy(this->getObj("BorderSpacing")); }
+
+    Derived &show() { LAZ_INVOKE(laz_show, h_); return self(); }
+    Derived &hide() { LAZ_INVOKE(laz_hide, h_); return self(); }
+    Derived &invalidate() { LAZ_INVOKE(laz_invalidate, h_); return self(); }
+    Derived &repaint() { LAZ_INVOKE(laz_repaint, h_); return self(); }
+    Derived &bringToFront() { LAZ_INVOKE(laz_bring_to_front, h_); return self(); }
+    Derived &sendToBack() { LAZ_INVOKE(laz_send_to_back, h_); return self(); }
+
+    Derived &onClick(std::function<void()> fn) { return this->onEvent("OnClick", std::move(fn)); }
+    Derived &onClick(std::function<void(LazHandle)> fn) { return this->onEvent("OnClick", std::move(fn)); }
+    Derived &onClick(std::nullptr_t) { return this->clearEvent("OnClick"); }
+    Derived &onDblClick(std::function<void()> fn) { return this->onEvent("OnDblClick", std::move(fn)); }
+
+    Derived &onMouseEvent(const char *evName, std::function<void(int32_t, uint32_t, int32_t, int32_t)> fn) {
+        if (!fn) { LAZ_INVOKE(laz_on_mouse, h_, evName, nullptr, nullptr, nullptr); return self(); }
+        using Box = detail::CallbackBox<std::function<void(int32_t, uint32_t, int32_t, int32_t)>>;
+        struct Thunk {
+            static void LAZ_CALL invoke(LazHandle, int32_t btn, uint32_t shift, int32_t x, int32_t y, void *ud) {
+                auto *b = static_cast<Box *>(ud);
+                typename Box::Guard guard(b);
+                try { b->fn(btn, shift, x, y); }
+                catch (const std::exception &ex) { detail::RuntimeState::get().reportException(ex); }
+                catch (...) { detail::RuntimeState::get().reportException(std::runtime_error("unknown C++ exception in mouse callback")); }
+            }
+        };
+        auto *box = new Box(std::move(fn));
+        LAZ_INVOKE(laz_on_mouse, h_, evName, &Thunk::invoke, box, &Box::destroy);
+        return self();
+    }
+    Derived &onMouseDown(std::function<void(int32_t, uint32_t, int32_t, int32_t)> fn) { return onMouseEvent("OnMouseDown", std::move(fn)); }
+    Derived &onMouseUp(std::function<void(int32_t, uint32_t, int32_t, int32_t)> fn) { return onMouseEvent("OnMouseUp", std::move(fn)); }
+    Derived &onMouseMove(std::function<void(int32_t, uint32_t, int32_t, int32_t)> fn) { return onMouseEvent("OnMouseMove", std::move(fn)); }
+    Derived &onMouseWheel(std::function<void(int32_t, uint32_t, int32_t, int32_t, bool &)> fn) {
+        if (!fn) { LAZ_INVOKE(laz_on_mouse_wheel, h_, nullptr, nullptr, nullptr); return self(); }
+        using Box = detail::CallbackBox<std::function<void(int32_t, uint32_t, int32_t, int32_t, bool &)>>;
+        struct Thunk {
+            static void LAZ_CALL invoke(LazHandle, int32_t delta, uint32_t shift, int32_t x, int32_t y, int32_t *handled, void *ud) {
+                auto *b = static_cast<Box *>(ud);
+                typename Box::Guard guard(b);
+                bool hFlag = (handled && *handled != 0);
+                try { b->fn(delta, shift, x, y, hFlag); }
+                catch (const std::exception &ex) { detail::RuntimeState::get().reportException(ex); }
+                catch (...) { detail::RuntimeState::get().reportException(std::runtime_error("unknown C++ exception in mouse wheel callback")); }
+                if (handled) *handled = hFlag ? 1 : 0;
+            }
+        };
+        auto *box = new Box(std::move(fn));
+        LAZ_INVOKE(laz_on_mouse_wheel, h_, &Thunk::invoke, box, &Box::destroy);
+        return self();
+    }
+};
+
+template <typename Derived>
+class WinControlBase : public ControlBase<Derived> {
+protected:
+    using Base = ControlBase<Derived>;
+    using Base::h_;
+    using Base::self;
+
+public:
+    using Base::Base;
+
+#ifdef _WIN32
+    HWND hwnd() const { return reinterpret_cast<HWND>(LAZ_INVOKE(laz_get_hwnd, h_)); }
+#else
+    uintptr_t hwnd() const { return LAZ_INVOKE(laz_get_hwnd, h_); }
+#endif
+
+    Derived &focus() { LAZ_INVOKE(laz_focus, h_); return self(); }
+    bool focused() const { return LAZ_INVOKE(laz_focused, h_) != 0; }
+    Derived &doubleBuffered(bool v) { return this->setBool("DoubleBuffered", v); }
+    int32_t controlCount() const { return LAZ_INVOKE(laz_control_count, h_); }
+
+    Derived &padding(int32_t lr, int32_t tb) {
+        this->setInt("ChildSizing.LeftRightSpacing", lr);
+        this->setInt("ChildSizing.TopBottomSpacing", tb);
+        return self();
+    }
+    Derived &padding(int32_t all) { return padding(all, all); }
+
+    Derived &gridLayout(int32_t cols, int32_t hGap = 8, int32_t vGap = 8) {
+        this->setInt("ChildSizing.ControlsPerLine", cols);
+        this->setInt("ChildSizing.HorizontalSpacing", hGap);
+        this->setInt("ChildSizing.VerticalSpacing", vGap);
+        this->setStr("ChildSizing.Layout", "cclLeftToRightThenTopToBottom");
+        this->setStr("ChildSizing.EnlargeHorizontal", "crsHomogenousChildResize");
+        return self();
+    }
+    ChildSizingProxy childSizing() const { return ChildSizingProxy(this->getObj("ChildSizing")); }
+
+    Derived &onKeyEvent(const char *evName, std::function<void(uint16_t &, uint32_t)> fn) {
+        if (!fn) { LAZ_INVOKE(laz_on_key, h_, evName, nullptr, nullptr, nullptr); return self(); }
+        using Box = detail::CallbackBox<std::function<void(uint16_t &, uint32_t)>>;
+        struct Thunk {
+            static void LAZ_CALL invoke(LazHandle, uint16_t *key, uint32_t shift, void *ud) {
+                auto *b = static_cast<Box *>(ud);
+                typename Box::Guard guard(b);
+                try { b->fn(*key, shift); }
+                catch (const std::exception &ex) { detail::RuntimeState::get().reportException(ex); }
+                catch (...) { detail::RuntimeState::get().reportException(std::runtime_error("unknown C++ exception in key callback")); }
+            }
+        };
+        auto *box = new Box(std::move(fn));
+        LAZ_INVOKE(laz_on_key, h_, evName, &Thunk::invoke, box, &Box::destroy);
+        return self();
+    }
+    Derived &onKeyDown(std::function<void(uint16_t &, uint32_t)> fn) { return onKeyEvent("OnKeyDown", std::move(fn)); }
+    Derived &onKeyUp(std::function<void(uint16_t &, uint32_t)> fn) { return onKeyEvent("OnKeyUp", std::move(fn)); }
+
+    template <typename ChildWidget, typename... Args>
+    ChildWidget add(Args &&...args) {
+        return ChildWidget::create(h_, h_, std::forward<Args>(args)...);
+    }
+};
+
+// Generic handle wrapper for arbitrary LCL classes without a specialized subclass
+class Widget : public WinControlBase<Widget> {
+public:
+    using WinControlBase::WinControlBase;
+    static Widget createByClass(const char *className, LazHandle owner, LazHandle parent = nullptr) {
+        return Widget(LAZ_INVOKE(laz_create_control, className, owner, parent));
+    }
+};
+
+// ============================================================================
+// Form & Application
+// ============================================================================
+class Form : public WinControlBase<Form> {
+public:
+    using WinControlBase::WinControlBase;
+
+    static Form create(LazHandle owner) {
+        return Form(LAZ_INVOKE(laz_create, "TForm", owner));
+    }
+    static Owned<Form> createStandalone() {
+        return Owned<Form>(LAZ_INVOKE(laz_create, "TForm", nullptr));
+    }
+
+    Form &clientSize(int32_t w, int32_t h) { LAZ_INVOKE(laz_set_client_size, h_, w, h); return *this; }
+    int32_t clientWidth() const { int32_t w = 0, h = 0; LAZ_INVOKE(laz_get_client_size, h_, &w, &h); return w; }
+    int32_t clientHeight() const { int32_t w = 0, h = 0; LAZ_INVOKE(laz_get_client_size, h_, &w, &h); return h; }
+    Form &center() { return setStr("Position", "poScreenCenter"); }
+    Form &borderStyle(const std::string &bs) { return setStr("BorderStyle", bs); }
+    Form &menu(LazHandle mainMenu) { return setObj("Menu", mainMenu); }
+    Form &allowDropFiles(bool v) { return setBool("AllowDropFiles", v); }
+
+    int32_t showModal() { return LAZ_INVOKE(laz_form_show_modal, h_); }
+    Form &close() { LAZ_INVOKE(laz_form_close, h_); return *this; }
+
+    // Windows 10 (1809+) / Windows 11 native dark title bar via DwmSetWindowAttribute.
+    // Safe no-op on Linux / older Windows.
+    Form &darkTitleBar(bool enable = true) {
+#ifdef _WIN32
+        HWND wnd = this->hwnd();
+        if (wnd) {
+            HMODULE dwm = GetModuleHandleA("dwmapi.dll");
+            if (!dwm) dwm = LoadLibraryA("dwmapi.dll");
+            if (dwm) {
+                using DwmSetFn = HRESULT (WINAPI *)(HWND, DWORD, LPCVOID, DWORD);
+                auto setAttr = reinterpret_cast<DwmSetFn>(GetProcAddress(dwm, "DwmSetWindowAttribute"));
+                if (setAttr) {
+                    BOOL on = enable ? TRUE : FALSE;
+                    if (FAILED(setAttr(wnd, 20u /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &on, sizeof(on)))) {
+                        setAttr(wnd, 19u /* Win10 1809/1903 fallback */, &on, sizeof(on));
+                    }
+                    DWORD capColor = enable ? 0x00242020u : 0xFFFFFFFFu /* DWMWA_COLOR_DEFAULT */;
+                    setAttr(wnd, 35u /* DWMWA_CAPTION_COLOR */, &capColor, sizeof(capColor));
+                }
+            }
+            SetWindowPos(wnd, nullptr, 0, 0, 0, 0,
+                         SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+        }
+#else
+        (void)enable;
+#endif
+        return *this;
+    }
+
+    // Applies a coordinated dark (or restored system light) theme across this Form and
+    // its child control tree, including Win10/11 dark title bar and DarkMode_Explorer scrollbars.
+    Form &applyDarkTheme(bool enable = true) {
+        darkTitleBar(enable);
+        const uint32_t bgPanel   = enable ? colorRgb(32, 33, 38)  : 0x20000000u /* clDefault */;
+        const uint32_t bgInput   = enable ? colorRgb(24, 25, 30)  : 0x20000000u /* clDefault */;
+        const uint32_t bgFixed   = enable ? colorRgb(46, 48, 56)  : 0x20000000u /* clDefault */;
+        const uint32_t fgText    = enable ? colorRgb(234, 236, 242) : 0x20000000u /* clDefault */;
+
+#ifdef _WIN32
+        using SetThemeFn = HRESULT (WINAPI *)(HWND, LPCWSTR, LPCWSTR);
+        SetThemeFn setTheme = nullptr;
+        HMODULE ux = GetModuleHandleA("uxtheme.dll");
+        if (!ux) ux = LoadLibraryA("uxtheme.dll");
+        if (ux) setTheme = reinterpret_cast<SetThemeFn>(GetProcAddress(ux, "SetWindowTheme"));
+#endif
+
+        auto styleTree = [&](auto &&selfRef, LazHandle node) -> void {
+            if (!node) return;
+            std::string cls = detail::copyStr(LAZ_INVOKE(laz_class_name, node));
+            bool isInput = (cls == "TEdit" || cls == "TMemo" || cls == "TComboBox" || cls == "TListBox" ||
+                            cls == "TCheckListBox" || cls == "TSpinEdit" || cls == "TFloatSpinEdit" ||
+                            cls == "TLabeledEdit" || cls == "TMaskEdit" || cls == "TTreeView" ||
+                            cls == "TListView" || cls == "TStringGrid" || cls == "TValueListEditor");
+            bool isContainer = (cls == "TForm" || cls == "TFrame" || cls == "TPanel" || cls == "TGroupBox" ||
+                                cls == "TScrollBox" || cls == "TTabSheet" || cls == "TPageControl" ||
+                                cls == "TRadioGroup" || cls == "TCheckGroup");
+
+            if (isInput || isContainer) {
+                if (LAZ_INVOKE(laz_prop_exists, node, "Color")) {
+                    LAZ_INVOKE(laz_prop_set_int, node, "Color", isInput ? bgInput : bgPanel);
+                }
+            } else if (cls == "TToolBar" && LAZ_INVOKE(laz_prop_exists, node, "Color")) {
+                // Win32 ComCtl32 ToolBar buttons draw black themed text; keep a readable toolbar surface.
+                LAZ_INVOKE(laz_prop_set_int, node, "Color", enable ? kColorBtnFace : 0x20000000u);
+            }
+            if (cls != "TToolBar" && cls != "TToolButton" && cls != "TStatusBar" &&
+                LAZ_INVOKE(laz_prop_exists, node, "Font.Color")) {
+                LAZ_INVOKE(laz_prop_set_int, node, "Font.Color", fgText);
+            }
+            if (cls == "TTreeView") {
+                if (LAZ_INVOKE(laz_prop_exists, node, "BackgroundColor")) {
+                    LAZ_INVOKE(laz_prop_set_int, node, "BackgroundColor", bgInput);
+                }
+                if (LAZ_INVOKE(laz_prop_exists, node, "TreeLineColor")) {
+                    LAZ_INVOKE(laz_prop_set_int, node, "TreeLineColor", enable ? colorRgb(110, 116, 130) : 0x20000000u);
+                }
+                if (LAZ_INVOKE(laz_prop_exists, node, "ExpandSignColor")) {
+                    LAZ_INVOKE(laz_prop_set_int, node, "ExpandSignColor", enable ? colorRgb(170, 176, 190) : 0x20000000u);
+                }
+                if (LAZ_INVOKE(laz_prop_exists, node, "SelectionColor")) {
+                    LAZ_INVOKE(laz_prop_set_int, node, "SelectionColor", enable ? colorRgb(46, 92, 152) : 0x20000000u);
+                }
+                if (LAZ_INVOKE(laz_prop_exists, node, "Options")) {
+                    std::string opts = detail::copyStr(LAZ_INVOKE(laz_prop_get_str, node, "Options"));
+                    if (enable) {
+                        size_t pos = opts.find("tvoThemedDraw");
+                        if (pos != std::string::npos) {
+                            size_t end = pos + 13;
+                            if (end < opts.size() && opts[end] == ',') ++end;
+                            else if (pos > 0 && opts[pos - 1] == ',') --pos;
+                            opts.erase(pos, end - pos);
+                            LAZ_INVOKE(laz_prop_set_str, node, "Options", opts.c_str());
+                        }
+                    } else if (opts.find("tvoThemedDraw") == std::string::npos && !opts.empty() && opts.back() == ']') {
+                        std::string ins = (opts.size() > 2) ? ",tvoThemedDraw]" : "tvoThemedDraw]";
+                        opts.replace(opts.size() - 1, 1, ins);
+                        LAZ_INVOKE(laz_prop_set_str, node, "Options", opts.c_str());
+                    }
+                }
+            }
+            if (cls == "TStringGrid" || cls == "TValueListEditor") {
+                if (LAZ_INVOKE(laz_prop_exists, node, "FixedColor")) {
+                    LAZ_INVOKE(laz_prop_set_int, node, "FixedColor", bgFixed);
+                }
+                if (LAZ_INVOKE(laz_prop_exists, node, "GridLineColor")) {
+                    LAZ_INVOKE(laz_prop_set_int, node, "GridLineColor", enable ? colorRgb(64, 68, 78) : 0x20000000u);
+                }
+            }
+#ifdef _WIN32
+            if (setTheme && LAZ_INVOKE(laz_inherits_from, node, "TWinControl")) {
+                HWND cw = reinterpret_cast<HWND>(LAZ_INVOKE(laz_get_hwnd, node));
+                if (cw) setTheme(cw, enable ? L"DarkMode_Explorer" : L"Explorer", nullptr);
+            }
+#endif
+            if (LAZ_INVOKE(laz_inherits_from, node, "TWinControl")) {
+                int32_t n = LAZ_INVOKE(laz_control_count, node);
+                for (int32_t i = 0; i < n; ++i) {
+                    selfRef(selfRef, LAZ_INVOKE(laz_control_at, node, i));
+                }
+            }
+        };
+        styleTree(styleTree, h_);
+        invalidate();
+        return *this;
+    }
+
+    // Natively loads BOTH pure text Lazarus .lfm files AND binary TPF0 form streams.
+    bool loadFromFile(const std::string &path) {
+        return LAZ_INVOKE(laz_load_lfm_file, h_, path.c_str()) == LAZ_OK;
+    }
+    bool loadFromMemory(const void *data, int32_t len) {
+        return LAZ_INVOKE(laz_load_lfm_memory, h_, data, len) == LAZ_OK;
+    }
+
+    Form &onShow(std::function<void()> fn) { return onEvent("OnShow", std::move(fn)); }
+    Form &onResize(std::function<void()> fn) { return onEvent("OnResize", std::move(fn)); }
+    Form &onClose(std::function<void(LazHandle, int32_t &)> fn) {
+        if (!fn) { LAZ_INVOKE(laz_on_close, h_, nullptr, nullptr, nullptr); return *this; }
+        using Box = detail::CallbackBox<std::function<void(LazHandle, int32_t &)>>;
+        struct Thunk {
+            static void LAZ_CALL invoke(LazHandle s, int32_t *act, void *ud) {
+                auto *b = static_cast<Box *>(ud);
+                typename Box::Guard guard(b);
+                try { b->fn(s, *act); }
+                catch (const std::exception &ex) { detail::RuntimeState::get().reportException(ex); }
+                catch (...) { detail::RuntimeState::get().reportException(std::runtime_error("unknown C++ exception in onClose callback")); }
+            }
+        };
+        auto *box = new Box(std::move(fn));
+        LAZ_INVOKE(laz_on_close, h_, &Thunk::invoke, box, &Box::destroy);
+        return *this;
+    }
+    Form &onCloseQuery(std::function<void(LazHandle, bool &)> fn) {
+        if (!fn) { LAZ_INVOKE(laz_on_close_query, h_, nullptr, nullptr, nullptr); return *this; }
+        using Box = detail::CallbackBox<std::function<void(LazHandle, bool &)>>;
+        struct Thunk {
+            static void LAZ_CALL invoke(LazHandle s, int32_t *canClose, void *ud) {
+                auto *b = static_cast<Box *>(ud);
+                typename Box::Guard guard(b);
+                bool flag = (*canClose != 0);
+                try { b->fn(s, flag); }
+                catch (const std::exception &ex) { detail::RuntimeState::get().reportException(ex); }
+                catch (...) { detail::RuntimeState::get().reportException(std::runtime_error("unknown C++ exception in onCloseQuery callback")); }
+                *canClose = flag ? 1 : 0;
+            }
+        };
+        auto *box = new Box(std::move(fn));
+        LAZ_INVOKE(laz_on_close_query, h_, &Thunk::invoke, box, &Box::destroy);
+        return *this;
+    }
+    Form &onDropFiles(std::function<void(const std::vector<std::string> &)> fn) {
+        if (!fn) { LAZ_INVOKE(laz_on_drop_files, h_, nullptr, nullptr, nullptr); return *this; }
+        using Box = detail::CallbackBox<std::function<void(const std::vector<std::string> &)>>;
+        struct Thunk {
+            static void LAZ_CALL invoke(LazHandle, const char **files, int32_t count, void *ud) {
+                auto *b = static_cast<Box *>(ud);
+                typename Box::Guard guard(b);
+                std::vector<std::string> list;
+                if (files && count > 0) {
+                    list.reserve(static_cast<size_t>(count));
+                    for (int32_t i = 0; i < count; ++i) list.push_back(detail::copyStr(files[i]));
+                }
+                try { b->fn(list); }
+                catch (const std::exception &ex) { detail::RuntimeState::get().reportException(ex); }
+                catch (...) { detail::RuntimeState::get().reportException(std::runtime_error("unknown C++ exception in onDropFiles callback")); }
+            }
+        };
+        auto *box = new Box(std::move(fn));
+        LAZ_INVOKE(laz_on_drop_files, h_, &Thunk::invoke, box, &Box::destroy);
+        return *this;
+    }
+};
+
+class Application {
+public:
+    static Application instance() { return Application{}; }
+
+    Application &initialize() { LAZ_INVOKE(laz_app_init); return *this; }
+    Application &title(const std::string &v) { LAZ_INVOKE(laz_app_set_title, v.c_str()); return *this; }
+    std::string title() const { return detail::copyStr(LAZ_INVOKE(laz_app_get_title)); }
+    Form createForm() { return Form(LAZ_INVOKE(laz_app_create_form)); }
+    Form mainForm() const { return Form(LAZ_INVOKE(laz_app_main_form)); }
+    void run() { LAZ_INVOKE(laz_app_run); }
+    void terminate() { LAZ_INVOKE(laz_app_terminate); }
+    void processMessages() { LAZ_INVOKE(laz_app_process_messages); }
+
+    static void showMessage(const std::string &msg) { LAZ_INVOKE(laz_show_message, msg.c_str()); }
+    static int32_t messageDlg(const std::string &msg, LazMsgDlgType t, uint32_t btnsMask) {
+        return LAZ_INVOKE(laz_message_dlg, msg.c_str(), static_cast<int32_t>(t), btnsMask);
+    }
+
+    // Detects OS dark mode preference (Win10/11 AppsUseLightTheme registry; GTK_THEME on Linux).
+    static bool isSystemDarkMode() noexcept {
+#ifdef _WIN32
+        HMODULE adv = GetModuleHandleA("advapi32.dll");
+        if (!adv) adv = LoadLibraryA("advapi32.dll");
+        if (!adv) return false;
+        using RegGetFn = LONG (WINAPI *)(HKEY, LPCSTR, LPCSTR, DWORD, LPDWORD, PVOID, LPDWORD);
+        auto regGet = reinterpret_cast<RegGetFn>(GetProcAddress(adv, "RegGetValueA"));
+        if (!regGet) return false;
+        DWORD val = 1, sz = sizeof(val);
+        LONG rc = regGet(HKEY_CURRENT_USER,
+                         "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+                         "AppsUseLightTheme", 0x00000010u /* RRF_RT_REG_DWORD */,
+                         nullptr, &val, &sz);
+        return (rc == 0) && (val == 0);
+#else
+        const char *env = std::getenv("GTK_THEME");
+        if (!env || !*env) return false;
+        std::string s(env);
+        for (char &c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        return s.find("dark") != std::string::npos;
+#endif
+    }
+};
+
+// ============================================================================
+// Standard, Container, Data & Custom Controls
+// ============================================================================
+class Panel : public WinControlBase<Panel> {
+public:
+    using WinControlBase::WinControlBase;
+    static Panel create(LazHandle owner, LazHandle parent = nullptr, const std::string &cap = "") {
+        Panel w(LAZ_INVOKE(laz_create_control, "TPanel", owner, parent));
+        if (!cap.empty()) w.caption(cap);
+        return w;
+    }
+    Panel &bevelOuter(const std::string &v) { return setStr("BevelOuter", v); }
+};
+
+class GroupBox : public WinControlBase<GroupBox> {
+public:
+    using WinControlBase::WinControlBase;
+    static GroupBox create(LazHandle owner, LazHandle parent = nullptr, const std::string &cap = "") {
+        GroupBox w(LAZ_INVOKE(laz_create_control, "TGroupBox", owner, parent));
+        if (!cap.empty()) w.caption(cap);
+        return w;
+    }
+};
+
+class ScrollBox : public WinControlBase<ScrollBox> {
+public:
+    using WinControlBase::WinControlBase;
+    static ScrollBox create(LazHandle owner, LazHandle parent = nullptr) {
+        return ScrollBox(LAZ_INVOKE(laz_create_control, "TScrollBox", owner, parent));
+    }
+};
+
+class Splitter : public ControlBase<Splitter> {
+public:
+    using ControlBase::ControlBase;
+    static Splitter create(LazHandle owner, LazHandle parent = nullptr, LazAlign a = LAZ_AL_LEFT) {
+        Splitter w(LAZ_INVOKE(laz_create_control, "TSplitter", owner, parent));
+        w.align(a);
+        return w;
+    }
+};
+
+class TabSheet : public WinControlBase<TabSheet> {
+public:
+    using WinControlBase::WinControlBase;
+};
+
+class PageControl : public WinControlBase<PageControl> {
+public:
+    using WinControlBase::WinControlBase;
+    static PageControl create(LazHandle owner, LazHandle parent = nullptr) {
+        return PageControl(LAZ_INVOKE(laz_create_control, "TPageControl", owner, parent));
+    }
+    TabSheet addTab(const std::string &title) { return TabSheet(LAZ_INVOKE(laz_pc_add_tab, h_, title.c_str())); }
+    int32_t pageCount() const { return LAZ_INVOKE(laz_pc_page_count, h_); }
+    int32_t activePageIndex() const { return LAZ_INVOKE(laz_pc_get_active_index, h_); }
+    PageControl &activePageIndex(int32_t i) { LAZ_INVOKE(laz_pc_set_active_index, h_, i); return *this; }
+    PageControl &onChange(std::function<void()> fn) { return onEvent("OnChange", std::move(fn)); }
+};
+
+class Label : public ControlBase<Label> {
+public:
+    using ControlBase::ControlBase;
+    static Label create(LazHandle owner, LazHandle parent = nullptr, const std::string &cap = "") {
+        Label w(LAZ_INVOKE(laz_create_control, "TLabel", owner, parent));
+        if (!cap.empty()) w.caption(cap);
+        return w;
+    }
+    Label &autoSize(bool v) { return setBool("AutoSize", v); }
+    Label &wordWrap(bool v) { return setBool("WordWrap", v); }
+};
+
+class Button : public WinControlBase<Button> {
+public:
+    using WinControlBase::WinControlBase;
+    static Button create(LazHandle owner, LazHandle parent = nullptr, const std::string &cap = "") {
+        Button w(LAZ_INVOKE(laz_create_control, "TButton", owner, parent));
+        if (!cap.empty()) w.caption(cap);
+        return w;
+    }
+    Button &defaultButton(bool v) { return setBool("Default", v); }
+    Button &cancelButton(bool v) { return setBool("Cancel", v); }
+    Button &modalResult(int32_t mr) { return setInt("ModalResult", mr); }
+    void click() { LAZ_INVOKE(laz_button_click, h_); }
+};
+
+class BitBtn : public WinControlBase<BitBtn> {
+public:
+    using WinControlBase::WinControlBase;
+    static BitBtn create(LazHandle owner, LazHandle parent = nullptr, const std::string &cap = "") {
+        BitBtn w(LAZ_INVOKE(laz_create_control, "TBitBtn", owner, parent));
+        if (!cap.empty()) w.caption(cap);
+        return w;
+    }
+    BitBtn &modalResult(int32_t mr) { return setInt("ModalResult", mr); }
+};
+
+class Edit : public WinControlBase<Edit> {
+public:
+    using WinControlBase::WinControlBase;
+    static Edit create(LazHandle owner, LazHandle parent = nullptr, const std::string &initial = "") {
+        Edit w(LAZ_INVOKE(laz_create_control, "TEdit", owner, parent));
+        w.text(initial);
+        return w;
+    }
+    Edit &text(const std::string &v) { return setStr("Text", v); }
+    std::string text() const { return getStr("Text"); }
+    Edit &textHint(const std::string &v) { return setStr("TextHint", v); }
+    Edit &readOnly(bool v) { return setBool("ReadOnly", v); }
+    Edit &clear() { return text(""); }
+    Edit &onChange(std::function<void()> fn) { return onEvent("OnChange", std::move(fn)); }
+};
+
+class Memo : public WinControlBase<Memo> {
+public:
+    using WinControlBase::WinControlBase;
+    static Memo create(LazHandle owner, LazHandle parent = nullptr, const std::string &initial = "") {
+        Memo w(LAZ_INVOKE(laz_create_control, "TMemo", owner, parent));
+        w.clear();
+        if (!initial.empty()) w.text(initial);
+        return w;
+    }
+    Strings lines() const { return Strings(getObj("Lines")); }
+    Memo &text(const std::string &v) { lines().text(v); return *this; }
+    std::string text() const { return lines().text(); }
+    Memo &append(const std::string &line) { lines().add(line); return *this; }
+    Memo &clear() { lines().clear(); return *this; }
+    Memo &readOnly(bool v) { return setBool("ReadOnly", v); }
+    Memo &scrollBars(const std::string &sb) { return setStr("ScrollBars", sb); }
+    Memo &onChange(std::function<void()> fn) { return onEvent("OnChange", std::move(fn)); }
+};
+
+class SpinEdit : public WinControlBase<SpinEdit> {
+public:
+    using WinControlBase::WinControlBase;
+    static SpinEdit create(LazHandle owner, LazHandle parent = nullptr, int32_t initial = 0) {
+        SpinEdit w(LAZ_INVOKE(laz_create_control, "TSpinEdit", owner, parent));
+        w.value(initial);
+        return w;
+    }
+    SpinEdit &range(int32_t minV, int32_t maxV) { setInt("MinValue", minV); setInt("MaxValue", maxV); return *this; }
+    SpinEdit &value(int32_t v) { return setInt("Value", v); }
+    int32_t value() const { return static_cast<int32_t>(getInt("Value")); }
+    SpinEdit &increment(int32_t step) { return setInt("Increment", step); }
+    SpinEdit &onChange(std::function<void()> fn) { return onEvent("OnChange", std::move(fn)); }
+};
+
+class FloatSpinEdit : public WinControlBase<FloatSpinEdit> {
+public:
+    using WinControlBase::WinControlBase;
+    static FloatSpinEdit create(LazHandle owner, LazHandle parent = nullptr, double initial = 0.0) {
+        FloatSpinEdit w(LAZ_INVOKE(laz_create_control, "TFloatSpinEdit", owner, parent));
+        w.value(initial);
+        return w;
+    }
+    FloatSpinEdit &range(double minV, double maxV) { setFloat("MinValue", minV); setFloat("MaxValue", maxV); return *this; }
+    FloatSpinEdit &value(double v) { return setFloat("Value", v); }
+    double value() const { return getFloat("Value"); }
+    FloatSpinEdit &increment(double step) { return setFloat("Increment", step); }
+    FloatSpinEdit &onChange(std::function<void()> fn) { return onEvent("OnChange", std::move(fn)); }
+};
+
+class DateTimePicker : public WinControlBase<DateTimePicker> {
+public:
+    using WinControlBase::WinControlBase;
+    static DateTimePicker create(LazHandle owner, LazHandle parent = nullptr) {
+        return DateTimePicker(LAZ_INVOKE(laz_create_control, "TDateTimePicker", owner, parent));
+    }
+    DateTimePicker &kind(const std::string &k) { return setStr("Kind", k); }
+    DateTimePicker &unixTime(int64_t t) { LAZ_INVOKE(laz_dtp_set_unix, h_, t); return *this; }
+    int64_t unixTime() const { return LAZ_INVOKE(laz_dtp_get_unix, h_); }
+    DateTimePicker &onChange(std::function<void()> fn) { return onEvent("OnChange", std::move(fn)); }
+};
+
+class CheckBox : public WinControlBase<CheckBox> {
+public:
+    using WinControlBase::WinControlBase;
+    static CheckBox create(LazHandle owner, LazHandle parent = nullptr, const std::string &cap = "") {
+        CheckBox w(LAZ_INVOKE(laz_create_control, "TCheckBox", owner, parent));
+        if (!cap.empty()) w.caption(cap);
+        return w;
+    }
+    CheckBox &checked(bool v) { return setBool("Checked", v); }
+    bool checked() const { return getBool("Checked"); }
+    CheckBox &onChange(std::function<void()> fn) { return onEvent("OnChange", std::move(fn)); }
+};
+
+class RadioGroup : public WinControlBase<RadioGroup> {
+public:
+    using WinControlBase::WinControlBase;
+    static RadioGroup create(LazHandle owner, LazHandle parent = nullptr, const std::string &cap = "") {
+        RadioGroup w(LAZ_INVOKE(laz_create_control, "TRadioGroup", owner, parent));
+        if (!cap.empty()) w.caption(cap);
+        return w;
+    }
+    Strings items() const { return Strings(getObj("Items")); }
+    RadioGroup &itemIndex(int32_t i) { return setInt("ItemIndex", i); }
+    int32_t itemIndex() const { return static_cast<int32_t>(getInt("ItemIndex")); }
+};
+
+class ComboBox : public WinControlBase<ComboBox> {
+public:
+    using WinControlBase::WinControlBase;
+    static ComboBox create(LazHandle owner, LazHandle parent = nullptr) {
+        return ComboBox(LAZ_INVOKE(laz_create_control, "TComboBox", owner, parent));
+    }
+    Strings items() const { return Strings(getObj("Items")); }
+    ComboBox &addItem(const std::string &s) { items().add(s); return *this; }
+    ComboBox &style(const std::string &st) { return setStr("Style", st); }
+    ComboBox &itemIndex(int32_t i) { return setInt("ItemIndex", i); }
+    int32_t itemIndex() const { return static_cast<int32_t>(getInt("ItemIndex")); }
+    ComboBox &text(const std::string &v) { return setStr("Text", v); }
+    std::string text() const { return getStr("Text"); }
+    ComboBox &onChange(std::function<void()> fn) { return onEvent("OnChange", std::move(fn)); }
+};
+
+class ListBox : public WinControlBase<ListBox> {
+public:
+    using WinControlBase::WinControlBase;
+    static ListBox create(LazHandle owner, LazHandle parent = nullptr) {
+        return ListBox(LAZ_INVOKE(laz_create_control, "TListBox", owner, parent));
+    }
+    Strings items() const { return Strings(getObj("Items")); }
+    ListBox &addItem(const std::string &s) { items().add(s); return *this; }
+    ListBox &itemIndex(int32_t i) { return setInt("ItemIndex", i); }
+    int32_t itemIndex() const { return static_cast<int32_t>(getInt("ItemIndex")); }
+};
+
+class ProgressBar : public WinControlBase<ProgressBar> {
+public:
+    using WinControlBase::WinControlBase;
+    static ProgressBar create(LazHandle owner, LazHandle parent = nullptr) {
+        return ProgressBar(LAZ_INVOKE(laz_create_control, "TProgressBar", owner, parent));
+    }
+    ProgressBar &range(int32_t minV, int32_t maxV) { setInt("Min", minV); setInt("Max", maxV); return *this; }
+    ProgressBar &position(int32_t v) { return setInt("Position", v); }
+    int32_t position() const { return static_cast<int32_t>(getInt("Position")); }
+};
+
+class TrackBar : public WinControlBase<TrackBar> {
+public:
+    using WinControlBase::WinControlBase;
+    static TrackBar create(LazHandle owner, LazHandle parent = nullptr) {
+        return TrackBar(LAZ_INVOKE(laz_create_control, "TTrackBar", owner, parent));
+    }
+    TrackBar &range(int32_t minV, int32_t maxV) { setInt("Min", minV); setInt("Max", maxV); return *this; }
+    TrackBar &position(int32_t v) { return setInt("Position", v); }
+    int32_t position() const { return static_cast<int32_t>(getInt("Position")); }
+    TrackBar &onChange(std::function<void()> fn) { return onEvent("OnChange", std::move(fn)); }
+};
+
+class Timer : public ComponentBase<Timer> {
+public:
+    using ComponentBase::ComponentBase;
+    static Timer create(LazHandle owner, uint32_t intervalMs = 1000, bool start = false) {
+        Timer t(LAZ_INVOKE(laz_create, "TTimer", owner));
+        t.interval(intervalMs).enabled(start);
+        return t;
+    }
+    Timer &interval(uint32_t ms) { return setInt("Interval", ms); }
+    uint32_t interval() const { return static_cast<uint32_t>(getInt("Interval")); }
+    Timer &enabled(bool v) { return setBool("Enabled", v); }
+    bool enabled() const { return getBool("Enabled"); }
+    Timer &onTimer(std::function<void()> fn) { return onEvent("OnTimer", std::move(fn)); }
+};
+
+class MenuItem : public ComponentBase<MenuItem> {
+public:
+    using ComponentBase::ComponentBase;
+    MenuItem &caption(const std::string &v) { return setStr("Caption", v); }
+    std::string caption() const { return getStr("Caption"); }
+    MenuItem &shortCut(const std::string &s) { LAZ_INVOKE(laz_menu_set_shortcut, h_, s.c_str()); return *this; }
+    MenuItem addSubItem(const std::string &cap, std::function<void()> fn = nullptr) {
+        MenuItem mi(LAZ_INVOKE(laz_menu_add_item, h_, cap.c_str()));
+        if (fn) mi.onClick(std::move(fn));
+        return mi;
+    }
+    MenuItem &onClick(std::function<void()> fn) { return onEvent("OnClick", std::move(fn)); }
+};
+
+class MainMenu : public ComponentBase<MainMenu> {
+public:
+    using ComponentBase::ComponentBase;
+    static MainMenu create(LazHandle owner) { return MainMenu(LAZ_INVOKE(laz_create, "TMainMenu", owner)); }
+    MenuItem addTopMenu(const std::string &cap) { return MenuItem(LAZ_INVOKE(laz_menu_add_item, h_, cap.c_str())); }
+};
+
+class ToolButton : public ControlBase<ToolButton> {
+public:
+    using ControlBase::ControlBase;
+};
+
+class ToolBar : public WinControlBase<ToolBar> {
+public:
+    using WinControlBase::WinControlBase;
+    static ToolBar create(LazHandle owner, LazHandle parent = nullptr) {
+        return ToolBar(LAZ_INVOKE(laz_create_control, "TToolBar", owner, parent));
+    }
+    ToolBar &showCaptions(bool v) { return setBool("ShowCaptions", v); }
+    ToolBar &flat(bool v) { return setBool("Flat", v); }
+    ToolBar &buttonSize(int32_t w, int32_t h) { setInt("ButtonWidth", w); setInt("ButtonHeight", h); return *this; }
+    ToolButton addButton(const std::string &cap, std::function<void()> fn = nullptr) {
+        ToolButton b(LAZ_INVOKE(laz_toolbar_add_button, h_, cap.c_str(), LAZ_TBS_BUTTON));
+        if (fn) b.onClick(std::move(fn));
+        return b;
+    }
+    ToolButton addSeparator() {
+        return ToolButton(LAZ_INVOKE(laz_toolbar_add_button, h_, "", LAZ_TBS_SEPARATOR));
+    }
+};
+
+class StatusBar : public WinControlBase<StatusBar> {
+public:
+    using WinControlBase::WinControlBase;
+    static StatusBar create(LazHandle owner, LazHandle parent = nullptr) {
+        return StatusBar(LAZ_INVOKE(laz_create_control, "TStatusBar", owner, parent));
+    }
+    StatusBar &simplePanel(bool v) { return setBool("SimplePanel", v); }
+    StatusBar &simpleText(const std::string &v) { return setStr("SimpleText", v); }
+    std::string simpleText() const { return getStr("SimpleText"); }
+    LazHandle addPanel(const std::string &text, int32_t widthPx = 120) {
+        return LAZ_INVOKE(laz_statusbar_add_panel, h_, text.c_str(), widthPx);
+    }
+};
+
+class StringGrid : public WinControlBase<StringGrid> {
+public:
+    using WinControlBase::WinControlBase;
+    static StringGrid create(LazHandle owner, LazHandle parent = nullptr, int32_t cols = 4, int32_t rows = 5) {
+        StringGrid g(LAZ_INVOKE(laz_create_control, "TStringGrid", owner, parent));
+        g.colCount(cols).rowCount(rows);
+        return g;
+    }
+    StringGrid &colCount(int32_t v) { return setInt("ColCount", v); }
+    int32_t colCount() const { return static_cast<int32_t>(getInt("ColCount")); }
+    StringGrid &rowCount(int32_t v) { return setInt("RowCount", v); }
+    int32_t rowCount() const { return static_cast<int32_t>(getInt("RowCount")); }
+    StringGrid &fixedCols(int32_t v) { return setInt("FixedCols", v); }
+    StringGrid &fixedRows(int32_t v) { return setInt("FixedRows", v); }
+    StringGrid &cell(int32_t c, int32_t r, const std::string &v) { LAZ_INVOKE(laz_grid_set_cell, h_, c, r, v.c_str()); return *this; }
+    std::string cell(int32_t c, int32_t r) const { return detail::copyStr(LAZ_INVOKE(laz_grid_get_cell, h_, c, r)); }
+    StringGrid &colWidth(int32_t c, int32_t px) { LAZ_INVOKE(laz_grid_set_col_width, h_, c, px); return *this; }
+    StringGrid &rowHeight(int32_t r, int32_t px) { LAZ_INVOKE(laz_grid_set_row_height, h_, r, px); return *this; }
+    StringGrid &clear() { LAZ_INVOKE(laz_grid_clear, h_); return *this; }
+    StringGrid &onSelectCell(std::function<void(int32_t, int32_t, bool &)> fn) {
+        if (!fn) { LAZ_INVOKE(laz_on_select_cell, h_, nullptr, nullptr, nullptr); return *this; }
+        using Box = detail::CallbackBox<std::function<void(int32_t, int32_t, bool &)>>;
+        struct Thunk {
+            static void LAZ_CALL invoke(LazHandle, int32_t col, int32_t row, int32_t *canSel, void *ud) {
+                auto *b = static_cast<Box *>(ud);
+                typename Box::Guard guard(b);
+                bool ok = (*canSel != 0);
+                try { b->fn(col, row, ok); }
+                catch (const std::exception &ex) { detail::RuntimeState::get().reportException(ex); }
+                catch (...) { detail::RuntimeState::get().reportException(std::runtime_error("unknown C++ exception in onSelectCell callback")); }
+                *canSel = ok ? 1 : 0;
+            }
+        };
+        auto *box = new Box(std::move(fn));
+        LAZ_INVOKE(laz_on_select_cell, h_, &Thunk::invoke, box, &Box::destroy);
+        return *this;
+    }
+    StringGrid &onDrawCell(std::function<void(Canvas, int32_t, int32_t, int32_t, int32_t, int32_t, int32_t, uint32_t)> fn) {
+        if (!fn) { LAZ_INVOKE(laz_on_draw_cell, h_, nullptr, nullptr, nullptr); return *this; }
+        using Box = detail::CallbackBox<std::function<void(Canvas, int32_t, int32_t, int32_t, int32_t, int32_t, int32_t, uint32_t)>>;
+        struct Thunk {
+            static void LAZ_CALL invoke(LazHandle, LazHandle cv, int32_t col, int32_t row,
+                                        int32_t l, int32_t t, int32_t r, int32_t b, uint32_t st, void *ud) {
+                auto *boxPtr = static_cast<Box *>(ud);
+                typename Box::Guard guard(boxPtr);
+                try { boxPtr->fn(Canvas(cv), col, row, l, t, r, b, st); }
+                catch (const std::exception &ex) { detail::RuntimeState::get().reportException(ex); }
+                catch (...) { detail::RuntimeState::get().reportException(std::runtime_error("unknown C++ exception in onDrawCell callback")); }
+            }
+        };
+        auto *box = new Box(std::move(fn));
+        LAZ_INVOKE(laz_on_draw_cell, h_, &Thunk::invoke, box, &Box::destroy);
+        return *this;
+    }
+};
+
+class ValueListEditor : public WinControlBase<ValueListEditor> {
+public:
+    using WinControlBase::WinControlBase;
+    static ValueListEditor create(LazHandle owner, LazHandle parent = nullptr) {
+        return ValueListEditor(LAZ_INVOKE(laz_create_control, "TValueListEditor", owner, parent));
+    }
+    ValueListEditor &setValue(const std::string &k, const std::string &v) {
+        LAZ_INVOKE(laz_vle_set_value, h_, k.c_str(), v.c_str());
+        return *this;
+    }
+    std::string value(const std::string &k) const {
+        return detail::copyStr(LAZ_INVOKE(laz_vle_get_value, h_, k.c_str()));
+    }
+    ValueListEditor &colWidth(int32_t c, int32_t px) { LAZ_INVOKE(laz_grid_set_col_width, h_, c, px); return *this; }
+};
+
+class TreeNode {
+public:
+    explicit TreeNode(LazHandle h = nullptr) noexcept : h_(h) {}
+    LazHandle raw() const noexcept { return h_; }
+    explicit operator bool() const noexcept { return h_ != nullptr; }
+    std::string text() const { return detail::copyStr(LAZ_INVOKE(laz_tree_node_get_text, h_)); }
+    TreeNode &text(const std::string &v) { LAZ_INVOKE(laz_tree_node_set_text, h_, v.c_str()); return *this; }
+    TreeNode &expand(bool rec = false) { LAZ_INVOKE(laz_tree_node_expand, h_, rec ? 1 : 0); return *this; }
+    TreeNode &collapse(bool rec = false) { LAZ_INVOKE(laz_tree_node_collapse, h_, rec ? 1 : 0); return *this; }
+    void remove() { if (h_) { LAZ_INVOKE(laz_tree_node_delete, h_); h_ = nullptr; } }
+
+private:
+    LazHandle h_;
+};
+
+class TreeView : public WinControlBase<TreeView> {
+public:
+    using WinControlBase::WinControlBase;
+    static TreeView create(LazHandle owner, LazHandle parent = nullptr) {
+        return TreeView(LAZ_INVOKE(laz_create_control, "TTreeView", owner, parent));
+    }
+    TreeNode addRoot(const std::string &text) { return TreeNode(LAZ_INVOKE(laz_tree_add_root, h_, text.c_str())); }
+    TreeNode addChild(const TreeNode &p, const std::string &text) {
+        return TreeNode(LAZ_INVOKE(laz_tree_add_child, h_, p.raw(), text.c_str()));
+    }
+    int32_t count() const { return LAZ_INVOKE(laz_tree_count, h_); }
+    TreeView &clear() { LAZ_INVOKE(laz_tree_clear, h_); return *this; }
+    TreeNode selected() const { return TreeNode(LAZ_INVOKE(laz_tree_selected, h_)); }
+    TreeView &fullExpand() { LAZ_INVOKE(laz_tree_full_expand, h_); return *this; }
+    TreeView &fullCollapse() { LAZ_INVOKE(laz_tree_full_collapse, h_); return *this; }
+    TreeView &onChange(std::function<void(LazHandle, TreeNode)> fn) {
+        if (!fn) { LAZ_INVOKE(laz_on_tree_change, h_, nullptr, nullptr, nullptr); return *this; }
+        using Box = detail::CallbackBox<std::function<void(LazHandle, TreeNode)>>;
+        struct Thunk {
+            static void LAZ_CALL invoke(LazHandle s, LazHandle n, void *ud) {
+                auto *b = static_cast<Box *>(ud);
+                typename Box::Guard guard(b);
+                try { b->fn(s, TreeNode(n)); }
+                catch (const std::exception &ex) { detail::RuntimeState::get().reportException(ex); }
+                catch (...) { detail::RuntimeState::get().reportException(std::runtime_error("unknown C++ exception in TreeView::onChange callback")); }
+            }
+        };
+        auto *box = new Box(std::move(fn));
+        LAZ_INVOKE(laz_on_tree_change, h_, &Thunk::invoke, box, &Box::destroy);
+        return *this;
+    }
+};
+
+class ListItem {
+public:
+    explicit ListItem(LazHandle h = nullptr) noexcept : h_(h) {}
+    LazHandle raw() const noexcept { return h_; }
+    explicit operator bool() const noexcept { return h_ != nullptr; }
+    std::string caption() const { return detail::copyStr(LAZ_INVOKE(laz_lv_item_get_caption, h_)); }
+    ListItem &caption(const std::string &v) { LAZ_INVOKE(laz_lv_item_set_caption, h_, v.c_str()); return *this; }
+    ListItem &addSubItem(const std::string &v) { LAZ_INVOKE(laz_lv_item_add_sub, h_, v.c_str()); return *this; }
+    std::string subItem(int32_t i) const { return detail::copyStr(LAZ_INVOKE(laz_lv_item_get_sub, h_, i)); }
+    bool checked() const { return LAZ_INVOKE(laz_lv_item_get_checked, h_) != 0; }
+    ListItem &checked(bool v) { LAZ_INVOKE(laz_lv_item_set_checked, h_, v ? 1 : 0); return *this; }
+
+private:
+    LazHandle h_;
+};
+
+class ListView : public WinControlBase<ListView> {
+public:
+    using WinControlBase::WinControlBase;
+    static ListView create(LazHandle owner, LazHandle parent = nullptr) {
+        return ListView(LAZ_INVOKE(laz_create_control, "TListView", owner, parent));
+    }
+    ListView &viewStyle(const std::string &vs) { return setStr("ViewStyle", vs); }
+    ListView &rowSelect(bool v) { return setBool("RowSelect", v); }
+    ListView &gridLines(bool v) { return setBool("GridLines", v); }
+    ListView &ownerData(bool v) { return setBool("OwnerData", v); }
+    bool ownerData() const { return getBool("OwnerData"); }
+    ListView &itemCount(int32_t n) {
+        LazVal a[1] = {detail::makeArgInt(n)};
+        this->callMethodVoid("SetItemCount", a, 1);
+        return *this;
+    }
+    LazHandle addColumn(const std::string &cap, int32_t w = 120) { return LAZ_INVOKE(laz_lv_add_column, h_, cap.c_str(), w); }
+    ListItem addItem(const std::string &cap, const std::vector<std::string> &subs = {}) {
+        ListItem it(LAZ_INVOKE(laz_lv_add_item, h_, cap.c_str()));
+        for (const auto &s : subs) it.addSubItem(s);
+        return it;
+    }
+    int32_t count() const { return LAZ_INVOKE(laz_lv_count, h_); }
+    ListView &clear() { LAZ_INVOKE(laz_lv_clear, h_); return *this; }
+    ListView &onSelectItem(std::function<void(ListItem, bool)> fn) {
+        if (!fn) { LAZ_INVOKE(laz_on_list_select, h_, nullptr, nullptr, nullptr); return *this; }
+        using Box = detail::CallbackBox<std::function<void(ListItem, bool)>>;
+        struct Thunk {
+            static void LAZ_CALL invoke(LazHandle, LazHandle item, int32_t sel, void *ud) {
+                auto *b = static_cast<Box *>(ud);
+                typename Box::Guard guard(b);
+                try { b->fn(ListItem(item), sel != 0); }
+                catch (const std::exception &ex) { detail::RuntimeState::get().reportException(ex); }
+                catch (...) { detail::RuntimeState::get().reportException(std::runtime_error("unknown C++ exception in onSelectItem callback")); }
+            }
+        };
+        auto *box = new Box(std::move(fn));
+        LAZ_INVOKE(laz_on_list_select, h_, &Thunk::invoke, box, &Box::destroy);
+        return *this;
+    }
+    ListView &onData(std::function<void(ListItem, int32_t)> fn) {
+        if (!fn) { LAZ_INVOKE(laz_on_list_data, h_, nullptr, nullptr, nullptr); return *this; }
+        using Box = detail::CallbackBox<std::function<void(ListItem, int32_t)>>;
+        struct Thunk {
+            static void LAZ_CALL invoke(LazHandle, LazHandle item, int32_t idx, void *ud) {
+                auto *b = static_cast<Box *>(ud);
+                typename Box::Guard guard(b);
+                try { b->fn(ListItem(item), idx); }
+                catch (const std::exception &ex) { detail::RuntimeState::get().reportException(ex); }
+                catch (...) { detail::RuntimeState::get().reportException(std::runtime_error("unknown C++ exception in onData callback")); }
+            }
+        };
+        auto *box = new Box(std::move(fn));
+        LAZ_INVOKE(laz_on_list_data, h_, &Thunk::invoke, box, &Box::destroy);
+        return *this;
+    }
+};
+
+class Image : public ControlBase<Image> {
+public:
+    using ControlBase::ControlBase;
+    static Image create(LazHandle owner, LazHandle parent = nullptr) {
+        return Image(LAZ_INVOKE(laz_create_control, "TImage", owner, parent));
+    }
+    bool loadFromFile(const std::string &p) { return LAZ_INVOKE(laz_image_load_file, h_, p.c_str()) == LAZ_OK; }
+    Image &stretch(bool v) { return setBool("Stretch", v); }
+    Image &proportional(bool v) { return setBool("Proportional", v); }
+};
+
+class PaintBox : public ControlBase<PaintBox> {
+public:
+    using ControlBase::ControlBase;
+    static PaintBox create(LazHandle owner, LazHandle parent = nullptr) {
+        return PaintBox(LAZ_INVOKE(laz_create_control, "TPaintBox", owner, parent));
+    }
+    Canvas canvas() const { return Canvas(getObj("Canvas")); }
+    PaintBox &onPaint(std::function<void()> fn) { return onEvent("OnPaint", std::move(fn)); }
+};
+
+// ============================================================================
+// Lightweight Layout Helpers: HBox, VBox, FormLayout
+// ============================================================================
+class HBox {
+public:
+    HBox(int32_t x, int32_t y, int32_t height, int32_t gap = 8) noexcept
+        : x_(x), y_(y), height_(height), gap_(gap) {}
+    template <typename W>
+    W &place(W &w, int32_t width) { w.bounds(x_, y_, width, height_); x_ += width + gap_; return w; }
+    HBox &skip(int32_t px) noexcept { x_ += px; return *this; }
+    int32_t x() const noexcept { return x_; }
+    int32_t y() const noexcept { return y_; }
+
+private:
+    int32_t x_, y_, height_, gap_;
+};
+
+class VBox {
+public:
+    VBox(int32_t x, int32_t y, int32_t width, int32_t gap = 8) noexcept
+        : x_(x), y_(y), width_(width), gap_(gap) {}
+    template <typename W>
+    W &place(W &w, int32_t height) { w.bounds(x_, y_, width_, height); y_ += height + gap_; return w; }
+    HBox row(int32_t height, int32_t hGap = 8) noexcept { HBox hb(x_, y_, height, hGap); y_ += height + gap_; return hb; }
+    VBox &skip(int32_t px) noexcept { y_ += px; return *this; }
+    int32_t x() const noexcept { return x_; }
+    int32_t y() const noexcept { return y_; }
+
+private:
+    int32_t x_, y_, width_, gap_;
+};
+
+class FormLayout {
+public:
+    FormLayout(LazHandle parent, int32_t x, int32_t y,
+               int32_t labelW, int32_t fieldW,
+               int32_t rowH = 26, int32_t rowGap = 10, int32_t colGap = 10) noexcept
+        : parent_(parent), x_(x), y_(y), labelW_(labelW), fieldW_(fieldW),
+          rowH_(rowH), rowGap_(rowGap), colGap_(colGap) {}
+
+    template <typename ParentWidget>
+    FormLayout(const ParentWidget &parent, int32_t x, int32_t y,
+               int32_t labelW, int32_t fieldW,
+               int32_t rowH = 26, int32_t rowGap = 10, int32_t colGap = 10) noexcept
+        : FormLayout(parent.raw(), x, y, labelW, fieldW, rowH, rowGap, colGap) {}
+
+    template <typename FieldWidget, typename... Args>
+    FieldWidget addRow(const std::string &labelText, Args &&...args) {
+        Label lbl = Label::create(parent_, parent_, labelText);
+        lbl.autoSize(false).bounds(x_, y_ + 4, labelW_, rowH_ - 4);
+        FieldWidget field = FieldWidget::create(parent_, parent_, std::forward<Args>(args)...);
+        field.bounds(x_ + labelW_ + colGap_, y_, fieldW_, rowH_);
+        y_ += rowH_ + rowGap_;
+        return field;
+    }
+
+    FormLayout &skip(int32_t px) noexcept { y_ += px; return *this; }
+    int32_t y() const noexcept { return y_; }
+    int32_t totalWidth() const noexcept { return labelW_ + colGap_ + fieldW_; }
+
+private:
+    LazHandle parent_;
+    int32_t x_, y_, labelW_, fieldW_, rowH_, rowGap_, colGap_;
+};
+
+} // namespace laz
+
+#endif // LAZCPP_HPP

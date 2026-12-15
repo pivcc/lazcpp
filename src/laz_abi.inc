@@ -1,0 +1,6 @@
+{$MACRO ON}
+{$IFDEF MSWINDOWS}
+  {$DEFINE LAZ_CALL := stdcall}
+{$ELSE}
+  {$DEFINE LAZ_CALL := cdecl}
+{$ENDIF}

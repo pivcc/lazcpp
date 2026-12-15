@@ -1,0 +1,1161 @@
+object ScadaStudioForm: TForm
+  Left = 0
+  Top = 0
+  Caption = 'lazcpp SCADA Telemetry & Device Control Studio (Pure LFM + C++17)'
+  ClientHeight = 780
+  ClientWidth = 1280
+  DoubleBuffered = True
+  Position = poScreenCenter
+  Menu = MainMenu1
+  object MainStatusBar: TStatusBar
+    Left = 0
+    Top = 756
+    Width = 1280
+    Height = 24
+    Align = alBottom
+    SimplePanel = False
+    Panels = <
+      item
+        Text = 'Connected: PLC-Cluster-A (192.168.10.21)'
+        Width = 300
+      end
+      item
+        Text = 'Poll Rate: 250 ms'
+        Width = 160
+      end
+      item
+        Text = 'Active Alarms: 2'
+        Width = 160
+      end
+      item
+        Text = 'Pure .lfm Runtime Loader | lazcpp ABI v1 | PerMonitorV2'
+        Width = 360
+      end
+    >
+  end
+  object MainToolBar: TToolBar
+    Left = 0
+    Top = 0
+    Width = 1280
+    Height = 36
+    Align = alTop
+    ButtonHeight = 28
+    ButtonWidth = 92
+    EdgeBorders = [ebBottom]
+    Flat = True
+    ShowCaptions = True
+    object TbConnect: TToolButton
+      Left = 1
+      Top = 2
+      Caption = 'Connect'
+    end
+    object TbDisconnect: TToolButton
+      Left = 93
+      Top = 2
+      Caption = 'Disconnect'
+    end
+    object TbSep1: TToolButton
+      Left = 185
+      Top = 2
+      Width = 8
+      Style = tbsSeparator
+    end
+    object TbStartPoll: TToolButton
+      Left = 193
+      Top = 2
+      Caption = 'Start Poll'
+    end
+    object TbStopPoll: TToolButton
+      Left = 285
+      Top = 2
+      Caption = 'Stop Poll'
+    end
+    object TbSep2: TToolButton
+      Left = 377
+      Top = 2
+      Width = 8
+      Style = tbsSeparator
+    end
+    object TbExportCsv: TToolButton
+      Left = 385
+      Top = 2
+      Caption = 'Export CSV'
+    end
+    object TbResetAlarms: TToolButton
+      Left = 477
+      Top = 2
+      Caption = 'Ack Alarms'
+    end
+    object TbDiagnostics: TToolButton
+      Left = 569
+      Top = 2
+      Caption = 'Diagnostics'
+    end
+  end
+  object LeftDockPanel: TPanel
+    Left = 6
+    Top = 42
+    Width = 246
+    Height = 708
+    Align = alLeft
+    BevelOuter = bvNone
+    BorderSpacing.Left = 6
+    BorderSpacing.Top = 6
+    BorderSpacing.Bottom = 6
+    object TopFilterPanel: TPanel
+      Left = 0
+      Top = 0
+      Width = 246
+      Height = 28
+      Align = alTop
+      BevelOuter = bvNone
+      object BtnFilterClear: TButton
+        Left = 190
+        Top = 0
+        Width = 56
+        Height = 28
+        Align = alRight
+        Caption = 'Clear'
+      end
+      object EdNodeFilter: TEdit
+        Left = 0
+        Top = 0
+        Width = 184
+        Height = 28
+        Align = alClient
+        BorderSpacing.Right = 6
+        TextHint = 'Filter devices...'
+      end
+    end
+    object GrpHostHealth: TGroupBox
+      Left = 0
+      Top = 594
+      Width = 246
+      Height = 114
+      Align = alBottom
+      Caption = 'Gateway Health'
+      object LblCpu: TLabel
+        Left = 10
+        Top = 10
+        Width = 76
+        Height = 18
+        AutoSize = False
+        Caption = 'CPU Load:'
+      end
+      object PbCpu: TProgressBar
+        Left = 90
+        Top = 10
+        Width = 142
+        Height = 18
+        Position = 38
+      end
+      object LblMem: TLabel
+        Left = 10
+        Top = 38
+        Width = 76
+        Height = 18
+        AutoSize = False
+        Caption = 'RAM Usage:'
+      end
+      object PbMem: TProgressBar
+        Left = 90
+        Top = 38
+        Width = 142
+        Height = 18
+        Position = 64
+      end
+      object LblNet: TLabel
+        Left = 10
+        Top = 68
+        Width = 222
+        Height = 18
+        AutoSize = False
+        Caption = 'Link: 1000 Mbps | RTT 1.4 ms'
+      end
+    end
+    object DeviceTree: TTreeView
+      Left = 0
+      Top = 34
+      Width = 246
+      Height = 554
+      Align = alClient
+      BorderSpacing.Top = 6
+      BorderSpacing.Bottom = 6
+      ReadOnly = True
+    end
+  end
+  object LeftSplitter: TSplitter
+    Left = 256
+    Top = 36
+    Width = 5
+    Height = 720
+    Align = alLeft
+  end
+  object RightDockPanel: TPanel
+    Left = 1018
+    Top = 42
+    Width = 256
+    Height = 708
+    Align = alRight
+    BevelOuter = bvNone
+    BorderSpacing.Top = 6
+    BorderSpacing.Right = 6
+    BorderSpacing.Bottom = 6
+    object GrpInspector: TGroupBox
+      Left = 0
+      Top = 0
+      Width = 256
+      Height = 186
+      Align = alTop
+      Caption = 'Selected Node Inspector'
+      object EdInspId: TLabeledEdit
+        Left = 10
+        Top = 26
+        Width = 232
+        Height = 24
+        EditLabel.Caption = 'Node ID'
+        Text = 'PLC-LINE-01'
+      end
+      object EdInspIp: TLabeledEdit
+        Left = 10
+        Top = 76
+        Width = 232
+        Height = 24
+        EditLabel.Caption = 'Endpoint'
+        Text = '192.168.10.21:502'
+      end
+      object LblBusLoad: TLabel
+        Left = 10
+        Top = 110
+        Width = 140
+        Height = 18
+        AutoSize = False
+        Caption = 'Fieldbus Load: 52%'
+      end
+      object PbBusLoad: TProgressBar
+        Left = 10
+        Top = 132
+        Width = 232
+        Height = 18
+        Position = 52
+      end
+    end
+    object RgOpMode: TRadioGroup
+      Left = 0
+      Top = 192
+      Width = 256
+      Height = 108
+      Align = alTop
+      BorderSpacing.Top = 6
+      Caption = 'Operation Mode'
+      ItemIndex = 0
+      Items.Strings = (
+        'Auto Closed-Loop'
+        'Manual Override'
+        'Maintenance Safe'
+      )
+    end
+    object GrpActuators: TGroupBox
+      Left = 0
+      Top = 306
+      Width = 256
+      Height = 402
+      Align = alClient
+      BorderSpacing.Top = 6
+      Caption = 'Quick Actuators && Override'
+      object ChkPumpA: TCheckBox
+        Left = 12
+        Top = 10
+        Width = 224
+        Height = 22
+        Caption = 'Cooling Pump (P-01)'
+        Checked = True
+      end
+      object ChkValveB: TCheckBox
+        Left = 12
+        Top = 36
+        Width = 224
+        Height = 22
+        Caption = 'Bypass Valve (V-04)'
+        Checked = True
+      end
+      object ChkFanC: TCheckBox
+        Left = 12
+        Top = 62
+        Width = 224
+        Height = 22
+        Caption = 'Exhaust Fan (F-02)'
+      end
+      object LblPowerTrim: TLabel
+        Left = 12
+        Top = 94
+        Width = 224
+        Height = 18
+        AutoSize = False
+        Caption = 'Output Power Trim: 65%'
+      end
+      object TbPowerTrim: TTrackBar
+        Left = 8
+        Top = 116
+        Width = 232
+        Height = 32
+        Frequency = 10
+        Max = 100
+        Min = 0
+        Position = 65
+      end
+      object BtnApplyActuators: TButton
+        Left = 12
+        Top = 158
+        Width = 108
+        Height = 28
+        Caption = 'Apply Output'
+      end
+      object BtnEmergencyStop: TButton
+        Left = 128
+        Top = 158
+        Width = 108
+        Height = 28
+        Caption = 'E-Stop'
+      end
+    end
+  end
+  object RightSplitter: TSplitter
+    Left = 1010
+    Top = 36
+    Width = 5
+    Height = 720
+    Align = alRight
+  end
+  object CenterHostPanel: TPanel
+    Left = 261
+    Top = 42
+    Width = 749
+    Height = 708
+    Align = alClient
+    BevelOuter = bvNone
+    BorderSpacing.Top = 6
+    BorderSpacing.Bottom = 6
+    object BottomLogPanel: TPanel
+      Left = 0
+      Top = 572
+      Width = 749
+      Height = 136
+      Align = alBottom
+      BevelOuter = bvNone
+      object LogToolbarPanel: TPanel
+        Left = 0
+        Top = 0
+        Width = 749
+        Height = 30
+        Align = alTop
+        BevelOuter = bvNone
+        object LblLogFilter: TLabel
+          Left = 4
+          Top = 6
+          Width = 68
+          Height = 18
+          AutoSize = False
+          Caption = 'Log Filter:'
+        end
+        object CbLogLevel: TComboBox
+          Left = 76
+          Top = 3
+          Width = 110
+          Height = 23
+          ItemIndex = 0
+          Items.Strings = (
+            'ALL'
+            'INFO'
+            'WARN'
+            'ERROR'
+          )
+          Style = csDropDownList
+        end
+        object ChkAutoScroll: TCheckBox
+          Left = 198
+          Top = 5
+          Width = 120
+          Height = 20
+          Caption = 'Auto Scroll'
+          Checked = True
+        end
+        object BtnClearLog: TButton
+          Left = 665
+          Top = 2
+          Width = 84
+          Height = 26
+          Align = alRight
+          Caption = 'Clear Log'
+        end
+      end
+      object EventLogMemo: TMemo
+        Left = 0
+        Top = 34
+        Width = 749
+        Height = 102
+        Align = alClient
+        BorderSpacing.Top = 4
+        ReadOnly = True
+        ScrollBars = ssAutoVertical
+      end
+    end
+    object BottomSplitter: TSplitter
+      Left = 0
+      Top = 566
+      Width = 749
+      Height = 5
+      Align = alBottom
+    end
+    object MainTabs: TPageControl
+      Left = 0
+      Top = 0
+      Width = 749
+      Height = 566
+      ActivePage = TabOverview
+      Align = alClient
+      object TabOverview: TTabSheet
+        Caption = 'Live Monitor'
+        object KpiStripPanel: TPanel
+          Left = 6
+          Top = 6
+          Width = 729
+          Height = 84
+          Align = alTop
+          BevelOuter = bvNone
+          BorderSpacing.Around = 6
+          ChildSizing.HorizontalSpacing = 8
+          ChildSizing.EnlargeHorizontal = crsHomogenousChildResize
+          ChildSizing.EnlargeVertical = crsHomogenousChildResize
+          ChildSizing.ControlsPerLine = 4
+          ChildSizing.Layout = cclLeftToRightThenTopToBottom
+          object CardTemp: TPanel
+            Left = 0
+            Top = 0
+            Width = 176
+            Height = 84
+            BevelOuter = bvLowered
+            object LblCardTempTitle: TLabel
+              Left = 10
+              Top = 6
+              Width = 148
+              Height = 16
+              AutoSize = False
+              Caption = 'Reactor Temp'
+            end
+            object LblCardTempVal: TLabel
+              Left = 10
+              Top = 26
+              Width = 148
+              Height = 24
+              AutoSize = False
+              Caption = '64.8 C'
+              Font.Height = -19
+              Font.Style = [fsBold]
+            end
+            object PbCardTemp: TProgressBar
+              Left = 10
+              Top = 56
+              Width = 148
+              Height = 14
+              Position = 65
+            end
+          end
+          object CardPressure: TPanel
+            Left = 184
+            Top = 0
+            Width = 176
+            Height = 84
+            BevelOuter = bvLowered
+            object LblCardPresTitle: TLabel
+              Left = 10
+              Top = 6
+              Width = 148
+              Height = 16
+              AutoSize = False
+              Caption = 'Line Pressure'
+            end
+            object LblCardPresVal: TLabel
+              Left = 10
+              Top = 26
+              Width = 148
+              Height = 24
+              AutoSize = False
+              Caption = '3.42 MPa'
+              Font.Height = -19
+              Font.Style = [fsBold]
+            end
+            object PbCardPres: TProgressBar
+              Left = 10
+              Top = 56
+              Width = 148
+              Height = 14
+              Position = 48
+            end
+          end
+          object CardFlow: TPanel
+            Left = 368
+            Top = 0
+            Width = 176
+            Height = 84
+            BevelOuter = bvLowered
+            object LblCardFlowTitle: TLabel
+              Left = 10
+              Top = 6
+              Width = 148
+              Height = 16
+              AutoSize = False
+              Caption = 'Coolant Flow'
+            end
+            object LblCardFlowVal: TLabel
+              Left = 10
+              Top = 26
+              Width = 148
+              Height = 24
+              AutoSize = False
+              Caption = '128.4 L/m'
+              Font.Height = -19
+              Font.Style = [fsBold]
+            end
+            object PbCardFlow: TProgressBar
+              Left = 10
+              Top = 56
+              Width = 148
+              Height = 14
+              Position = 78
+            end
+          end
+          object CardPower: TPanel
+            Left = 552
+            Top = 0
+            Width = 176
+            Height = 84
+            BevelOuter = bvLowered
+            object LblCardPowTitle: TLabel
+              Left = 10
+              Top = 6
+              Width = 148
+              Height = 16
+              AutoSize = False
+              Caption = 'Active Power'
+            end
+            object LblCardPowVal: TLabel
+              Left = 10
+              Top = 26
+              Width = 148
+              Height = 24
+              AutoSize = False
+              Caption = '42.6 kW'
+              Font.Height = -19
+              Font.Style = [fsBold]
+            end
+            object PbCardPow: TProgressBar
+              Left = 10
+              Top = 56
+              Width = 148
+              Height = 14
+              Position = 58
+            end
+          end
+        end
+        object WavePanel: TPanel
+          Left = 6
+          Top = 376
+          Width = 729
+          Height = 152
+          Align = alBottom
+          BevelOuter = bvLowered
+          BorderSpacing.Around = 6
+          object WavePaintBox: TPaintBox
+            Left = 1
+            Top = 1
+            Width = 727
+            Height = 150
+            Align = alClient
+          end
+        end
+        object OverviewSplitter: TSplitter
+          Left = 0
+          Top = 368
+          Width = 741
+          Height = 5
+          Align = alBottom
+        end
+        object TelemetryGrid: TStringGrid
+          Left = 6
+          Top = 96
+          Width = 729
+          Height = 266
+          Align = alClient
+          BorderSpacing.Left = 6
+          BorderSpacing.Right = 6
+          ColCount = 6
+          FixedCols = 0
+          FixedRows = 1
+          RowCount = 9
+        end
+      end
+      object TabConfig: TTabSheet
+        Caption = 'Device Config'
+        object ConfigFooterPanel: TPanel
+          Left = 0
+          Top = 490
+          Width = 741
+          Height = 44
+          Align = alBottom
+          BevelOuter = bvNone
+          object BtnCfgValidate: TButton
+            Left = 12
+            Top = 8
+            Width = 100
+            Height = 28
+            Caption = 'Validate'
+          end
+          object BtnCfgDefaults: TButton
+            Left = 120
+            Top = 8
+            Width = 116
+            Height = 28
+            Caption = 'Reset Defaults'
+          end
+          object BtnCfgApply: TBitBtn
+            Left = 244
+            Top = 8
+            Width = 120
+            Height = 28
+            Caption = 'Apply Config'
+          end
+        end
+        object ConfigScrollBox: TScrollBox
+          Left = 0
+          Top = 0
+          Width = 741
+          Height = 490
+          Align = alClient
+          BorderStyle = bsNone
+          object GrpNetwork: TGroupBox
+            Left = 8
+            Top = 8
+            Width = 700
+            Height = 142
+            Align = alTop
+            BorderSpacing.Around = 8
+            Caption = '1. Network && Fieldbus'
+            object LblCfgHost: TLabel
+              Left = 14
+              Top = 14
+              Width = 110
+              Height = 20
+              AutoSize = False
+              Caption = 'Broker Host:'
+            end
+            object EdCfgHost: TEdit
+              Left = 130
+              Top = 10
+              Width = 210
+              Height = 24
+              Text = '192.168.10.21'
+            end
+            object LblCfgPort: TLabel
+              Left = 364
+              Top = 14
+              Width = 96
+              Height = 20
+              AutoSize = False
+              Caption = 'TCP Port:'
+            end
+            object SpCfgPort: TSpinEdit
+              Left = 466
+              Top = 10
+              Width = 120
+              Height = 24
+              MaxValue = 65535
+              MinValue = 1
+              Value = 502
+            end
+            object LblCfgProto: TLabel
+              Left = 14
+              Top = 48
+              Width = 110
+              Height = 20
+              AutoSize = False
+              Caption = 'Protocol:'
+            end
+            object CbCfgProto: TComboBox
+              Left = 130
+              Top = 44
+              Width = 210
+              Height = 24
+              ItemIndex = 0
+              Items.Strings = (
+                'Modbus-TCP'
+                'OPC-UA Binary'
+                'MQTT over TLS'
+                'CANopen Gateway'
+              )
+              Style = csDropDownList
+            end
+            object LblCfgTimeout: TLabel
+              Left = 364
+              Top = 48
+              Width = 96
+              Height = 20
+              AutoSize = False
+              Caption = 'Timeout (ms):'
+            end
+            object SpCfgTimeout: TSpinEdit
+              Left = 466
+              Top = 44
+              Width = 120
+              Height = 24
+              Increment = 100
+              MaxValue = 30000
+              MinValue = 100
+              Value = 1500
+            end
+            object ChkCfgTls: TCheckBox
+              Left = 130
+              Top = 82
+              Width = 260
+              Height = 22
+              Caption = 'Require Mutual TLS Certificate'
+              Checked = True
+            end
+          end
+          object GrpSampling: TGroupBox
+            Left = 8
+            Top = 158
+            Width = 700
+            Height = 146
+            Align = alTop
+            BorderSpacing.Around = 8
+            Caption = '2. Acquisition && Calibration'
+            object LblCfgInterval: TLabel
+              Left = 14
+              Top = 14
+              Width = 110
+              Height = 20
+              AutoSize = False
+              Caption = 'Sample (sec):'
+            end
+            object FspCfgInterval: TFloatSpinEdit
+              Left = 130
+              Top = 10
+              Width = 140
+              Height = 24
+              Increment = 0.05
+              MaxValue = 60
+              MinValue = 0.05
+              Value = 0.25
+            end
+            object LblCfgSchedule: TLabel
+              Left = 304
+              Top = 14
+              Width = 128
+              Height = 20
+              AutoSize = False
+              Caption = 'Calibration Date:'
+            end
+            object DtpCalibration: TDateTimePicker
+              Left = 438
+              Top = 10
+              Width = 178
+              Height = 24
+              Kind = dtkDate
+            end
+            object LblCfgGain: TLabel
+              Left = 14
+              Top = 48
+              Width = 110
+              Height = 20
+              AutoSize = False
+              Caption = 'ADC Gain:'
+            end
+            object FspCfgGain: TFloatSpinEdit
+              Left = 130
+              Top = 44
+              Width = 140
+              Height = 24
+              Increment = 0.1
+              MaxValue = 10
+              MinValue = 0.1
+              Value = 1.25
+            end
+            object LblCfgFilter: TLabel
+              Left = 304
+              Top = 48
+              Width = 128
+              Height = 20
+              AutoSize = False
+              Caption = 'Signal Filter:'
+            end
+            object CbCfgFilter: TComboBox
+              Left = 438
+              Top = 44
+              Width = 178
+              Height = 24
+              ItemIndex = 1
+              Items.Strings = (
+                'None (Raw)'
+                'Kalman 2nd-Order'
+                'Moving Average (16)'
+                'Butterworth LPF'
+              )
+              Style = csDropDownList
+            end
+            object ChkCfgAntiAlias: TCheckBox
+              Left = 130
+              Top = 82
+              Width = 260
+              Height = 22
+              Caption = 'Enable Hardware Anti-Aliasing'
+              Checked = True
+            end
+          end
+          object GrpSafety: TGroupBox
+            Left = 8
+            Top = 312
+            Width = 700
+            Height = 146
+            Align = alTop
+            BorderSpacing.Around = 8
+            Caption = '3. Safety Interlocks'
+            object CgInterlocks: TCheckGroup
+              Left = 14
+              Top = 8
+              Width = 340
+              Height = 106
+              Caption = 'Hardware Trip Guards'
+              Columns = 2
+              Items.Strings = (
+                'Over-Temp Trip'
+                'Over-Pressure'
+                'Watchdog Beat'
+                'Phase Loss'
+              )
+            end
+            object LblTripTemp: TLabel
+              Left = 372
+              Top = 14
+              Width = 150
+              Height = 20
+              AutoSize = False
+              Caption = 'Max Temp Trip (C):'
+            end
+            object FspTripTemp: TFloatSpinEdit
+              Left = 372
+              Top = 38
+              Width = 140
+              Height = 24
+              Increment = 0.5
+              MaxValue = 200
+              MinValue = 20
+              Value = 85.5
+            end
+            object ChkAutoShutdown: TCheckBox
+              Left = 372
+              Top = 76
+              Width = 220
+              Height = 22
+              Caption = 'Auto Shutdown on Critical Trip'
+              Checked = True
+            end
+          end
+        end
+      end
+      object TabAlarms: TTabSheet
+        Caption = 'Alarms && Events'
+        object AlarmFilterPanel: TPanel
+          Left = 6
+          Top = 6
+          Width = 729
+          Height = 34
+          Align = alTop
+          BevelOuter = bvNone
+          BorderSpacing.Around = 6
+          object LblAlarmSev: TLabel
+            Left = 4
+            Top = 7
+            Width = 64
+            Height = 18
+            AutoSize = False
+            Caption = 'Severity:'
+          end
+          object CbAlarmSeverity: TComboBox
+            Left = 72
+            Top = 4
+            Width = 112
+            Height = 24
+            ItemIndex = 0
+            Items.Strings = (
+              'All Levels'
+              'Critical'
+              'Warning'
+              'Notice'
+            )
+            Style = csDropDownList
+          end
+          object EdAlarmSearch: TEdit
+            Left = 196
+            Top = 4
+            Width = 220
+            Height = 24
+            TextHint = 'Search alarm code or tag...'
+          end
+          object BtnAlarmFilter: TButton
+            Left = 426
+            Top = 3
+            Width = 84
+            Height = 26
+            Caption = 'Apply Filter'
+          end
+          object BtnAlarmAck: TButton
+            Left = 518
+            Top = 3
+            Width = 92
+            Height = 26
+            Caption = 'Ack Selected'
+          end
+        end
+        object AlarmDetailPanel: TPanel
+          Left = 504
+          Top = 46
+          Width = 231
+          Height = 482
+          Align = alRight
+          BevelOuter = bvNone
+          BorderSpacing.Right = 6
+          BorderSpacing.Bottom = 6
+          object LblAlarmDetailTitle: TLabel
+            Left = 0
+            Top = 0
+            Width = 231
+            Height = 22
+            Align = alTop
+            AutoSize = False
+            Caption = 'Selected Alarm Details'
+          end
+          object AlarmDetailMemo: TMemo
+            Left = 0
+            Top = 26
+            Width = 231
+            Height = 456
+            Align = alClient
+            BorderSpacing.Top = 4
+            ReadOnly = True
+            ScrollBars = ssAutoVertical
+          end
+        end
+        object AlarmSplitter: TSplitter
+          Left = 496
+          Top = 46
+          Width = 5
+          Height = 482
+          Align = alRight
+        end
+        object AlarmList: TListView
+          Left = 6
+          Top = 46
+          Width = 486
+          Height = 482
+          Align = alClient
+          BorderSpacing.Left = 6
+          BorderSpacing.Bottom = 6
+          GridLines = True
+          RowSelect = True
+          ViewStyle = vsReport
+        end
+      end
+      object TabRegistry: TTabSheet
+        Caption = 'Property Registry'
+        object RegRightPanel: TPanel
+          Left = 484
+          Top = 6
+          Width = 251
+          Height = 522
+          Align = alRight
+          BevelOuter = bvNone
+          BorderSpacing.Top = 6
+          BorderSpacing.Right = 6
+          BorderSpacing.Bottom = 6
+          object GrpAppearance: TGroupBox
+            Left = 0
+            Top = 414
+            Width = 251
+            Height = 108
+            Align = alBottom
+            BorderSpacing.Top = 6
+            Caption = 'Plot Accent && Save'
+            object LblAccent: TLabel
+              Left = 10
+              Top = 10
+              Width = 86
+              Height = 20
+              AutoSize = False
+              Caption = 'Trace Color:'
+            end
+            object CbAccentColor: TColorBox
+              Left = 100
+              Top = 8
+              Width = 136
+              Height = 24
+            end
+            object BtnSaveRegistry: TButton
+              Left = 10
+              Top = 46
+              Width = 226
+              Height = 28
+              Caption = 'Save Registry Snapshot'
+            end
+          end
+          object GrpFlags: TGroupBox
+            Left = 0
+            Top = 0
+            Width = 251
+            Height = 408
+            Align = alClient
+            Caption = 'Runtime Feature Flags'
+            object ClbFlags: TCheckListBox
+              Left = 6
+              Top = 6
+              Width = 235
+              Height = 374
+              Align = alClient
+              BorderSpacing.Around = 6
+              Items.Strings = (
+                'High-Speed Ring Buffer'
+                'CRC-32 Packet Check'
+                'Auto Reconnect Backoff'
+                'CSV Telemetry Archiver'
+                'Watchdog Telemetry Ping'
+                'Dual Redundant Bus'
+              )
+            end
+          end
+        end
+        object RegSplitter: TSplitter
+          Left = 476
+          Top = 6
+          Width = 5
+          Height = 522
+          Align = alRight
+        end
+        object PropEditor: TValueListEditor
+          Left = 6
+          Top = 6
+          Width = 466
+          Height = 522
+          Align = alClient
+          BorderSpacing.Left = 6
+          BorderSpacing.Top = 6
+          BorderSpacing.Bottom = 6
+          DefaultColWidth = 180
+        end
+      end
+      object TabConsole: TTabSheet
+        Caption = 'Diagnostic Console'
+        object ConsoleInputPanel: TPanel
+          Left = 6
+          Top = 492
+          Width = 729
+          Height = 36
+          Align = alBottom
+          BevelOuter = bvNone
+          BorderSpacing.Around = 6
+          object LblPrompt: TLabel
+            Left = 0
+            Top = 0
+            Width = 56
+            Height = 36
+            Align = alLeft
+            AutoSize = False
+            Caption = 'scada>'
+            Layout = tlCenter
+          end
+          object BtnConsoleClear: TButton
+            Left = 657
+            Top = 0
+            Width = 72
+            Height = 36
+            Align = alRight
+            Caption = 'Clear'
+          end
+          object BtnConsoleSend: TButton
+            Left = 575
+            Top = 0
+            Width = 76
+            Height = 36
+            Align = alRight
+            BorderSpacing.Right = 6
+            Caption = 'Send'
+          end
+          object EdConsoleCmd: TEdit
+            Left = 62
+            Top = 4
+            Width = 507
+            Height = 28
+            Align = alClient
+            BorderSpacing.Left = 6
+            BorderSpacing.Top = 4
+            BorderSpacing.Right = 6
+            BorderSpacing.Bottom = 4
+            TextHint = 'Enter command: status | ping | poll | help'
+          end
+        end
+        object ConsoleOutputMemo: TMemo
+          Left = 6
+          Top = 6
+          Width = 729
+          Height = 480
+          Align = alClient
+          BorderSpacing.Left = 6
+          BorderSpacing.Top = 6
+          BorderSpacing.Right = 6
+          ReadOnly = True
+          ScrollBars = ssAutoVertical
+        end
+      end
+    end
+  end
+  object MainMenu1: TMainMenu
+    object MenuFile: TMenuItem
+      Caption = '&File'
+      object MenuReloadLfm: TMenuItem
+        Caption = '&Reload LFM...'
+      end
+      object MenuExportSnapshot: TMenuItem
+        Caption = '&Export Snapshot'
+      end
+      object MenuFileSep: TMenuItem
+        Caption = '-'
+      end
+      object MenuExit: TMenuItem
+        Caption = 'E&xit'
+      end
+    end
+    object MenuView: TMenuItem
+      Caption = '&View'
+      object MenuTabOverview: TMenuItem
+        Caption = 'Live &Monitor'
+      end
+      object MenuTabConfig: TMenuItem
+        Caption = 'Device &Config'
+      end
+      object MenuTabAlarms: TMenuItem
+        Caption = '&Alarms && Events'
+      end
+      object MenuTabRegistry: TMenuItem
+        Caption = '&Property Registry'
+      end
+      object MenuTabConsole: TMenuItem
+        Caption = 'Diagnostic &Console'
+      end
+    end
+    object MenuTools: TMenuItem
+      Caption = '&Tools'
+      object MenuRunDiag: TMenuItem
+        Caption = '&Run Self-Diagnostic'
+      end
+    end
+  end
+end

@@ -1,0 +1,28 @@
+{
+  "name": "laz_gauge",
+  "description": "Industrial custom-drawn segmented LED gauge (3rd-party plugin example)",
+  "enabled": true,
+  "unit_paths": ["src"],
+  "units": ["laz_led_gauge"],
+  "classes": ["TLazLedGauge"],
+  "methods": [
+    {
+      "class": "TLazLedGauge",
+      "applies_to": ["TLazLedGauge"],
+      "name": "peakValue",
+      "id": "PeakValue",
+      "args": [],
+      "ret": "int64",
+      "pascal": "RetI := TLazLedGauge(Obj).PeakValue;"
+    },
+    {
+      "class": "TLazLedGauge",
+      "applies_to": ["TLazLedGauge"],
+      "name": "resetPeak",
+      "id": "ResetPeak",
+      "args": [],
+      "ret": "void",
+      "pascal": "TLazLedGauge(Obj).ResetPeak;"
+    }
+  ]
+}
