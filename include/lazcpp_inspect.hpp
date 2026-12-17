@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstdio>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -135,8 +136,21 @@ inline void walkContainer(LazHandle parent, const std::string &parentPath, int32
             if (pcw > 0 && pch > 0 && cls != "TSplitter" && parentCls != "TScrollBox") {
                 if (r.left < -overflowTolPx || r.top < -overflowTolPx ||
                     r.right() > pcw + overflowTolPx || r.bottom() > pch + overflowTolPx) {
-                    report.issues.push_back({"overflow", path + " exceeds parent client " +
-                                                             std::to_string(pcw) + "x" + std::to_string(pch)});
+                    std::ostringstream detail;
+                    detail << path << " [" << r.left << "," << r.top << ".." << r.right() << "," << r.bottom()
+                           << "] exceeds " << parentCls << " client " << pcw << "x" << pch << " (";
+                    bool first = true;
+                    auto addDelta = [&](const char *edge, int32_t px) {
+                        if (!first) detail << ", ";
+                        detail << edge << px << "px";
+                        first = false;
+                    };
+                    if (r.left < -overflowTolPx) addDelta("left ", r.left);
+                    if (r.top < -overflowTolPx) addDelta("top ", r.top);
+                    if (r.right() > pcw + overflowTolPx) addDelta("right +", r.right() - pcw);
+                    if (r.bottom() > pch + overflowTolPx) addDelta("bottom +", r.bottom() - pch);
+                    detail << ")";
+                    report.issues.push_back({"overflow", detail.str()});
                 }
             }
         }
@@ -297,6 +311,10 @@ inline std::string formatComponents(const std::vector<ComponentEntry> &entries) 
 #ifdef _WIN32
 inline bool capturePng(HWND hwnd, const std::string &outputPngPath) {
     if (!hwnd || !IsWindow(hwnd)) return false;
+    if (!IsWindowVisible(hwnd)) {
+        std::fprintf(stderr, "[lazcpp_inspect] capturePng: target window is hidden; call form.show() first.\n");
+        return false;
+    }
     RECT rc{};
     if (!GetWindowRect(hwnd, &rc)) return false;
     int32_t w = rc.right - rc.left;
@@ -388,6 +406,13 @@ inline bool isValidPngFile(const std::string &path) {
 
 inline bool capturePng(LazHandle widget, const std::string &outputPngPath) {
     if (!widget || outputPngPath.empty()) return false;
+    for (LazHandle cur = widget; cur != nullptr; cur = LAZ_INVOKE(laz_get_parent, cur)) {
+        int64_t visVal = 1;
+        if (LAZ_INVOKE(laz_prop_get_int, cur, "Visible", &visVal) == LAZ_OK && visVal == 0) {
+            std::fprintf(stderr, "[lazcpp_inspect] capturePng: target widget or ancestor is hidden; call form.show() first.\n");
+            return false;
+        }
+    }
     for (int i = 0; i < 6; ++i) {
         LAZ_INVOKE(laz_app_process_messages);
         usleep(20000);

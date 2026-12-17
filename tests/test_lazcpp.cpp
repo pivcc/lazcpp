@@ -286,6 +286,60 @@ int main(int argc, char **argv) {
             CHECK(btn && btn.caption() == "Go", "LFM Button caption");
             auto comps = laz::inspect::listComponents(*lfForm);
             CHECK(comps.size() == 2, "listComponents returned exact 2 LFM components");
+
+            // Root form UTF-8 Caption & hidden capturePng guard & detailed overflow diagnostics
+            const std::string utf8Lfm =
+                "object Utf8RootForm: TForm\n"
+                "  Left = 40\n"
+                "  Top = 40\n"
+                "  ClientWidth = 220\n"
+                "  ClientHeight = 120\n"
+                "  Caption = 'FieldLink \xE7\x9B\x91\xE6\x8E\xA7\xE5\x8F\xB0 v2'\n"
+                "  object GrpBox: TGroupBox\n"
+                "    Left = 8\n"
+                "    Top = 8\n"
+                "    Width = 180\n"
+                "    Height = 90\n"
+                "    Caption = 'Params'\n"
+                "    object OverflowBtn: TButton\n"
+                "      Left = 10\n"
+                "      Top = 10\n"
+                "      Width = 220\n"
+                "      Height = 28\n"
+                "      Caption = 'TooWide'\n"
+                "    end\n"
+                "  end\n"
+                "end\n";
+            auto rootForm = laz::Form::createStandalone();
+            CHECK(rootForm->loadFromMemory(utf8Lfm.data(), static_cast<int32_t>(utf8Lfm.size())),
+                  "UTF-8 root form .lfm load succeeded");
+            CHECK(rootForm->caption() == "FieldLink \xE7\x9B\x91\xE6\x8E\xA7\xE5\x8F\xB0 v2",
+                  "UTF-8 root form Caption updated from .lfm");
+            std::string hiddenPng = (std::filesystem::temp_directory_path() / "lazcpp_hidden_guard.png").string();
+            std::error_code ec;
+            std::filesystem::remove(hiddenPng, ec);
+            CHECK(!laz::inspect::capturePng(*rootForm, hiddenPng) && !std::filesystem::exists(hiddenPng),
+                  "capturePng rejects hidden form without writing a black PNG");
+            rootForm->show();
+            app.processMessages();
+#ifdef _WIN32
+            {
+                wchar_t titleBuf[128] = {};
+                int nch = GetWindowTextW(rootForm->hwnd(), titleBuf, 128);
+                CHECK(nch > 0 && std::wstring(titleBuf) == L"FieldLink \u76D1\u63A7\u53F0 v2",
+                      "Win32 native window title matches UTF-8 LFM root Caption");
+            }
+#endif
+            auto ovRep = laz::inspect::checkLayout(*rootForm);
+            bool hasDetailedOverflow = false;
+            for (const auto &iss : ovRep.issues) {
+                if (iss.kind == "overflow" && iss.detail.find("TGroupBox client") != std::string::npos &&
+                    iss.detail.find("right +") != std::string::npos) {
+                    hasDetailedOverflow = true;
+                }
+            }
+            CHECK(hasDetailedOverflow, "checkLayout reports detailed TGroupBox client overflow deltas");
+            rootForm->hide();
         }
 
         // Data views: StringGrid, TreeView, ListView

@@ -2,7 +2,7 @@
 
 # Linux 跨平台实测与 GTK2 / Qt5 / GTK3 后端指南
 
-`lazcpp` 采用同一套原生 LCL 源码与冻结的 **140 导出 C ABI**，除 Windows（Win64 / Win32）外，已原生支持 Linux `x86_64` 产出 `liblazcpp.so`，并在 **Ubuntu 26.04.1 LTS (WSL2)** 与 **Alibaba Cloud Linux 4 (`glibc 2.38`, `GCC 12.3.0`, `Qt 5.15.11`, 独立云主机)** 双 Linux 发行版环境下完成 **GTK2、Qt5、GTK3** 三套后端的真机编译、双模式单测、并发与资源泄漏压测（[tests/test_stress.cpp](../tests/test_stress.cpp)）、可视化渲染截图与发行包打包实测。
+`lazcpp` 采用同一套原生 LCL 源码与冻结的 **140 导出 C ABI**，除 Windows（Win64 / Win32）外，已原生支持 Linux `x86_64` 产出 `liblazcpp.so` 与 `liblazcpp_embedded.a`，并在 **Ubuntu 26.04.1 LTS (WSL2)**、**Alibaba Cloud Linux 4 (`glibc 2.38`, `GCC 12.3.0`, `Qt 5.15.11`)**、**Ubuntu 24.04 CI (`Lazarus 3.0`)** 与 **Debian 13 (`Lazarus 4.0`, `GCC 14.2`)** 多发行版/多 Lazarus 版本环境下完成编译与测试验证（含 [tests/test_stress.cpp](../tests/test_stress.cpp) 压测与可视化截图）。
 
 ---
 
@@ -131,4 +131,5 @@ cmake --build build/linux-scada
 - 优先使用 **`Align` + `BorderSpacing` + `ChildSizing`** 弹性布局，减少硬编码坐标；
 - 为 `TLabel` / `TComboBox` 预留约 **15%~20%** 的横向文字冗余，以兼容 Windows `Segoe UI` 与 Linux `DejaVu Sans` / `WenQuanYi` 字体宽度差异；
 - 若需兼容 GTK3 Adwaita 主题，表单行距（`rowHeight + gap`）建议不小于 **36px**，按钮水平间距不小于 **12px**；
+- 在无窗口管理器的 Xvfb 无头截屏环境下，建议设置 `Position = poDesigned` 与固定 `Left`/`Top`（避免 GTK2 `poScreenCenter` 偏移），并在 `laz::inspect::capturePng()` 前先调用 `form.show()`；另外无 WM 的 Xvfb 不绘制系统标题栏（但 `.lfm` 根窗体的 `Caption` 仍会正常写入 `form.caption()` 与 X11 `WM_NAME`）；
 - Linux 生产发布优先打包 **`qt5`** 或 **`gtk2`** 后端。

@@ -90,6 +90,7 @@ int main() {
 
 ```cpp
 #include "lazcpp.hpp"
+#include <cstdio>
 
 int main() {
     laz::Runtime runtime;
@@ -98,7 +99,10 @@ int main() {
 
     // 直接加载纯文本 .lfm（零转换、自动忽略 Lazarus IDE 设计期事件占位符，亦兼容二进制 TPF0 流）
     auto form = app.createForm();
-    form.loadFromFile("forms/ScadaStudio.lfm");
+    if (!form.loadFromFile("forms/ScadaStudio.lfm")) {
+        std::fprintf(stderr, "LFM load error: %s\n", runtime.lastErrorMessage().c_str());
+        return 1;
+    }
 
     // 按控件名取出绑定业务，零布局代码
     auto btnSend = form.find<laz::Button>("BtnConsoleSend");

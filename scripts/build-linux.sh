@@ -7,6 +7,7 @@ PRESET="lcl-all"
 FEATURES=""
 SCAN_DIR=""
 NO_3RDPARTY=0
+VERBOSE=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -15,8 +16,9 @@ while [[ $# -gt 0 ]]; do
     --features) FEATURES="$2"; shift 2 ;;
     --scan-dir) SCAN_DIR="$2"; shift 2 ;;
     --no-3rdparty) NO_3RDPARTY=1; shift ;;
+    --verbose) VERBOSE=1; shift ;;
     -h|--help)
-      echo "Usage: $0 [--ws qt5|gtk2|gtk3] [--preset minimal|standard|lcl-all|full] [--features a,b] [--scan-dir dir] [--no-3rdparty]"
+      echo "Usage: $0 [--ws qt5|gtk2|gtk3] [--preset minimal|standard|lcl-all|full] [--features a,b] [--scan-dir dir] [--no-3rdparty] [--verbose]"
       exit 0
       ;;
     *) echo "Unknown option: $1" >&2; exit 2 ;;
@@ -60,7 +62,7 @@ class_to_feature = {
     'TColorBox':'ext','TColorListBox':'ext','TRadioGroup':'ext','TCheckGroup':'ext','TCheckListBox':'ext',
     'TProgressBar':'ext','TTrackBar':'ext','TUpDown':'ext','TToolBar':'ext','TToolButton':'ext',
     'TCoolBar':'ext','TImageList':'ext','TActionList':'ext','TAction':'ext','TIdleTimer':'ext',
-    'TTrayIcon':'ext','TPopupNotifier':'ext','TStringList':'ext',
+    'TTrayIcon':'ext','TPopupNotifier':'ext','TApplicationProperties':'ext',
     'TStringGrid':'grids','TDrawGrid':'grids','TValueListEditor':'grids','TTreeView':'grids','TListView':'grids',
     'TDateTimePicker':'datetime','TCalendar':'datetime',
     'TOpenDialog':'dialogs','TSaveDialog':'dialogs','TSelectDirectoryDialog':'dialogs','TColorDialog':'dialogs',
@@ -207,6 +209,11 @@ LAZ_ARGS=(
   "--bm=$BM"
   "--ws=$WS"
   "--opt=-dLAZ_USE_GENERATED_FEATURES"
+)
+if [[ "$VERBOSE" -eq 0 ]]; then
+  LAZ_ARGS+=("--opt=-vh-" "--opt=-vn-")
+fi
+LAZ_ARGS+=(
   "${PLUGIN_FU_ARGS[@]}"
   "-B"
   "$ROOT/$LPI_REL"

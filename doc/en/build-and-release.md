@@ -29,7 +29,9 @@
 pwsh -NoProfile -File scripts\build.ps1 -Arch all -SignCommand 'signtool sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 "{0}"'
 ```
 
-> Helper tool: run `pwsh -NoProfile -File scripts\scan-lcl-methods.ps1 -ClassName TStringGrid` to inspect candidate `public` methods from your local Lazarus source when adding entries to `spec/methods.json`.
+> Helper tools:
+> - Pass `-VerboseBuild` (`build.ps1`) or `--verbose` (`build-linux.sh`) to show full upstream FPC hints/notes (suppressed by default via `-vh- -vn-` for clean build/CI logs).
+> - Run `pwsh -NoProfile -File scripts\scan-lcl-methods.ps1 -ClassName TStringGrid` to inspect candidate `public` methods from your local Lazarus source when adding entries to `spec/methods.json`.
 
 ### Measured Binary Sizes (140 Frozen C ABI Exports)
 
@@ -44,6 +46,7 @@ pwsh -NoProfile -File scripts\build.ps1 -Arch all -SignCommand 'signtool sign /f
 - `include/`: `lazcpp.h`, `lazcpp.hpp`, `lazcpp_embedded.hpp` (zero-dependency RFC 1951 DEFLATE + 256-entry table CRC32 loader), `lazcpp_widgets.hpp` (auto-generated 104 classes, 100 enums, 3,365 RTTI props/events, 52 methods), `lazcpp_inspect.hpp`.
 - `x64/` & `x86/` (Windows): `lazcpp.dll`, `lazcpp.lib`, `lazcpp.def`, `lazcpp_embedded.lib` (pure `.rdata` COFF archive — zero CRT binding, compatible with `/MT`, `/MD`, `/MTd`, `/MDd`; x86 includes SafeSEH `@feat.00`).
 - `linux-x64/` (Linux): `liblazcpp.so`, `liblazcpp_embedded.a`.
+- `build/rtti_catalog.json`: runtime-exported RTTI metadata for all registered classes.
 - `lazcppConfig.cmake` & `lazcpp_app.manifest` (PerMonitorV2 HiDPI + ComCtl32 v6).
 
 ## 3. Automated Testing, Stress Suite & Visual Inspection

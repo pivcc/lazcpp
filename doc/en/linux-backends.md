@@ -2,7 +2,7 @@
 
 # Linux Cross-Platform Benchmarks & Backend Guide (Qt5 / GTK2 / GTK3)
 
-`lazcpp` builds `liblazcpp.so` and `liblazcpp_embedded.a` for Linux `x86_64` from the exact same codebase and frozen **140-export C ABI**. All three widgetset backends (**Qt5**, **GTK2**, **GTK3**) have been compiled, stress-tested, and visually inspected on both **Ubuntu 26.04.1 LTS (WSL2)** and an independent **Alibaba Cloud Linux 4 (`glibc 2.38`, `GCC 12.3.0`, `Qt 5.15.11`)** host with Lazarus 4.4 and FPC 3.2.2.
+`lazcpp` builds `liblazcpp.so` and `liblazcpp_embedded.a` for Linux `x86_64` from the exact same codebase and frozen **140-export C ABI**. All three widgetset backends (**Qt5**, **GTK2**, **GTK3**) have been compiled, stress-tested, and visually inspected on **Ubuntu 26.04.1 LTS (WSL2)**, **Alibaba Cloud Linux 4 (`glibc 2.38`, `GCC 12.3.0`, `Qt 5.15.11`)**, **Ubuntu 24.04 CI (`Lazarus 3.0`)**, and **Debian 13 (`Lazarus 4.0`, `GCC 14.2`)** with FPC 3.2.2.
 
 ---
 
@@ -99,4 +99,5 @@ Observed upstream LCL GTK3 beta limitations (Qt5 and GTK2 are unaffected): `TMai
 - Prefer `Align` + `BorderSpacing` + `ChildSizing` over hardcoded pixel coordinates;
 - Leave ~15–20% horizontal text margin on labels/combos to accommodate `Segoe UI` vs `DejaVu Sans` / CJK font metric differences;
 - If targeting GTK3 Adwaita, keep form row pitch (`rowHeight + gap`) at least **36 px** and horizontal button spacing at least **12 px**;
+- Under headless Xvfb without a window manager, set `Position = poDesigned` with explicit `Left`/`Top` (avoiding GTK2 `poScreenCenter` offset) and call `form.show()` before `laz::inspect::capturePng()`; note that Xvfb without a WM does not draw OS window title bars (though `form.caption()` and X11 `WM_NAME` still update normally from `.lfm`);
 - Ship **`qt5`** or **`gtk2`** for Linux production deployments.

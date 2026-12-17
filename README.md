@@ -103,6 +103,7 @@ int main() {
 
 ```cpp
 #include "lazcpp.hpp"
+#include <cstdio>
 
 int main() {
     laz::Runtime runtime;
@@ -111,7 +112,10 @@ int main() {
 
     // Loads pure-text .lfm natively (auto-ignores Lazarus IDE design-time event stubs)
     auto form = app.createForm();
-    form.loadFromFile("forms/ScadaStudio.lfm");
+    if (!form.loadFromFile("forms/ScadaStudio.lfm")) {
+        std::fprintf(stderr, "LFM load error: %s\n", runtime.lastErrorMessage().c_str());
+        return 1;
+    }
 
     auto btnSend = form.find<laz::Button>("BtnConsoleSend");
     auto edCmd   = form.find<laz::Edit>("EdConsoleCmd");

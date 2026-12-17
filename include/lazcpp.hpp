@@ -1098,10 +1098,10 @@ public:
     }
 
     // Natively loads BOTH pure text Lazarus .lfm files AND binary TPF0 form streams.
-    bool loadFromFile(const std::string &path) {
+    [[nodiscard]] bool loadFromFile(const std::string &path) {
         return LAZ_INVOKE(laz_load_lfm_file, h_, path.c_str()) == LAZ_OK;
     }
-    bool loadFromMemory(const void *data, int32_t len) {
+    [[nodiscard]] bool loadFromMemory(const void *data, int32_t len) {
         return LAZ_INVOKE(laz_load_lfm_memory, h_, data, len) == LAZ_OK;
     }
 

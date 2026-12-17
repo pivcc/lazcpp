@@ -9,7 +9,8 @@
     [string]$ScanDir = '',
     [switch]$NoThirdParty,
     [string]$Lazbuild = '',
-    [string]$SignCommand = ''
+    [string]$SignCommand = '',
+    [switch]$VerboseBuild
 )
 
 $ErrorActionPreference = 'Stop'
@@ -214,6 +215,9 @@ foreach ($a in $arches) {
     Write-Host "=== Building lazcpp ($a / $Config / preset=$Preset / features=$(($enabledFeatures | Sort-Object) -join ',') / 3rd-party=$pluginNamesStr) ==="
     New-Item -ItemType Directory -Path (Join-Path $root "build\bin\$a") -Force | Out-Null
     $lbArgs = @("--bm=$bm", '--opt=-dLAZ_USE_GENERATED_FEATURES')
+    if (-not $VerboseBuild) {
+        $lbArgs += @('--opt=-vh-', '--opt=-vn-')
+    }
     foreach ($up in $pluginUnitPaths) {
         $lbArgs += "--opt=-Fu$up"
     }
