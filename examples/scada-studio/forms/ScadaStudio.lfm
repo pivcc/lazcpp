@@ -427,6 +427,8 @@ object ScadaStudioForm: TForm
           ChildSizing.HorizontalSpacing = 8
           ChildSizing.EnlargeHorizontal = crsHomogenousChildResize
           ChildSizing.EnlargeVertical = crsHomogenousChildResize
+          ChildSizing.ShrinkHorizontal = crsHomogenousChildResize
+          ChildSizing.ShrinkVertical = crsHomogenousChildResize
           ChildSizing.ControlsPerLine = 4
           ChildSizing.Layout = cclLeftToRightThenTopToBottom
           object CardTemp: TPanel
@@ -438,17 +440,25 @@ object ScadaStudioForm: TForm
             object LblCardTempTitle: TLabel
               Left = 10
               Top = 6
-              Width = 148
+              Width = 154
               Height = 16
+              Align = alTop
               AutoSize = False
+              BorderSpacing.Left = 10
+              BorderSpacing.Top = 6
+              BorderSpacing.Right = 10
               Caption = 'Reactor Temp'
             end
             object LblCardTempVal: TLabel
               Left = 10
               Top = 26
-              Width = 148
+              Width = 154
               Height = 24
+              Align = alTop
               AutoSize = False
+              BorderSpacing.Left = 10
+              BorderSpacing.Top = 4
+              BorderSpacing.Right = 10
               Caption = '64.8 C'
               Font.Height = -19
               Font.Style = [fsBold]
@@ -456,8 +466,12 @@ object ScadaStudioForm: TForm
             object PbCardTemp: TProgressBar
               Left = 10
               Top = 56
-              Width = 148
+              Width = 154
               Height = 14
+              Align = alTop
+              BorderSpacing.Left = 10
+              BorderSpacing.Top = 6
+              BorderSpacing.Right = 10
               Position = 65
             end
           end
@@ -470,17 +484,25 @@ object ScadaStudioForm: TForm
             object LblCardPresTitle: TLabel
               Left = 10
               Top = 6
-              Width = 148
+              Width = 154
               Height = 16
+              Align = alTop
               AutoSize = False
+              BorderSpacing.Left = 10
+              BorderSpacing.Top = 6
+              BorderSpacing.Right = 10
               Caption = 'Line Pressure'
             end
             object LblCardPresVal: TLabel
               Left = 10
               Top = 26
-              Width = 148
+              Width = 154
               Height = 24
+              Align = alTop
               AutoSize = False
+              BorderSpacing.Left = 10
+              BorderSpacing.Top = 4
+              BorderSpacing.Right = 10
               Caption = '3.42 MPa'
               Font.Height = -19
               Font.Style = [fsBold]
@@ -488,8 +510,12 @@ object ScadaStudioForm: TForm
             object PbCardPres: TProgressBar
               Left = 10
               Top = 56
-              Width = 148
+              Width = 154
               Height = 14
+              Align = alTop
+              BorderSpacing.Left = 10
+              BorderSpacing.Top = 6
+              BorderSpacing.Right = 10
               Position = 48
             end
           end
@@ -502,17 +528,25 @@ object ScadaStudioForm: TForm
             object LblCardFlowTitle: TLabel
               Left = 10
               Top = 6
-              Width = 148
+              Width = 154
               Height = 16
+              Align = alTop
               AutoSize = False
+              BorderSpacing.Left = 10
+              BorderSpacing.Top = 6
+              BorderSpacing.Right = 10
               Caption = 'Coolant Flow'
             end
             object LblCardFlowVal: TLabel
               Left = 10
               Top = 26
-              Width = 148
+              Width = 154
               Height = 24
+              Align = alTop
               AutoSize = False
+              BorderSpacing.Left = 10
+              BorderSpacing.Top = 4
+              BorderSpacing.Right = 10
               Caption = '128.4 L/m'
               Font.Height = -19
               Font.Style = [fsBold]
@@ -520,8 +554,12 @@ object ScadaStudioForm: TForm
             object PbCardFlow: TProgressBar
               Left = 10
               Top = 56
-              Width = 148
+              Width = 154
               Height = 14
+              Align = alTop
+              BorderSpacing.Left = 10
+              BorderSpacing.Top = 6
+              BorderSpacing.Right = 10
               Position = 78
             end
           end
@@ -534,17 +572,25 @@ object ScadaStudioForm: TForm
             object LblCardPowTitle: TLabel
               Left = 10
               Top = 6
-              Width = 148
+              Width = 154
               Height = 16
+              Align = alTop
               AutoSize = False
+              BorderSpacing.Left = 10
+              BorderSpacing.Top = 6
+              BorderSpacing.Right = 10
               Caption = 'Active Power'
             end
             object LblCardPowVal: TLabel
               Left = 10
               Top = 26
-              Width = 148
+              Width = 154
               Height = 24
+              Align = alTop
               AutoSize = False
+              BorderSpacing.Left = 10
+              BorderSpacing.Top = 4
+              BorderSpacing.Right = 10
               Caption = '42.6 kW'
               Font.Height = -19
               Font.Style = [fsBold]
@@ -552,8 +598,12 @@ object ScadaStudioForm: TForm
             object PbCardPow: TProgressBar
               Left = 10
               Top = 56
-              Width = 148
+              Width = 154
               Height = 14
+              Align = alTop
+              BorderSpacing.Left = 10
+              BorderSpacing.Top = 6
+              BorderSpacing.Right = 10
               Position = 58
             end
           end
@@ -877,15 +927,23 @@ object ScadaStudioForm: TForm
             Left = 4
             Top = 7
             Width = 64
-            Height = 18
+            Height = 20
+            Align = alLeft
             AutoSize = False
+            BorderSpacing.Left = 4
+            BorderSpacing.Top = 7
+            BorderSpacing.Bottom = 7
             Caption = 'Severity:'
           end
           object CbAlarmSeverity: TComboBox
-            Left = 72
+            Left = 74
             Top = 4
             Width = 112
-            Height = 24
+            Height = 26
+            Align = alLeft
+            BorderSpacing.Left = 6
+            BorderSpacing.Top = 4
+            BorderSpacing.Bottom = 4
             ItemIndex = 0
             Items.Strings = (
               'All Levels'
@@ -895,26 +953,38 @@ object ScadaStudioForm: TForm
             )
             Style = csDropDownList
           end
-          object EdAlarmSearch: TEdit
-            Left = 196
-            Top = 4
-            Width = 220
-            Height = 24
-            TextHint = 'Search alarm code or tag...'
-          end
-          object BtnAlarmFilter: TButton
-            Left = 426
-            Top = 3
-            Width = 84
-            Height = 26
-            Caption = 'Apply Filter'
-          end
           object BtnAlarmAck: TButton
-            Left = 518
+            Left = 637
             Top = 3
             Width = 92
-            Height = 26
+            Height = 28
+            Align = alRight
+            BorderSpacing.Left = 6
+            BorderSpacing.Top = 3
+            BorderSpacing.Bottom = 3
             Caption = 'Ack Selected'
+          end
+          object BtnAlarmFilter: TButton
+            Left = 545
+            Top = 3
+            Width = 84
+            Height = 28
+            Align = alRight
+            BorderSpacing.Left = 6
+            BorderSpacing.Top = 3
+            BorderSpacing.Bottom = 3
+            Caption = 'Apply Filter'
+          end
+          object EdAlarmSearch: TEdit
+            Left = 192
+            Top = 4
+            Width = 347
+            Height = 26
+            Align = alClient
+            BorderSpacing.Left = 6
+            BorderSpacing.Top = 4
+            BorderSpacing.Bottom = 4
+            TextHint = 'Search alarm code or tag...'
           end
         end
         object AlarmDetailPanel: TPanel
