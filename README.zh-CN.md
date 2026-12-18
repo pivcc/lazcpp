@@ -2,9 +2,9 @@
 
 # lazcpp (Windows / Linux / macOS Modern C++17 & LFM Bridge for Lazarus LCL)
 
-**从零设计的现代 C++17 + `.lfm` 原生桌面 GUI 库**（直接基于 Lazarus 4.4 LCL / FPC 3.2.2），原生支持 **Windows（Win64 / Win32）**、**Linux（`x86_64` Qt5/GTK2/GTK3 与 `ARM64` Qt5/GTK2）** 与 **macOS（Apple Silicon `ARM64` 与 Intel `x86_64`，原生 Cocoa）**。
+**从零设计的现代 C++17 + `.lfm` 原生桌面 GUI 库**（直接基于 Lazarus 4.4 LCL / FPC 3.2.2），原生支持 **Windows（Win64 / Win32，MSVC 与 MinGW-w64）**、**Linux（`x86_64` 与 `ARM64`，Qt6 / Qt5 / GTK2 + 欧拉 `openEuler 24.03 LTS` 实测通过）** 与 **macOS（Apple Silicon `ARM64` 与 Intel `x86_64`，原生 Cocoa）**。
 
-`lazcpp` 摒弃了传统“为每个类的每个属性在 DLL 中生成上万个重复导出函数”的笨重思路，改用 **FPC `TypInfo` 通用 RTTI 反射引擎 + 单入口声明式方法分发 + 重入安全的类型化零泄漏事件桥 + `AliveToken` 跨线程安全投递 + 原生纯文本 `.lfm` 内存直载**，将整个动态库核心冻结在 **140 个正交 C ABI 符号**；支持 **三层无损 ABI 裁剪**（Windows `minimal` 3.08 MB / `-ScanDir` 3.82 MB / `lcl-all` 104 类 4.74 MB / `full` 119 类 7.11 MB；Linux Qt5 x64 4.32~6.92 MB / ARM64 4.67~7.40 MB；macOS Cocoa ARM64 5.16 MB / Intel 3.45~4.88 MB）；同时向上提供 **手写核心头 `lazcpp.hpp`** + **自动生成的全量强类型头 `lazcpp_widgets.hpp`（104 类、100 个 `enum class`、3,365 个 RTTI 属性/事件、52 个声明式 `public` 方法与子对象代理）**、**全平台单文件静态嵌入库 `lazcpp::sdk_embedded`**（Win64 1.57 MB / Linux Qt5 2.44~2.48 MB / macOS ARM64 1.48 MB）、4 行 CMake 接入与 AI 自动化视觉验收闭环。
+`lazcpp` 摒弃了传统“为每个类的每个属性在 DLL 中生成上万个重复导出函数”的笨重思路，改用 **FPC `TypInfo` 通用 RTTI 反射引擎 + 单入口声明式方法分发 + 重入安全的类型化零泄漏事件桥 + `AliveToken` 跨线程安全投递 + 原生纯文本 `.lfm` 内存直载**，将整个动态库核心冻结在 **140 个正交 C ABI 符号**；支持 **三层无损 ABI 裁剪**（Windows `minimal` 3.09 MB / `-ScanDir` 3.83 MB / `lcl-all` 104 类 4.74 MB / `full` 119 类 7.11 MB；Linux Qt5/Qt6 x64 4.13~6.90 MB / ARM64 4.52~7.40 MB；macOS Cocoa ARM64 3.71~5.16 MB / Intel 3.45~4.88 MB）；同时向上提供 **手写核心头 `lazcpp.hpp`** + **自动生成的全量强类型头 `lazcpp_widgets.hpp`（104 类、100 个 `enum class`、3,365 个 RTTI 属性/事件、52 个声明式 `public` 方法与子对象代理）**、**全平台单文件静态嵌入库 `lazcpp::sdk_embedded`**（Win64 1.57 MB / Linux Qt5·Qt6 2.39~2.54 MB / macOS 1.48~1.59 MB）、4 行 CMake 接入与 AI 自动化视觉验收闭环。
 
 ## 实机渲染预览（同一份 C++17 / `.lfm` 代码，零改动跨 Windows 11 与 Linux Qt5）
 
@@ -33,9 +33,9 @@
 
 ## 对 C++ 用户的定位与客观评价
 
-- **生产级底座 + 全三端五平台实机压测证据**：底层直接链接 **已持续迭代 25 年以上的 Lazarus + Free Pascal（LCL）**；上层 C++ 封装已完成 **重入自改绑/自解绑/自毁防 UAF 加固**、`AliveToken` 防跨线程悬空句柄机制、全量异常 FFI 防火墙，并在 **Windows 11（Win64 / Win32）**、**Linux（`x86_64` 与 `ARM64` Qt5 / GTK2）** 与 **macOS 15（Apple Silicon `ARM64` 与 Intel `x86_64` Cocoa）** 全 5 目标通过 [tests/test_stress.cpp](tests/test_stress.cpp) 6 大项压测（300 轮窗体/`.lfm`/事件循环实测 **Win32 GDI/USER/RSS Δ=0、Linux x64/ARM64 FD Δ=0 & RSS Δ≤8 KB、macOS ARM64 FD Δ=0 & RSS Δ=0 MB、C++ CallbackBox 泄漏=0**；8 线程 2000 次 `postToUI` 并发销毁 `doomedAfter=0`；10 万行虚拟 `ListView` O(1) 切换 `<0.01 ms`，在 Windows / Linux Qt5 / macOS Cocoa 上均实现可视区真虚拟化）。
+- **生产级底座 + 公开 GitHub Actions 9 目标真机压测证据**：底层直接链接 **已持续迭代 25 年以上的 Lazarus + Free Pascal（LCL）**；上层 C++ 封装已完成 **重入自改绑/自解绑/自毁防 UAF 加固**、`AliveToken` 防跨线程悬空句柄机制与全量异常 FFI 防火墙，并在 **9 个公开 GitHub Actions 任务**（`windows-latest` MSVC + MinGW-w64、`ubuntu:22.04` 低 `GLIBC_2.34` Qt5/GTK2 x64 & ARM64、`ubuntu-latest`/`ubuntu-24.04-arm` Qt6 x64 & ARM64、`openeuler:24.03-lts` x64 & ARM64 零 Lazarus 冒烟、`macos-15` ARM64 & `macos-15-intel` Cocoa）上通过扩容版 [tests/test_stress.cpp](tests/test_stress.cpp) 6 大项压测：**1,000 轮循环实测 Win64/Win32 MSVC GDI/USER/RSS Δ=0（MinGW `-static` RSS Δ=+4 KB）、Linux Qt5/Qt6/GTK2 与 openEuler FD Δ=0 & RSS Δ≤8 KB、macOS ARM64/x64 FD Δ=0 & RSS Δ≤0.05 MB、C++ CallbackBox 泄漏=0**；**16 线程 8,000 次 `postToUI` 并发销毁 `4000/4000` 命中且 `doomedAfter=0`**；**200 帧 2D 自绘达 Win64 MSVC 992–1,061 FPS / MinGW 1,151 FPS / Linux Qt6 702–935 FPS / openEuler Qt5 932–1,510 FPS**（云端无 GPU Xvfb 软渲染环境）；**50 万行虚拟 `ListView` O(1) 切换 `<0.03 ms` + 2 MB UTF-8 精确往返**，在 Windows（`11`）、Linux Qt5/Qt6 与 openEuler（`30/39`）、macOS Cocoa（`19`）上均实现可视区真虚拟化。
 - **为什么比传统 C 包装更轻量、更面向未来**：
-  - 仅 **140 个正交 C 符号**，Win64 单 DLL 仅 **4.74 MB**（裁剪 `minimal` **3.08 MB**，Win32 **3.48 MB**；Linux Qt5/GTK2 `lcl-all` 约 **6.78~7.40 MB**，`minimal` **4.32~4.67 MB**；macOS Cocoa `.dylib` **3.45~5.16 MB**），FPC 增量编译仅需 **~1~4 秒**；
+  - 仅 **140 个正交 C 符号**，Win64 单 DLL 仅 **4.74 MB**（裁剪 `minimal` **3.09 MB**，Win32 **3.48 MB**；Linux Qt5/Qt6/GTK2 `lcl-all` 约 **6.64~7.40 MB**，`minimal` **4.13~4.67 MB**；macOS Cocoa `.dylib` **3.45~5.16 MB**），FPC 增量编译仅需 **~1~4 秒**；
   - 任意 published 属性（含点号路径如 `"Font.Size"`、`"BorderSpacing.Around"`、`"ChildSizing.ControlsPerLine"`）均通过通用 RTTI 直接读写；需要全量强类型 IDE 补全时，包含自动生成的 `lazcpp_widgets.hpp` 即可使用 `laz::widgets::*` 全部 **104 个内置 + `3rd-party/` 扩展类（100 个强类型枚举、3,365 个强类型属性与事件、52 个声明式公开方法）**，且**底层导出永不膨胀**；
   - 纯 C++ 开发**无需安装 Lazarus/FPC**，4 行 CMake（`find_package(lazcpp CONFIG REQUIRED)`）自动配好 `/utf-8`、PerMonitorV2 高 DPI + ComCtl32 v6 清单、`lazcpp.lib` 与 `lazcpp.dll` 拷贝（或用 `lazcpp::sdk_embedded` 直接产出单文件可执行程序）。
 - **对 AI 辅助开发高度友好**：
@@ -57,8 +57,8 @@ target_link_libraries(myapp PRIVATE lazcpp::sdk_import)
 # 三种接入模式任选其一（C++ 业务代码零改动）：
 # - lazcpp::sdk          : 动态加载 lazcpp.dll / liblazcpp.so / liblazcpp.dylib
 # - lazcpp::sdk_import   : 导入库/直接链接（默认）
-# - lazcpp::sdk_embedded : 静态嵌入单文件分发（无需外置动态库；Win64/Win32 支持 /MT 与 /MD，
-#                          Linux 优先 memfd_create + 内置 libQt5Pas，macOS 内置已签名 Cocoa .dylib）
+# - lazcpp::sdk_embedded : 静态嵌入单文件分发（无需外置动态库；Win64/Win32 支持 MSVC /MT 与 MinGW -static，
+#                          Linux 优先 memfd_create + 内置 libQt5Pas/libQt6Pas，macOS 内置已签名 Cocoa .dylib）
 lazcpp_configure_app(myapp)
 ```
 
@@ -125,7 +125,7 @@ int main() {
 # Windows：一键构建 Win64 + Win32 双架构 DLL、MSVC .lib 导入库、sdk_embedded 静态库与 CMake SDK
 .\build.bat -Arch all
 
-# 运行全量 Windows C++17 测试（动态加载 + 导入库 + 单文件静态嵌入 + 300 轮 GDI/USER/RSS 泄漏压测）
+# 运行全量 Windows C++17 测试（动态加载 + 导入库 + 单文件静态嵌入 + 1,000 轮 GDI/USER/RSS 泄漏压测）
 pwsh -NoProfile -File scripts\run-tests.ps1
 
 # 对任意 .lfm 执行零重编组件清单导出、逐标签页重叠/越界体检与高 DPI PNG 截图
@@ -133,7 +133,8 @@ pwsh -NoProfile -File scripts\lfm-inspect.ps1 examples\scada-studio\forms\ScadaS
 ```
 
 ```bash
-# Linux（x64 或 ARM64，Qt5 或 GTK2）：构建 .so + liblazcpp_embedded.a 并在 Xvfb 下运行全量单测、压测与可视化巡检
+# Linux（x64 或 ARM64，Qt6 / Qt5 / GTK2）：构建 .so + liblazcpp_embedded.a 并在 Xvfb 下运行全量单测、压测与可视化巡检
+bash scripts/test-linux.sh qt6
 bash scripts/test-linux.sh qt5
 bash scripts/test-linux.sh gtk2
 
@@ -145,4 +146,4 @@ bash scripts/test-macos.sh
 
 本项目源码链接 Lazarus LCL，采用与 Lazarus LCL 一致的 **Lazarus modified LGPL** 协议（商业闭源软件可自由链接分发，详见 [LICENSE](LICENSE) 与 [COPYING.LGPL](COPYING.LGPL)）。
 
-> 若分发包含 `libQt5Pas.so.1` 的 Linux Qt5 预编译 `sdk_embedded` 二进制包，请注意 `libQt5Pas` 遵循上游 Lazarus `lcl/interfaces/qt5/cbindings` 的 **LGPL v3** 协议。
+> 若分发包含 `libQt5Pas.so.1` 或 `libQt6Pas.so.6` 的 Linux Qt5 / Qt6 预编译 `sdk_embedded` 二进制包，请注意 `libQt5Pas` / `libQt6Pas` 遵循上游 Lazarus `lcl/interfaces/qt5|qt6/cbindings` 的 **LGPL v3** 协议。

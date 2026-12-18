@@ -3,6 +3,7 @@ name: Cross-Platform CI (Windows + Linux + macOS)
 on:
   push:
     branches: [master, main]
+    tags: ['v*']
   pull_request:
     branches: [master, main]
   workflow_dispatch:
@@ -42,8 +43,7 @@ jobs:
           $crossExe = Join-Path $env:RUNNER_TEMP "lazarus-$($env:LAZARUS_VERSION)-fpc-$($env:FPC_VERSION)-cross-i386-win32-win64.exe"
 
           function Get-VerifiedExe([string]$Url, [string]$OutPath) {
-            # Use curl.exe with a non-browser User-Agent so SourceForge serves the binary mirror instead of an HTML interstitial.
-            & curl.exe -fsSL --retry 3 --retry-delay 5 -A "Wget/1.21" -o $OutPath $Url
+            & curl.exe -fsSL --retry 5 --retry-all-errors --retry-delay 5 -A "Wget/1.21" -o $OutPath $Url
             if ($LASTEXITCODE -ne 0) { throw "Download failed for $Url (exit $LASTEXITCODE)" }
             $fi = Get-Item -LiteralPath $OutPath
             $hdr = New-Object byte[] 2
@@ -76,10 +76,10 @@ jobs:
       - name: Build Win64 & Win32 DLLs, import libraries, widgets header, and SDK (lcl-all)
         run: .\build.bat -Arch all -Preset lcl-all
 
-      - name: Run C++17 tests (x64 dynamic, x64 import-lib, x86 import-lib)
+      - name: Run MSVC C++17 tests & upgraded stress soak (Win64 + Win32)
         run: pwsh -NoProfile -File scripts\run-tests.ps1
 
-      - name: Verify C++17 workbench example (--inspect + --dark)
+      - name: Verify MSVC workbench & single-exe (/MT, zero DLL beside EXE)
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
@@ -88,21 +88,83 @@ jobs:
           .\build\workbench\Release\lazcpp_workbench.exe --inspect build\workbench\preview.png
           .\build\workbench\Release\lazcpp_workbench.exe --dark --inspect build\workbench\preview_dark.png
 
-      - name: Verify C++17 single-exe (lazcpp::sdk_embedded, /MT, zero DLL beside EXE)
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $PSNativeCommandUseErrorActionPreference = $true
           cmake -S examples\single-exe -B build\single-exe -A x64
           cmake --build build\single-exe --config Release
           if (Test-Path build\single-exe\Release\lazcpp.dll) { throw 'Unexpected lazcpp.dll beside single-exe' }
           .\build\single-exe\Release\lazcpp_single_exe.exe --inspect build\single-exe\preview.png
           .\build\single-exe\Release\lazcpp_single_exe.exe --dark --inspect build\single-exe\preview_dark.png
 
+      - name: Verify MinGW-w64 (GCC) toolchain (sdk_import, sdk_embedded, workbench, single-exe)
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $cmakeExe = (Get-Command cmake).Source
+          $ninjaCmd = Get-Command ninja -ErrorAction SilentlyContinue
+          $mingwBin = ''
+          $candidates = @(
+            'C:\ProgramData\mingw64\mingw64\bin',
+            'C:\mingw64\bin',
+            'C:\msys64\mingw64\bin',
+            'C:\msys64\ucrt64\bin'
+          )
+          $gppOnPath = Get-Command g++ -ErrorAction SilentlyContinue
+          if ($gppOnPath) { $candidates = @((Split-Path -Parent $gppOnPath.Source)) + $candidates }
+          foreach ($cand in $candidates) {
+            if ($cand -and (Test-Path "$cand\g++.exe") -and (Test-Path "$cand\windres.exe")) {
+              $mingwBin = $cand
+              break
+            }
+          }
+          if (-not $mingwBin) { throw 'MinGW-w64 g++.exe/windres.exe not found on runner' }
+          Write-Host "Using MinGW-w64 at: $mingwBin"
+          $mingwPosix = $mingwBin.Replace('\', '/')
+          $env:PATH = "$mingwBin;$env:PATH"
+          & "$mingwBin\g++.exe" --version | Select-Object -First 1
+
+          # 1. Direct MinGW g++ compilation of functional + upgraded stress suite (sdk_import & sdk_embedded)
+          New-Item -ItemType Directory -Force -Path build\mingw-test\embedded | Out-Null
+          Copy-Item build\sdk\x64\lazcpp.dll build\mingw-test\lazcpp.dll -Force
+          & "$mingwBin\g++.exe" -std=c++17 -O2 -Wall -Wextra -Werror -DLAZCPP_USE_IMPORT_LIB -Iinclude tests\test_lazcpp.cpp build\sdk\x64\lazcpp.dll -luser32 -lgdi32 -lcomctl32 -o build\mingw-test\test_lazcpp_mingw.exe
+          .\build\mingw-test\test_lazcpp_mingw.exe
+
+          & "$mingwBin\g++.exe" -std=c++17 -O2 -Wall -Wextra -Werror -DLAZCPP_USE_EMBEDDED -Iinclude tests\test_stress.cpp build\sdk\x64\lazcpp_embedded.lib -luser32 -lgdi32 -lcomctl32 -lpsapi -static -static-libgcc -static-libstdc++ -o build\mingw-test\embedded\test_stress_mingw_emb.exe
+          Push-Location build\mingw-test\embedded
+          try {
+            if (Test-Path lazcpp.dll) { throw 'Unexpected lazcpp.dll in MinGW embedded dir' }
+            .\test_stress_mingw_emb.exe
+          } finally { Pop-Location }
+
+          # 2. CMake + Ninja (immune to sh.exe in PATH) for workbench (sdk_import + windres manifest) & single-exe (sdk_embedded + -static)
+          $genArgs = @('-G', 'Ninja')
+          if ($ninjaCmd) {
+            $genArgs += "-DCMAKE_MAKE_PROGRAM=$($ninjaCmd.Source.Replace('\', '/'))"
+          } else {
+            $cleanPath = ($env:PATH -split ';' | Where-Object { $_ -and -not (Test-Path (Join-Path $_ 'sh.exe')) }) -join ';'
+            $env:PATH = "$mingwBin;$cleanPath"
+            $genArgs = @('-G', 'MinGW Makefiles', "-DCMAKE_MAKE_PROGRAM=$mingwPosix/mingw32-make.exe")
+          }
+          & $cmakeExe -S examples\workbench -B build\mingw-workbench @genArgs `
+            "-DCMAKE_CXX_COMPILER=$mingwPosix/g++.exe" `
+            "-DCMAKE_RC_COMPILER=$mingwPosix/windres.exe" `
+            -DCMAKE_BUILD_TYPE=Release
+          & $cmakeExe --build build\mingw-workbench
+          .\build\mingw-workbench\lazcpp_workbench.exe --inspect build\mingw-workbench\preview.png
+
+          & $cmakeExe -S examples\single-exe -B build\mingw-single-exe @genArgs `
+            "-DCMAKE_CXX_COMPILER=$mingwPosix/g++.exe" `
+            "-DCMAKE_RC_COMPILER=$mingwPosix/windres.exe" `
+            -DCMAKE_BUILD_TYPE=Release
+          & $cmakeExe --build build\mingw-single-exe
+          if (Test-Path build\mingw-single-exe\lazcpp.dll) { throw 'Unexpected lazcpp.dll beside MinGW single-exe' }
+          .\build\mingw-single-exe\lazcpp_single_exe.exe --inspect build\mingw-single-exe\preview.png
+
       - name: Verify pure .lfm ScadaStudio (5 tabs, zero-issue inspect + PNG)
         run: pwsh -NoProfile -File scripts\lfm-inspect.ps1 examples\scada-studio\forms\ScadaStudio.lfm build\lfm-inspect
 
       - name: Package Windows release archive
-        run: pwsh -NoProfile -File scripts\package.ps1
+        run: |
+          $pkgVer = if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -match '^v(.+)$') { $Matches[1] } else { '' }
+          if ($pkgVer) { pwsh -NoProfile -File scripts\package.ps1 -Version $pkgVer } else { pwsh -NoProfile -File scripts\package.ps1 }
 
       - name: Upload Windows artifacts
         uses: actions/upload-artifact@v4
@@ -116,7 +178,72 @@ jobs:
             build/lfm-inspect/*.png
           if-no-files-found: error
 
-  linux-qt5-gtk2:
+  linux-qt5-gtk2-compat:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    container:
+      image: ubuntu:22.04
+
+    steps:
+      - name: Install Lazarus, FPC, Qt5/GTK2 deps on low-glibc Ubuntu 22.04 (${{ matrix.arch }})
+        run: |
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update
+          apt-get install -y \
+            git ca-certificates g++ cmake ninja-build python3 pkg-config binutils \
+            lazarus lazarus-src fpc lcl-gtk2 lcl-qt5 \
+            libgtk2.0-dev libqt5pas-dev \
+            xvfb imagemagick scrot x11-utils fonts-wqy-zenhei
+          ldd --version | head -n 1
+
+      - uses: actions/checkout@v4
+
+      - name: Verify Linux Qt5 pruning (--preset minimal & --scan-dir)
+        run: |
+          bash scripts/build-linux.sh --ws qt5 --preset minimal
+          bash scripts/build-linux.sh --ws qt5 --scan-dir examples/scada-studio
+
+      - name: Build, test, stress-check & inspect Linux Qt5 & GTK2 (${{ matrix.arch }}, glibc 2.35 baseline)
+        run: |
+          bash scripts/test-linux.sh qt5
+          echo "=== Max GLIBC symbol in liblazcpp.so (qt5) ==="
+          objdump -T build/bin/linux-${{ matrix.arch }}-qt5/liblazcpp.so | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -n 5 || true
+          cmake -S examples/single-exe -B build/linux-single-exe-qt5 -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/linux-single-exe-qt5
+          test ! -e build/linux-single-exe-qt5/liblazcpp.so
+          env -u WAYLAND_DISPLAY GDK_BACKEND=x11 QT_QPA_PLATFORM=xcb xvfb-run -a -s "-screen 0 1920x1080x24" \
+            ./build/linux-single-exe-qt5/lazcpp_single_exe --inspect build/linux-single-exe-qt5/preview.png
+          bash scripts/test-linux.sh gtk2
+
+      - name: Package Linux Qt5 & GTK2 release archives (${{ matrix.arch }})
+        run: |
+          PKG_VER=""
+          if [[ "${GITHUB_REF_TYPE:-}" == "tag" && "${GITHUB_REF_NAME:-}" == v* ]]; then PKG_VER="${GITHUB_REF_NAME#v}"; fi
+          bash scripts/package-linux.sh qt5 ${PKG_VER:+"$PKG_VER"}
+          bash scripts/package-linux.sh gtk2 ${PKG_VER:+"$PKG_VER"}
+
+      - name: Upload Linux Qt5/GTK2 artifacts (${{ matrix.arch }})
+        uses: actions/upload-artifact@v4
+        with:
+          name: lazcpp-linux-compat-${{ matrix.arch }}-artifacts
+          path: |
+            build/artifacts/*.tar.gz
+            build/artifacts/*.tar.gz.sha256
+            build/linux-test/qt5/workbench.png
+            build/linux-test/qt5/scada/*.png
+            build/linux-test/gtk2/workbench.png
+            build/linux-test/gtk2/scada/*.png
+            build/linux-single-exe-qt5/preview.png
+          if-no-files-found: error
+
+  linux-qt6:
     strategy:
       fail-fast: false
       matrix:
@@ -130,48 +257,149 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install Lazarus, FPC, Qt5/GTK2 deps, and headless Xvfb tools
+      - name: Cache built libQt6Pas (${{ matrix.arch }})
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/lazcpp-qt6pas
+          key: qt6pas-${{ matrix.runner }}-${{ matrix.arch }}-v1
+
+      - name: Install Lazarus, FPC, Qt6 dev libs, and libQt6Pas (${{ matrix.arch }})
         run: |
+          set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y \
-            g++ cmake ninja-build python3 pkg-config \
-            lazarus lazarus-src fpc lcl-gtk2 lcl-qt5 \
-            libgtk2.0-dev libqt5pas-dev \
+            build-essential g++ cmake ninja-build python3 pkg-config gdb \
+            lazarus lazarus-src fpc \
+            qt6-base-dev libqt6opengl6-dev qmake6 \
             xvfb imagemagick scrot x11-utils fonts-wqy-zenhei
+          # Allow non-root runner to compile LCL/LazControls/DateTimeCtrls qt6 units into /usr/lib/lazarus
+          sudo chown -R "$(id -u):$(id -g)" /usr/lib/lazarus
+          if apt-cache show libqt6pas-dev >/dev/null 2>&1; then
+            sudo apt-get install -y libqt6pas-dev
+          else
+            # Ubuntu 24.04 ARM64: build libQt6Pas.so.6 once from lazarus-src and cache it
+            CACHE_DIR="$HOME/.cache/lazcpp-qt6pas"
+            mkdir -p "$CACHE_DIR"
+            if [[ ! -f "$CACHE_DIR/libQt6Pas.so.6" ]]; then
+              QT6_PRO="$(find /usr/lib/lazarus -name Qt6Pas.pro | sed -n '1p')"
+              test -f "$QT6_PRO"
+              (cd "$(dirname "$QT6_PRO")" && qmake6 Qt6Pas.pro && make -j"$(nproc)" && sudo make install)
+              cp -a /usr/lib/*-linux-gnu/libQt6Pas.so* "$CACHE_DIR/" 2>/dev/null || cp -a /usr/local/lib/libQt6Pas.so* "$CACHE_DIR/"
+            else
+              sudo cp -a "$CACHE_DIR"/libQt6Pas.so* /usr/local/lib/
+            fi
+            sudo ldconfig
+          fi
+          ldconfig -p | grep -i libQt6Pas
 
-      - name: Verify Linux pruning (--preset minimal & --scan-dir)
+      - name: Verify Linux Qt6 pruning (--preset minimal & --scan-dir)
         run: |
-          bash scripts/build-linux.sh --ws qt5 --preset minimal
-          bash scripts/build-linux.sh --ws qt5 --scan-dir examples/scada-studio
+          bash scripts/build-linux.sh --ws qt6 --preset minimal
+          bash scripts/build-linux.sh --ws qt6 --scan-dir examples/scada-studio
 
-      - name: Build, test, and inspect Linux Qt5 & GTK2 backends (${{ matrix.arch }})
+      - name: Build, test, stress-check & inspect Linux Qt6 (${{ matrix.arch }})
         run: |
-          bash scripts/test-linux.sh qt5
-          cmake -S examples/single-exe -B build/linux-single-exe -G Ninja -DCMAKE_BUILD_TYPE=Release
-          cmake --build build/linux-single-exe
-          test ! -e build/linux-single-exe/liblazcpp.so
+          bash scripts/test-linux.sh qt6
+          cmake -S examples/single-exe -B build/linux-single-exe-qt6 -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/linux-single-exe-qt6
+          test ! -e build/linux-single-exe-qt6/liblazcpp.so
           env -u WAYLAND_DISPLAY GDK_BACKEND=x11 QT_QPA_PLATFORM=xcb xvfb-run -a -s "-screen 0 1920x1080x24" \
-            ./build/linux-single-exe/lazcpp_single_exe --inspect build/linux-single-exe/preview.png
-          bash scripts/test-linux.sh gtk2
+            ./build/linux-single-exe-qt6/lazcpp_single_exe --inspect build/linux-single-exe-qt6/preview.png
 
-      - name: Package Linux Qt5 & GTK2 release archives (${{ matrix.arch }})
+      - name: Package Linux Qt6 release archive (${{ matrix.arch }})
         run: |
-          bash scripts/package-linux.sh qt5
-          bash scripts/package-linux.sh gtk2
+          PKG_VER=""
+          if [[ "${GITHUB_REF_TYPE:-}" == "tag" && "${GITHUB_REF_NAME:-}" == v* ]]; then PKG_VER="${GITHUB_REF_NAME#v}"; fi
+          bash scripts/package-linux.sh qt6 ${PKG_VER:+"$PKG_VER"}
 
-      - name: Upload Linux artifacts (${{ matrix.arch }})
+      - name: Upload Linux Qt6 artifacts (${{ matrix.arch }})
         uses: actions/upload-artifact@v4
         with:
-          name: lazcpp-linux-${{ matrix.arch }}-artifacts
+          name: lazcpp-linux-qt6-${{ matrix.arch }}-artifacts
           path: |
             build/artifacts/*.tar.gz
             build/artifacts/*.tar.gz.sha256
-            build/linux-test/qt5/workbench.png
-            build/linux-test/qt5/scada/*.png
-            build/linux-test/gtk2/workbench.png
-            build/linux-test/gtk2/scada/*.png
-            build/linux-single-exe/preview.png
+            build/linux-test/qt6/workbench.png
+            build/linux-test/qt6/scada/*.png
+            build/linux-single-exe-qt6/preview.png
           if-no-files-found: error
+
+  linux-openeuler-smoke:
+    needs: [linux-qt5-gtk2-compat]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    container:
+      image: openeuler/openeuler:24.03-lts
+
+    steps:
+      - name: Install minimal C++ & X11/Qt5/GTK2 runtime (NO Lazarus, NO FPC, NO libQt5Pas)
+        run: |
+          set -euo pipefail
+          echo "max_parallel_downloads=10" >> /etc/dnf/dnf.conf
+          sed -i '/^metalink=/d' /etc/yum.repos.d/*.repo
+          sed -i -E 's|https?://repo\.openeuler\.org|https://repo.huaweicloud.com/openeuler|g' /etc/yum.repos.d/*.repo
+          dnf clean all
+          dnf install -y --disablerepo=update,EPOL,source,debuginfo \
+            --setopt=install_weak_deps=False --setopt=tsflags=nodocs \
+            git tar gzip gcc-c++ cmake ninja-build \
+            xorg-x11-server-Xvfb qt5-qtbase-gui qt5-qtx11extras gtk2 ImageMagick wqy-zenhei-fonts
+          head -n 4 /etc/os-release
+          ldd --version | sed -n '1p'
+
+      - uses: actions/checkout@v4
+
+      - name: Download prebuilt low-glibc Linux SDK archives (${{ matrix.arch }})
+        uses: actions/download-artifact@v4
+        with:
+          name: lazcpp-linux-compat-${{ matrix.arch }}-artifacts
+          path: dist-in
+
+      - name: Verify prebuilt Qt5 & GTK2 SDKs out-of-the-box on openEuler 24.03 LTS (${{ matrix.arch }})
+        run: |
+          set -euo pipefail
+          Xvfb :99 -screen 0 1920x1080x24 &
+          XVFB_PID=$!
+          trap 'kill $XVFB_PID 2>/dev/null || true' EXIT
+          sleep 1
+          export DISPLAY=:99
+          unset WAYLAND_DISPLAY
+          export GDK_BACKEND=x11
+          export QT_QPA_PLATFORM=xcb
+
+          for ws in qt5 gtk2; do
+            echo "=== openEuler 24.03 LTS smoke test ($ws / ${{ matrix.arch }}) ==="
+            TAR="$(find dist-in -maxdepth 2 -name "lazcpp-*-linux-${{ matrix.arch }}-${ws}.tar.gz" | sed -n '1p')"
+            test -f "$TAR"
+            rm -rf "/tmp/oe-$ws"
+            mkdir -p "/tmp/oe-$ws"
+            tar -xzf "$TAR" -C "/tmp/oe-$ws"
+            SDK_DIR="$(find "/tmp/oe-$ws" -mindepth 1 -maxdepth 1 -type d | sed -n '1p')"
+
+            # Build & run embedded single-binary functional + stress tests (proves zero Lazarus & zero libQt5Pas needed!)
+            g++ -std=c++17 -O2 -Wall -Wextra -DLAZCPP_USE_EMBEDDED -I"$SDK_DIR/include" \
+              tests/test_lazcpp.cpp "$SDK_DIR/linux-${{ matrix.arch }}/liblazcpp_embedded.a" \
+              -o "/tmp/oe-$ws/test_lazcpp_emb" -ldl -lpthread
+            "/tmp/oe-$ws/test_lazcpp_emb"
+
+            g++ -std=c++17 -O2 -Wall -Wextra -DLAZCPP_USE_EMBEDDED -I"$SDK_DIR/include" \
+              tests/test_stress.cpp "$SDK_DIR/linux-${{ matrix.arch }}/liblazcpp_embedded.a" \
+              -o "/tmp/oe-$ws/test_stress_emb" -ldl -lpthread
+            "/tmp/oe-$ws/test_stress_emb"
+
+            # Verify 4-line CMake integration against unpacked prebuilt SDK
+            cmake -S examples/single-exe -B "/tmp/oe-$ws/single-exe-build" -G Ninja \
+              -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$SDK_DIR"
+            cmake --build "/tmp/oe-$ws/single-exe-build"
+            test ! -e "/tmp/oe-$ws/single-exe-build/liblazcpp.so"
+            "/tmp/oe-$ws/single-exe-build/lazcpp_single_exe" --inspect
+          done
 
   macos-cocoa:
     strategy:
@@ -208,7 +436,7 @@ jobs:
           FPC_DMG="$HOME/.cache/lazcpp-ci/fpc-${FPC_VERSION}.dmg"
 
           if [[ ! -f "$FPC_DMG" ]]; then
-            curl -fsSL --retry 3 --retry-delay 5 -A "Wget/1.21" -o "$FPC_DMG" "$BASE/fpc-${FPC_VERSION}.intelarm64-macosx.dmg/download"
+            curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -A "Wget/1.21" -o "$FPC_DMG" "$BASE/fpc-${FPC_VERSION}.intelarm64-macosx.dmg/download"
           fi
           hdiutil attach "$FPC_DMG" -nobrowse -mountpoint /Volumes/FPCMount
           ls -la /Volumes/FPCMount
@@ -218,7 +446,7 @@ jobs:
 
           if [[ ! -d "$HOME/lazarus-4.4" ]] || [[ -z "$(find "$HOME/lazarus-4.4" -maxdepth 3 -name lazbuild -type f 2>/dev/null)" ]]; then
             LAZ_ZIP="/tmp/${{ matrix.laz_zip }}"
-            curl -fsSL --retry 3 --retry-delay 5 -A "Wget/1.21" -o "$LAZ_ZIP" "$BASE/${{ matrix.laz_zip }}/download"
+            curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -A "Wget/1.21" -o "$LAZ_ZIP" "$BASE/${{ matrix.laz_zip }}/download"
             mkdir -p "$HOME/lazarus-4.4"
             unzip -q "$LAZ_ZIP" -d "$HOME/lazarus-4.4"
             rm -f "$LAZ_ZIP"
@@ -251,7 +479,10 @@ jobs:
         run: bash scripts/test-macos.sh ${{ matrix.arch }}
 
       - name: Package macOS release archive (${{ matrix.arch }})
-        run: bash scripts/package-macos.sh ${{ matrix.arch }}
+        run: |
+          PKG_VER=""
+          if [[ "${GITHUB_REF_TYPE:-}" == "tag" && "${GITHUB_REF_NAME:-}" == v* ]]; then PKG_VER="${GITHUB_REF_NAME#v}"; fi
+          bash scripts/package-macos.sh ${{ matrix.arch }} ${PKG_VER:+"$PKG_VER"}
 
       - name: Upload macOS artifacts (${{ matrix.arch }})
         uses: actions/upload-artifact@v4
@@ -261,3 +492,38 @@ jobs:
             build/artifacts/*.tar.gz
             build/artifacts/*.tar.gz.sha256
           if-no-files-found: error
+
+  publish-release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [windows-x64-x86, linux-qt5-gtk2-compat, linux-qt6, linux-openeuler-smoke, macos-cocoa]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download all platform release archives
+        uses: actions/download-artifact@v4
+        with:
+          path: release-artifacts
+
+      - name: Collect release archives & checksums
+        run: |
+          set -euo pipefail
+          mkdir -p release-files
+          find release-artifacts -type f \( -name '*.zip' -o -name '*.zip.sha256' -o -name '*.tar.gz' -o -name '*.tar.gz.sha256' \) -exec cp -v {} release-files/ \;
+          ls -lh release-files/
+
+      - name: Create or update GitHub Release (${{ github.ref_name }})
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-files/* --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$TAG" release-files/* \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "lazcpp $TAG" \
+              --generate-notes
+          fi

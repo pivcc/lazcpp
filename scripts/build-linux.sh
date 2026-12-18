@@ -18,7 +18,7 @@ while [[ $# -gt 0 ]]; do
     --no-3rdparty) NO_3RDPARTY=1; shift ;;
     --verbose) VERBOSE=1; shift ;;
     -h|--help)
-      echo "Usage: $0 [--ws qt5|gtk2|gtk3] [--preset minimal|standard|lcl-all|full] [--features a,b] [--scan-dir dir] [--no-3rdparty] [--verbose]"
+      echo "Usage: $0 [--ws qt5|qt6|gtk2|gtk3] [--preset minimal|standard|lcl-all|full] [--features a,b] [--scan-dir dir] [--no-3rdparty] [--verbose]"
       exit 0
       ;;
     *) echo "Unknown option: $1" >&2; exit 2 ;;
@@ -36,8 +36,10 @@ case "${ARCH}-${WS}" in
   x64-gtk2)   BM="Linux64Gtk2" ;;
   x64-gtk3)   BM="Linux64Gtk3" ;;
   x64-qt5)    BM="Linux64Qt5" ;;
+  x64-qt6)    BM="Linux64Qt6" ;;
   arm64-gtk2) BM="LinuxArm64Gtk2" ;;
   arm64-qt5)  BM="LinuxArm64Qt5" ;;
+  arm64-qt6)  BM="LinuxArm64Qt6" ;;
   *) echo "Unsupported target '${ARCH}-${WS}'" >&2; exit 2 ;;
 esac
 

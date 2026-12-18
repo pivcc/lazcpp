@@ -8,9 +8,9 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-# On Windows, default to static MSVC CRT (/MT) so the output is a 100% standalone
-# single-file .exe with ZERO external lazcpp.dll and ZERO vcruntime140.dll dependencies.
-option(LAZCPP_STATIC_CRT "Use static MSVC CRT (/MT) on Windows" ON)
+# On Windows, default to static CRT so the output is a 100% standalone
+# single-file .exe with ZERO external lazcpp.dll and ZERO C/C++ runtime DLLs.
+option(LAZCPP_STATIC_CRT "Use static C/C++ runtime on Windows (/MT on MSVC, -static on MinGW)" ON)
 if(MSVC AND LAZCPP_STATIC_CRT)
     set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 endif()
@@ -27,4 +27,7 @@ find_package(lazcpp CONFIG REQUIRED)
 
 add_executable(lazcpp_single_exe main.cpp)
 target_link_libraries(lazcpp_single_exe PRIVATE lazcpp::sdk_embedded)
+if(MINGW AND LAZCPP_STATIC_CRT)
+    target_link_options(lazcpp_single_exe PRIVATE -static -static-libgcc -static-libstdc++)
+endif()
 lazcpp_configure_app(lazcpp_single_exe)

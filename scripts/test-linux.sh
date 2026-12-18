@@ -61,7 +61,12 @@ cmake --build "$WB_BUILD"
 cmake -S "$ROOT/examples/scada-studio" -B "$SC_BUILD" -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build "$SC_BUILD"
 
-"${RUN_XVFB[@]}" "$WB_BUILD/lazcpp_workbench" --inspect "$OUT_DIR/workbench.png"
+if ! "${RUN_XVFB[@]}" "$WB_BUILD/lazcpp_workbench" --inspect "$OUT_DIR/workbench.png"; then
+  if command -v gdb >/dev/null 2>&1; then
+    "${RUN_XVFB[@]}" gdb -batch -ex "run --inspect $OUT_DIR/workbench.png" -ex "bt 20" "$WB_BUILD/lazcpp_workbench" || true
+  fi
+  exit 1
+fi
 "${RUN_XVFB[@]}" "$SC_BUILD/lazcpp_scada_studio" --lfm "$ROOT/examples/scada-studio/forms/ScadaStudio.lfm" --inspect "$OUT_DIR/scada"
 
 echo "PASS: all Linux ($WS) tests and visual captures completed -> $OUT_DIR"

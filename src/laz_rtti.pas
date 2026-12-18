@@ -25,7 +25,7 @@ function laz_prop_set_obj(Obj: TLazHandle; PropPath: PChar; Value: TLazHandle): 
 implementation
 
 uses
-  Controls, Forms, ExtCtrls
+  Controls, Forms, ExtCtrls, InterfaceBase
   {$IFDEF LCLGTK3}{$IFDEF LAZ_FEAT_EXT}, Spin{$ENDIF}{$ENDIF};
 
 type
@@ -306,6 +306,24 @@ var
   S: string;
 begin
   LazClearError;
+  if (Obj = nil) and (PropPath <> nil) and (string(PropPath) = '__laz_teardown') then
+  begin
+    {$IFDEF LCLQT6}
+    // Tear down Qt6 Application/Screen/WidgetSet before main() returns to exit(),
+    // while libQt6Core QThreadStorage is still alive (glibc destroys TLS before _dl_fini).
+    try
+      if WidgetSet <> nil then
+        Forms.FreeWidgetSet;
+      if Screen <> nil then
+      begin
+        Screen.Free;
+        Screen := nil;
+      end;
+    except
+    end;
+    {$ENDIF}
+    Exit(LAZ_OK);
+  end;
   if (Obj = nil) or (PropPath = nil) then
   begin
     LazSetError(LAZ_ERR_INVALID, 'laz_prop_set_str: null argument');

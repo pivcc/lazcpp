@@ -253,6 +253,7 @@ foreach ($hdr in @('lazcpp.h', 'lazcpp.hpp', 'lazcpp_embedded.hpp', 'lazcpp_widg
 }
 Copy-Item -LiteralPath (Join-Path $root 'cmake\lazcppConfig.cmake') -Destination (Join-Path $sdkDir 'lazcppConfig.cmake') -Force
 Copy-Item -LiteralPath (Join-Path $root 'cmake\lazcpp_app.manifest') -Destination (Join-Path $sdkDir 'lazcpp_app.manifest') -Force
+Copy-Item -LiteralPath (Join-Path $root 'cmake\lazcpp_app.rc') -Destination (Join-Path $sdkDir 'lazcpp_app.rc') -Force
 
 foreach ($a in @('x64', 'x86')) {
     $srcBin = Join-Path $root "build\bin\$a"

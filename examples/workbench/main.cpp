@@ -207,12 +207,14 @@ int main(int argc, char **argv) {
             app.processMessages();
             auto rep = laz::inspect::checkLayout(form);
             std::printf("%s", rep.toText().c_str());
+            std::fflush(stdout);
             if (!pngOut.empty()) {
                 if (!laz::inspect::capturePng(form, pngOut)) {
                     std::fprintf(stderr, "FAIL: capturePng -> %s\n", pngOut.c_str());
                     return 2;
                 }
                 std::printf("CAPTURED: %s\n", pngOut.c_str());
+                std::fflush(stdout);
             }
             form.hide();
             return rep.ok() ? 0 : 1;

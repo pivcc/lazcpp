@@ -2,7 +2,7 @@
 
 # lazcpp — Modern C++17 & Native `.lfm` Desktop GUI Bridge for Lazarus LCL
 
-A lightweight, native **C++17 + `.lfm` desktop GUI framework** built directly on top of **Lazarus 4.4 LCL / FPC 3.2.2**, supporting **Windows (Win64 / Win32)**, **Linux (`x86_64` Qt5/GTK2/GTK3 & `ARM64` Qt5/GTK2)**, and **macOS (Apple Silicon `ARM64` & Intel `x86_64`, native Cocoa)** — with **4-line CMake integration**, **single-file standalone executable packaging (`lazcpp::sdk_embedded`)**, and an **AI-ready zero-recompile `.lfm` visual inspection loop**.
+A lightweight, native **C++17 + `.lfm` desktop GUI framework** built directly on top of **Lazarus 4.4 LCL / FPC 3.2.2**, supporting **Windows (Win64 / Win32, MSVC & MinGW-w64)**, **Linux (`x86_64` & `ARM64`, Qt6 / Qt5 / GTK2 + `openEuler 24.03 LTS` verified)**, and **macOS (Apple Silicon `ARM64` & Intel `x86_64`, native Cocoa)** — with **4-line CMake integration**, **single-file standalone executable packaging (`lazcpp::sdk_embedded`)**, and an **AI-ready zero-recompile `.lfm` visual inspection loop**.
 
 Instead of generating tens of thousands of duplicated C exports per widget property, `lazcpp` freezes the entire runtime behind **140 orthogonal C ABI v1 symbols** backed by a **universal FPC `TypInfo` RTTI reflection engine**, a **single-entry declarative method dispatcher**, **re-entrant-safe zero-leak event slots**, **thread-safe `AliveToken` async UI dispatch**, and **native pure-text `.lfm` loading**.
 
@@ -21,24 +21,25 @@ Instead of generating tens of thousands of duplicated C exports per widget prope
 - **Tiny Footprint & Zero-ABI-Breakage Pruning**:
   - Frozen **140 C ABI exports** (`__stdcall` on Win, `cdecl` on Unix), compatible across MSVC 2019–2026 (`/MT` & `/MD`), Clang, MinGW, and GCC — **C++ consumers do not need Lazarus or FPC installed**.
   - Three pruning tiers (`minimal`, `-ScanDir` automatic tree-shaking, `lcl-all`, `full`):
-    - **Windows Win64 DLL**: `3.08 MB` (`minimal`) / `3.82 MB` (`ScanDir` SCADA) / `4.74 MB` (`lcl-all`, 104 classes) / `7.11 MB` (`full`, 119 classes incl. `SynEdit` + `TAChart`); **Win32 x86**: `3.48 MB`.
-    - **Linux Qt5 `.so`**: `x86_64` `4.32 MB` (`minimal`) / `5.42 MB` (`ScanDir`) / `6.92 MB` (`lcl-all`) / `9.80 MB` (`full`); **`ARM64` (`aarch64`)**: `4.67 MB` (`minimal`) / `5.84 MB` (`ScanDir`) / `7.40 MB` (`lcl-all`).
-    - **macOS Cocoa `.dylib`**: **Apple Silicon (`arm64`)** `5.16 MB` (`lcl-all`, `1.48 MB` `sdk_embedded` `.a`); **Intel (`x86_64`)** `3.45 MB` (`minimal`) / `4.11 MB` (`ScanDir`) / `4.88 MB` (`lcl-all`, `1.59 MB` `.a`).
+    - **Windows Win64 DLL**: `3.09 MB` (`minimal`) / `3.83 MB` (`ScanDir` SCADA) / `4.74 MB` (`lcl-all`, 104 classes) / `7.11 MB` (`full`, 119 classes incl. `SynEdit` + `TAChart`); **Win32 x86**: `3.48 MB`.
+    - **Linux Qt5 `.so` (low-glibc `GLIBC_2.34` baseline)**: `x86_64` `4.13 MB` (`minimal`) / `5.24 MB` (`ScanDir`) / `6.78 MB` (`lcl-all`, `2.44 MB .a`); **`ARM64`**: `4.52 MB` / `5.69 MB` / `7.28 MB` (`2.39 MB .a`).
+    - **Linux Qt6 `.so`**: `x86_64` `4.31 MB` (`minimal`) / `5.41 MB` (`ScanDir`) / `6.90 MB` (`lcl-all`, `2.54 MB .a`); **`ARM64`**: `4.67 MB` / `5.84 MB` / `7.40 MB` (`2.47 MB .a`).
+    - **macOS Cocoa `.dylib`**: **Apple Silicon (`arm64`)** `3.71 MB` (`minimal`) / `4.38 MB` (`ScanDir`) / `5.16 MB` (`lcl-all`, `1.48 MB .a`); **Intel (`x86_64`)** `3.45 MB` / `4.11 MB` / `4.88 MB` (`1.59 MB .a`).
 - **Single-File Portable Executables (`lazcpp::sdk_embedded`)**:
   - Switch one CMake target (`lazcpp::sdk_import` → `lazcpp::sdk_embedded`) with **zero C++ code changes** to ship a **single standalone executable**:
-    - **Windows**: ~**1.7–2.0 MB** standalone `.exe` (works with static `/MT` CRT — zero `lazcpp.dll`, zero `vcruntime140.dll`, CRC32-verified atomic cache).
-    - **Linux (`x64` & `ARM64`)**: ~**2.7 MB** standalone binary (Qt5 automatically bundles `libQt5Pas.so.1`; loads directly in memory via `memfd_create` with automatic disk-cache fallback).
+    - **Windows (MSVC `/MT` & MinGW-w64 `-static`)**: ~**1.7–2.0 MB** (MSVC) standalone `.exe` with zero `lazcpp.dll`, zero C/C++ runtime DLLs, CRC32-verified atomic cache, and automatic PerMonitorV2 manifest.
+    - **Linux (`x64` & `ARM64`, Qt6 / Qt5 / GTK2)**: ~**2.5–2.7 MB** standalone binary (Qt5/Qt6 automatically bundle `libQt5Pas.so.1` / `libQt6Pas.so.6`; loads in memory via `memfd_create` with disk-cache fallback; verified out-of-the-box on **openEuler 24.03 LTS** with zero Lazarus/FPC/`libQt5Pas`).
     - **macOS (`ARM64` & `x64`)**: ad-hoc signed `liblazcpp.dylib` (`1.48–1.59 MB` `.a`), unpacked atomically to `~/Library/Caches/lazcpp/<tag>/` with zero external `.dylib` beside the binary.
 - **Strongly-Typed Modern C++17 + `3rd-party/` Zero-Glue Plugins**:
   - Hand-crafted core SDK (`include/lazcpp.hpp`) + auto-generated strongly-typed `include/lazcpp_widgets.hpp` (**104 classes, 100 `enum class` types, 3,365 RTTI properties/events, 52 declarative methods**, and sub-object proxies).
   - Drop any third-party Pascal LCL component into `3rd-party/<name>/` with a 15-line `lazcpp_plugin.json` (see bundled `TLazLedGauge`) to auto-expose it to `.lfm`, RTTI, and C++17.
-- **Measured Cross-Platform Stress & Zero-Leak Verification** ([tests/test_stress.cpp](tests/test_stress.cpp)):
+- **Public GitHub Actions Stress & Zero-Leak Benchmarks** ([tests/test_stress.cpp](tests/test_stress.cpp)):
   - Hardened against mid-callback re-entrant self-rebind/self-unbind/self-destroying forms, cross-thread dangling handles (`AliveToken` + `postToUI`), and C++ exceptions crossing the FFI boundary.
-  - Verified in CI & real hosts across **5 platform targets**: **Windows 11 (Win64 & Win32)**, **Linux `x86_64` & `ARM64` (Qt5 / GTK2)**, and **macOS 15 (`ARM64` Apple Silicon & `x86_64` Intel, Cocoa)**:
-    - 300-cycle `.lfm`/widget/event soak: **Win64 & Win32 GDI Δ=0, USER Δ=0, RSS Δ=0 MB, CallbackBox Δ=0**; **Linux x64/ARM64 FD Δ=0, RSS Δ ≤ 8 KB, CallbackBox Δ=0**; **macOS ARM64 FD Δ=0, RSS Δ=0 MB, CallbackBox Δ=0**.
-    - 8-thread 2,000× `postToUI(AliveToken, ...)` with mid-flight form destruction: **`1000/1000` live hits, `0` hits after destroy** across all 5 targets.
-    - 100-frame `320×240` `blitRgba` + 500-pt `polyline`: **Win64 590 FPS / Linux x64 Qt5 380 FPS / GTK2 1095 FPS / Linux ARM64 Qt5 1142+ FPS**.
-    - 100,000-row virtual `ListView` (`OwnerData`): `< 0.01 ms` setup, true viewport virtualization on Windows (`onDataHits=10`), Linux Qt5 (`30`), and macOS Cocoa (`19`).
+  - Verified on every push across **9 public GitHub Actions jobs** (`windows-latest` MSVC + MinGW-w64, `ubuntu:22.04` `GLIBC_2.34` Qt5/GTK2 x64 & ARM64, `ubuntu-latest`/`ubuntu-24.04-arm` Qt6 x64 & ARM64, `openeuler:24.03-lts` x64 & ARM64 smoke, `macos-15` ARM64 & `macos-15-intel` Cocoa):
+    - **1,000-cycle `.lfm`/widget/event soak**: **Win64/Win32 MSVC GDI Δ=0, USER Δ=0, RSS Δ=0 MB, CallbackBox Δ=0** (`110–154 ms`); **MinGW-w64 `-static` GDI/USER Δ=0, RSS Δ=+4 KB** (`112 ms`); **Linux Qt5/Qt6/GTK2 & openEuler FD Δ=0, RSS Δ ≤ 8 KB, CallbackBox Δ=0**; **macOS ARM64/x64 FD Δ=0, RSS Δ ≤ 0.05 MB, CallbackBox Δ=0**.
+    - **16-thread 8,000× `postToUI(AliveToken, ...)`** with mid-flight form destruction: **`4000/4000` live hits, `0` hits after destroy, `0` wrong-thread** across all 9 CI targets.
+    - **200-frame `320×240` `blitRgba` + 500-pt `polyline`** (cloud runners / headless Xvfb software rendering): **Win64 MSVC 992–1,061 FPS / MinGW-w64 1,151 FPS / Linux Qt6 x64 702–876 FPS & ARM64 792–935 FPS / openEuler Qt5 x64 1,510 FPS & ARM64 932 FPS**.
+    - **500,000-row virtual `ListView` (`OwnerData`) + 2 MB UTF-8 roundtrip**: `< 0.03 ms` setup across all 9 targets, true viewport virtualization on Windows (`onDataHits=11`), Linux Qt5 (`30`) / Qt6 (`39`) / openEuler Qt5 (`39`), and macOS Cocoa (`19`).
 - **Human + AI Co-Authoring with Pure-Text `.lfm`**:
   - Humans drag-and-drop layouts in Lazarus IDE; AI edits the exact same pure-text `.lfm` and runs `scripts/lfm-inspect.ps1` for **zero-recompile** overlap/overflow auditing and per-tab PNG verification.
 - **Honest Scope & Trade-Offs**:
@@ -73,7 +74,7 @@ target_link_libraries(myapp PRIVATE lazcpp::sdk_import)
 # - lazcpp::sdk          : dynamic load lazcpp.dll / liblazcpp.so / liblazcpp.dylib
 # - lazcpp::sdk_import   : import library / direct link (default)
 # - lazcpp::sdk_embedded : static single-file executable (zero external library beside binary;
-#                          Win /MT & /MD; Linux memfd_create + libQt5Pas; macOS ad-hoc signed Cocoa)
+#                          Win /MT & MinGW -static; Linux memfd_create + libQt5Pas/libQt6Pas; macOS ad-hoc signed Cocoa)
 lazcpp_configure_app(myapp)
 ```
 
@@ -147,7 +148,8 @@ pwsh -NoProfile -File scripts\lfm-inspect.ps1 examples\scada-studio\forms\ScadaS
 ```
 
 ```bash
-# Linux (x64 or ARM64, Qt5 or GTK2): build .so + liblazcpp_embedded.a and run full test + stress + visual suite under Xvfb
+# Linux (x64 or ARM64, Qt6 / Qt5 / GTK2): build .so + liblazcpp_embedded.a and run full test + stress + visual suite under Xvfb
+bash scripts/test-linux.sh qt6
 bash scripts/test-linux.sh qt5
 bash scripts/test-linux.sh gtk2
 
@@ -159,4 +161,4 @@ bash scripts/test-macos.sh
 
 `lazcpp` is licensed under the **GNU LGPL v2 with the Lazarus static-linking exception (modified LGPL)** — compatible with proprietary closed-source commercial applications. See [LICENSE](LICENSE) and [COPYING.LGPL](COPYING.LGPL).
 
-> When redistributing prebuilt Linux Qt5 `sdk_embedded` archives that bundle `libQt5Pas.so.1`, note that `libQt5Pas` is built from Lazarus upstream (`lcl/interfaces/qt5/cbindings`) under the **GNU LGPL v3**.
+> When redistributing prebuilt Linux Qt5 / Qt6 `sdk_embedded` archives that bundle `libQt5Pas.so.1` or `libQt6Pas.so.6`, note that `libQt5Pas` / `libQt6Pas` are built from Lazarus upstream (`lcl/interfaces/qt5|qt6/cbindings`) under the **GNU LGPL v3**.

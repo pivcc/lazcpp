@@ -425,12 +425,13 @@ private:
     static void shutdownLocked(detail::RuntimeState &st) noexcept {
         if (!st.initialized) return;
 #ifndef _WIN32
-        // On Linux (especially Qt5), free Application.MainForm before main() exits so LCL
-        // tears down native widgets while libQt5Core/QThreadStorage is still alive.
+        // On Linux/macOS (especially Qt5/Qt6), free MainForm and tear down Qt6 WidgetSet
+        // before main() returns so LCL destroys Qt objects while QThreadStorage is still alive.
         try {
             if (LazHandle mf = LAZ_INVOKE(laz_app_main_form)) {
                 LAZ_INVOKE(laz_free, mf);
             }
+            LAZ_INVOKE(laz_prop_set_str, nullptr, "__laz_teardown", "1");
         } catch (...) {}
 #endif
         st.initialized = false;
@@ -443,9 +444,9 @@ private:
         }
         st.module = nullptr;
 #else
-        if (st.ownsModule && st.module) {
-            dlclose(st.module);
-        }
+        // Keep POSIX GUI runtimes (Qt6/Qt5/GTK/Cocoa) mapped until process exit:
+        // unloading libQt6Core/libgtk/AppKit via dlclose() before thread exit destroys
+        // QThreadStorage / GType / ObjC runtime state prematurely and causes SIGSEGV.
         st.module = nullptr;
 #endif
         st.ownsModule = false;
@@ -997,7 +998,7 @@ public:
             if (!dwm) dwm = LoadLibraryA("dwmapi.dll");
             if (dwm) {
                 using DwmSetFn = HRESULT (WINAPI *)(HWND, DWORD, LPCVOID, DWORD);
-                auto setAttr = reinterpret_cast<DwmSetFn>(GetProcAddress(dwm, "DwmSetWindowAttribute"));
+                auto setAttr = reinterpret_cast<DwmSetFn>(reinterpret_cast<void *>(GetProcAddress(dwm, "DwmSetWindowAttribute")));
                 if (setAttr) {
                     BOOL on = enable ? TRUE : FALSE;
                     if (FAILED(setAttr(wnd, 20u /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &on, sizeof(on)))) {
@@ -1030,7 +1031,7 @@ public:
         SetThemeFn setTheme = nullptr;
         HMODULE ux = GetModuleHandleA("uxtheme.dll");
         if (!ux) ux = LoadLibraryA("uxtheme.dll");
-        if (ux) setTheme = reinterpret_cast<SetThemeFn>(GetProcAddress(ux, "SetWindowTheme"));
+        if (ux) setTheme = reinterpret_cast<SetThemeFn>(reinterpret_cast<void *>(GetProcAddress(ux, "SetWindowTheme")));
 #endif
 
         auto styleTree = [&](auto &&selfRef, LazHandle node) -> void {
@@ -1205,7 +1206,7 @@ public:
         if (!adv) adv = LoadLibraryA("advapi32.dll");
         if (!adv) return false;
         using RegGetFn = LONG (WINAPI *)(HKEY, LPCSTR, LPCSTR, DWORD, LPDWORD, PVOID, LPDWORD);
-        auto regGet = reinterpret_cast<RegGetFn>(GetProcAddress(adv, "RegGetValueA"));
+        auto regGet = reinterpret_cast<RegGetFn>(reinterpret_cast<void *>(GetProcAddress(adv, "RegGetValueA")));
         if (!regGet) return false;
         DWORD val = 1, sz = sizeof(val);
         LONG rc = regGet(HKEY_CURRENT_USER,

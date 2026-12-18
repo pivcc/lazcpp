@@ -1,0 +1,2 @@
+/* Embeds PerMonitorV2 HiDPI + ComCtl32 v6 manifest for MinGW-w64 / windres toolchains. */
+1 24 "lazcpp_app.manifest"

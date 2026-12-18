@@ -8,7 +8,7 @@ interface
 
 uses
   {$IFDEF MSWINDOWS}Windows,{$ENDIF}
-  {$IFDEF LCLQT5}qtobjects,{$ENDIF}
+  {$IF DEFINED(LCLQT5) OR DEFINED(LCLQT6)}qtobjects,{$ENDIF}
   Classes, SysUtils, Types, SyncObjs, DateUtils, Clipbrd, Graphics, GraphType, Controls, Forms,
   ExtCtrls, ComCtrls, Dialogs, Menus
   {$IFDEF LAZ_FEAT_GRIDS}, Grids, ValEdit{$ENDIF}
@@ -247,8 +247,8 @@ begin
     {$ENDIF}
     Application.Scaled := True;
     Application.Initialize;
-    {$IFDEF LCLQT5}
-    // Pre-initialize lazy Qt5 device contexts while QApplication is live so
+    {$IF DEFINED(LCLQT5) OR DEFINED(LCLQT6)}
+    // Pre-initialize lazy Qt5/Qt6 device contexts while QApplication is live so
     // TQtWidgetSet.Destroy does not construct a QPixmap/QPainter during .so teardown.
     QtDefaultContext;
     QtScreenContext;
@@ -317,7 +317,10 @@ end;
 
 function laz_app_main_form: TLazHandle; LAZ_CALL;
 begin
-  Result := Application.MainForm;
+  if Application <> nil then
+    Result := Application.MainForm
+  else
+    Result := nil;
 end;
 
 function laz_is_ui_thread: Int32; LAZ_CALL;

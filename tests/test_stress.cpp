@@ -234,10 +234,10 @@ int main(int argc, char **argv) {
         }
 
         // --------------------------------------------------------------------
-        // Suite 2: 8-Thread Concurrency & AliveToken Destroy Chaos
+        // Suite 2: 16-Thread Concurrency & AliveToken Destroy Chaos (8,000 posts)
         // --------------------------------------------------------------------
         {
-            std::cout << "[Suite 2] 8-thread postToUI + AliveToken destroy chaos (2000 posts)...\n";
+            std::cout << "[Suite 2] 16-thread postToUI + AliveToken destroy chaos (8000 posts)...\n";
             auto liveLbl = mainForm.add<laz::Label>("Live");
             auto liveTok = liveLbl.aliveToken();
 
@@ -252,8 +252,8 @@ int main(int argc, char **argv) {
             std::atomic<bool> destroyedFlag{false};
             std::atomic<int> workersDone{0};
 
-            constexpr int kThreads = 8;
-            constexpr int kPerThread = 125; // 1000 live + 1000 doomed = 2000 total
+            constexpr int kThreads = 16;
+            constexpr int kPerThread = 250; // 4000 live + 4000 doomed = 8000 total
             std::vector<std::thread> workers;
             workers.reserve(kThreads);
             for (int t = 0; t < kThreads; ++t) {
@@ -286,7 +286,7 @@ int main(int argc, char **argv) {
             bool didDestroy = false;
             while (true) {
                 app.processMessages();
-                if (!didDestroy && liveExec.load(std::memory_order_relaxed) >= 200) {
+                if (!didDestroy && liveExec.load(std::memory_order_relaxed) >= 800) {
                     doomedForm.reset();
                     destroyedFlag.store(true, std::memory_order_release);
                     didDestroy = true;
@@ -300,7 +300,7 @@ int main(int argc, char **argv) {
                     }
                     break;
                 }
-                if (std::chrono::steady_clock::now() - t0 > std::chrono::seconds(20)) break;
+                if (std::chrono::steady_clock::now() - t0 > std::chrono::seconds(30)) break;
                 std::this_thread::sleep_for(std::chrono::milliseconds(1));
             }
             for (auto &w : workers) w.join();
@@ -310,17 +310,17 @@ int main(int argc, char **argv) {
                       << " doomedBefore=" << doomedExecBeforeDestroy.load()
                       << " doomedAfter=" << doomedExecAfterDestroy.load()
                       << " wrongThread=" << wrongThread.load() << "\n";
-            check(liveExec.load() == kThreads * kPerThread, "all 1000 live postToUI tasks executed");
+            check(liveExec.load() == kThreads * kPerThread, "all 4000 live postToUI tasks executed");
             check(wrongThread.load() == 0, "all postToUI tasks ran strictly on UI thread");
             check(!doomedTok.alive(), "doomed AliveToken is false after form destruction");
             check(doomedExecAfterDestroy.load() == 0, "zero callbacks executed on destroyed form (no dangling handle)");
         }
 
         // --------------------------------------------------------------------
-        // Suite 3: 300-Cycle LFM + Widget + Event Soak & Resource Leak Gate
+        // Suite 3: 1,000-Cycle LFM + Widget + Event Soak & Resource Leak Gate
         // --------------------------------------------------------------------
         {
-            std::cout << "[Suite 3] 300-cycle LFM/widget/event soak + GDI/USER/FD/RSS leak check...\n";
+            std::cout << "[Suite 3] 1000-cycle LFM/widget/event soak + GDI/USER/FD/RSS leak check...\n";
             auto runOneCycle = [&](int idx) -> bool {
                 auto f = laz::Form::createStandalone();
                 if (!f->loadFromMemory(kSoakLfm, static_cast<int32_t>(std::strlen(kSoakLfm)))) {
@@ -341,9 +341,9 @@ int main(int argc, char **argv) {
                 return ok;
             };
 
-            // Warmup 30 cycles to settle allocator & widgetset pools
+            // Warmup 50 cycles to settle allocator & widgetset pools
             bool warmOk = true;
-            for (int i = 0; i < 30; ++i) {
+            for (int i = 0; i < 50; ++i) {
                 warmOk = warmOk && runOneCycle(i);
                 if ((i % 10) == 0) app.processMessages();
             }
@@ -351,12 +351,12 @@ int main(int argc, char **argv) {
             ProcMetrics before = sampleMetrics();
             int64_t cbsBefore = laz::Runtime::activeCallbackCount();
 
-            constexpr int kCycles = 300;
+            constexpr int kCycles = 1000;
             int passedCycles = 0;
             auto t0 = std::chrono::steady_clock::now();
             for (int i = 0; i < kCycles; ++i) {
                 if (runOneCycle(100 + i)) ++passedCycles;
-                if ((i % 15) == 0) app.processMessages();
+                if ((i % 20) == 0) app.processMessages();
             }
             for (int k = 0; k < 20; ++k) app.processMessages();
             double elapsedMs = std::chrono::duration<double, std::milli>(
@@ -374,17 +374,17 @@ int main(int argc, char **argv) {
             long deltaUser = after.userObjs - before.userObjs;
             std::cout << " | GDI: " << before.gdiObjs << " -> " << after.gdiObjs << " (delta=" << deltaGdi << ")"
                       << " | USER: " << before.userObjs << " -> " << after.userObjs << " (delta=" << deltaUser << ")\n";
-            check(deltaGdi <= 16, "Win32 GDI handle delta <= 16 after 300 form cycles");
-            check(deltaUser <= 16, "Win32 USER handle delta <= 16 after 300 form cycles");
-            check(deltaRss < 32.0, "Win32 RSS delta < 32 MB after 300 form cycles");
+            check(deltaGdi <= 16, "Win32 GDI handle delta <= 16 after 1000 form cycles");
+            check(deltaUser <= 16, "Win32 USER handle delta <= 16 after 1000 form cycles");
+            check(deltaRss < 32.0, "Win32 RSS delta < 32 MB after 1000 form cycles");
 #else
             long deltaFd = after.openFds - before.openFds;
             std::cout << " | FD: " << before.openFds << " -> " << after.openFds << " (delta=" << deltaFd << ")\n";
-            check(deltaFd <= 4, "POSIX open FD delta <= 4 after 300 form cycles");
-            check(deltaRss < 48.0, "POSIX RSS delta < 48 MB after 300 form cycles");
+            check(deltaFd <= 4, "POSIX open FD delta <= 4 after 1000 form cycles");
+            check(deltaRss < 48.0, "POSIX RSS delta < 48 MB after 1000 form cycles");
 #endif
-            check(cbsAfter == cbsBefore, "zero C++ CallbackBox leaks after 300 form cycles");
-            check(warmOk && passedCycles == kCycles, "all 300 LFM/widget/event soak cycles passed");
+            check(cbsAfter == cbsBefore, "zero C++ CallbackBox leaks after 1000 form cycles");
+            check(warmOk && passedCycles == kCycles, "all 1000 LFM/widget/event soak cycles passed");
         }
 
         // --------------------------------------------------------------------
@@ -430,8 +430,8 @@ int main(int argc, char **argv) {
 
 #ifdef __APPLE__
             // macOS AppKit/CoreAnimation coalesces layer-backed NSView repaints to the display refresh (~60 Hz).
-            constexpr int kFrames = 20;
-            constexpr int kMinFrames = 10;
+            constexpr int kFrames = 25;
+            constexpr int kMinFrames = 12;
             auto t0 = std::chrono::steady_clock::now();
             for (int f = 0; f < kFrames; ++f) {
                 pb.repaint();
@@ -440,8 +440,8 @@ int main(int argc, char **argv) {
                 app.processMessages();
             }
 #else
-            constexpr int kFrames = 100;
-            constexpr int kMinFrames = 50;
+            constexpr int kFrames = 200;
+            constexpr int kMinFrames = 100;
             auto t0 = std::chrono::steady_clock::now();
             for (int f = 0; f < kFrames; ++f) {
                 pb.repaint();
@@ -459,10 +459,10 @@ int main(int argc, char **argv) {
         }
 
         // --------------------------------------------------------------------
-        // Suite 5: 100,000-Row Virtual ListView + StringGrid onDrawCell Soak
+        // Suite 5: 500,000-Row Virtual ListView + StringGrid onDrawCell Soak
         // --------------------------------------------------------------------
         {
-            std::cout << "[Suite 5] 100,000-row virtual ListView + StringGrid onDrawCell...\n";
+            std::cout << "[Suite 5] 500,000-row virtual ListView + StringGrid onDrawCell...\n";
             auto df = laz::Form::createStandalone();
             df->caption("Data Stress").clientSize(640, 420);
 
@@ -483,11 +483,11 @@ int main(int argc, char **argv) {
             });
 
             auto t0 = std::chrono::steady_clock::now();
-            lv.itemCount(100000);
+            lv.itemCount(500000);
             double setMs = std::chrono::duration<double, std::milli>(
                 std::chrono::steady_clock::now() - t0).count();
 
-            auto grid = df->add<laz::StringGrid>(6, 200);
+            auto grid = df->add<laz::StringGrid>(6, 500);
             grid.bounds(8, 208, 624, 200);
             int drawCells = 0;
             grid.onDrawCell([&](laz::Canvas cv, int32_t col, int32_t row,
@@ -507,23 +507,23 @@ int main(int argc, char **argv) {
                 grid.repaint();
                 app.processMessages();
             }
-            std::cout << "  lv.count=" << lv.count() << " set100k=" << setMs
+            std::cout << "  lv.count=" << lv.count() << " set500k=" << setMs
                       << " ms onDataHits=" << dataCallbacks << " onDrawCellHits=" << drawCells << "\n";
             check(lv.ownerData(), "ListView OwnerData enabled");
-            check(lv.count() == 100000, "ListView virtual itemCount == 100,000");
-            check(setMs < 500.0, "setting 100,000 virtual rows completed in < 500 ms");
-            lv.itemCount(50000);
-            check(lv.count() == 50000, "ListView virtual resize 100k -> 50k succeeded");
+            check(lv.count() == 500000, "ListView virtual itemCount == 500,000");
+            check(setMs < 500.0, "setting 500,000 virtual rows completed in < 500 ms");
+            lv.itemCount(250000);
+            check(lv.count() == 250000, "ListView virtual resize 500k -> 250k succeeded");
             check(drawCells > 0, "StringGrid onDrawCell fired during paint");
             df.reset();
             app.processMessages();
         }
 
         // --------------------------------------------------------------------
-        // Suite 6: Fuzz / Malformed .lfm / Null-Handle / 1MB UTF-8 Resilience
+        // Suite 6: Fuzz / Malformed .lfm / Null-Handle / 2MB UTF-8 Resilience
         // --------------------------------------------------------------------
         {
-            std::cout << "[Suite 6] Fuzz / malformed .lfm / null-handle / 1MB UTF-8 roundtrip...\n";
+            std::cout << "[Suite 6] Fuzz / malformed .lfm / null-handle / 2MB UTF-8 roundtrip...\n";
             const char *badLfms[] = {
                 "",
                 "not an lfm at all !!! \x01\x02\x03",
@@ -548,11 +548,11 @@ int main(int argc, char **argv) {
             check(LAZ_INVOKE(laz_call_method, mainForm.raw(), "NonExistentMethod999", nullptr, 0, nullptr) != LAZ_OK,
                   "unknown call_method rejected cleanly");
 
-            // 1 MB multi-byte UTF-8 roundtrip
+            // 2 MB multi-byte UTF-8 roundtrip
             std::string unit = "工业监控SCADA-温度42.5℃-状态正常-αβγδε-1234567890\n";
             std::string bigUtf8;
-            bigUtf8.reserve(1024 * 1024 + 1024);
-            while (bigUtf8.size() < 1024 * 1024) bigUtf8 += unit;
+            bigUtf8.reserve(2 * 1024 * 1024 + 1024);
+            while (bigUtf8.size() < 2 * 1024 * 1024) bigUtf8 += unit;
 
             laz::StringList sl;
             sl.text(bigUtf8);
@@ -561,7 +561,7 @@ int main(int argc, char **argv) {
             std::string norm;
             norm.reserve(roundtrip.size());
             for (char c : roundtrip) if (c != '\r') norm.push_back(c);
-            check(norm == bigUtf8, "1 MB multi-byte UTF-8 StringList roundtrip exact match");
+            check(norm == bigUtf8, "2 MB multi-byte UTF-8 StringList roundtrip exact match");
         }
 
         std::cout << "=== Stress Summary: " << g_pass << " passed, " << g_fail << " failed ===\n";

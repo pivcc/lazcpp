@@ -20,6 +20,9 @@ New-Item -ItemType Directory -Path $stageDir -Force | Out-Null
 Copy-Item -LiteralPath (Join-Path $sdkDir 'include') -Destination (Join-Path $stageDir 'include') -Recurse -Force
 Copy-Item -LiteralPath (Join-Path $sdkDir 'lazcppConfig.cmake') -Destination $stageDir -Force
 Copy-Item -LiteralPath (Join-Path $sdkDir 'lazcpp_app.manifest') -Destination $stageDir -Force
+if (Test-Path -LiteralPath (Join-Path $sdkDir 'lazcpp_app.rc')) {
+    Copy-Item -LiteralPath (Join-Path $sdkDir 'lazcpp_app.rc') -Destination $stageDir -Force
+}
 foreach ($a in @('x64', 'x86')) {
     $srcA = Join-Path $sdkDir $a
     if (Test-Path -LiteralPath $srcA) {
