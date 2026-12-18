@@ -1,21 +1,30 @@
 [English](en/linux-backends.md) | **简体中文**
 
-# Linux 跨平台实测与 GTK2 / Qt5 / GTK3 后端指南
+# Linux 跨平台实测与 Qt6 / Qt5 / GTK2 / GTK3 后端指南
 
 `lazcpp` 采用同一套原生 LCL 源码与冻结的 **140 导出 C ABI**，除 Windows（Win64 / Win32）外，已原生支持 Linux `x86_64` 产出 `liblazcpp.so` 与 `liblazcpp_embedded.a`，并在 **Ubuntu 26.04.1 LTS (WSL2)**、**Alibaba Cloud Linux 4 (`glibc 2.38`, `GCC 12.3.0`, `Qt 5.15.11`)**、**Ubuntu 24.04 CI (`Lazarus 3.0`)** 与 **Debian 13 (`Lazarus 4.0`, `GCC 14.2`)** 多发行版/多 Lazarus 版本环境下完成编译与测试验证（含 [tests/test_stress.cpp](../tests/test_stress.cpp) 压测与可视化截图）。
 
 ---
 
-## 1. 三套 Linux 后端实测总览
+## 1. 四套 Linux 后端实测总览
 
-> 测试环境：WSL2 Ubuntu 26.04.1 LTS (`x86_64`) / Lazarus `4.4+dfsg-4` / FPC `3.2.2+dfsg-49` / `g++` C++17 / Xvfb `1920x1080x24`（`env -u WAYLAND_DISPLAY GDK_BACKEND=x11 QT_QPA_PLATFORM=xcb`）。
+> 测试环境：GitHub Actions (`ubuntu:22.04` `GLIBC_2.34` 基线 + `ubuntu-24.04` + `openeuler:24.03-lts`，`x86_64` & `ARM64`) 与 WSL2 Ubuntu 26.04.1 LTS / Lazarus `4.4` / FPC `3.2.2` / `g++` C++17 / Xvfb `1920x1080x24`。
 
 | 后端 | `minimal` 体积 (23 类) | `lcl-all` + `3rd-party` 体积 (104 类) | `sdk_embedded` `.a` | C++17 单测与压测 | `ScadaStudio.lfm` (145 组件 / 5 Tab) | 综合评级与建议 |
 |---|---:|---:|---:|---|---|---|
-| **Linux Qt5** | **4.32 MB** | **6.92 MB** | **2.48 MB**（含 `libQt5Pas.so.1`） | **全部 PASS**（`dlopen`、直接链接、`memfd`、`disk`、26/26 压测） | **5/5 Tab `issues=0`**，原生 Fusion/Breeze 质感最佳 | **★★★★★ 生产首选（颜值与稳定性俱佳）** |
-| **Linux GTK2** | **4.39 MB** | **6.78 MB** | **1.89 MB** | **全部 PASS**（`dlopen`、直接链接、`memfd`、`disk`、26/26 压测） | **5/5 Tab `issues=0`**，零控制台警告 | **★★★★★ 生产首选（依赖最轻、老发行版最稳）** |
-| **Linux GTK3** | **4.13 MB** | **6.59 MB** | — | **全部 PASS**（已规避 Lazarus 4.4 `TFloatSpinEdit` 崩溃、26/26 压测） | 5/5 Tab 可渲染无崩溃，但存在上游 GTK3 控件布局与菜单/状态栏局限 | **★★★☆☆ 实验性（受限于 Lazarus 4.4 上游 GTK3 成熟度）** |
-| *(对照)* Windows Win64 | 3.08 MB | 4.74 MB | 1.57 MB | 全部 PASS（Win64 + Win32 三模式、27/27 压测） | 5/5 Tab `issues=0` | ★★★★★ Windows 生产首选 |
+| **Linux Qt6** | **4.31 MB** (`x64`) / **4.67 MB** (`ARM64`) | **6.90 MB** (`x64`) / **7.40 MB** (`ARM64`) | **2.54 MB** (`x64`, 含 `libQt6Pas.so.6`) | **全部 PASS**（`dlopen`、直接链接、`memfd`、`disk`、27/27 压测） | **5/5 Tab `issues=0`**，现代 Qt6 Fusion 质感与 HiDPI 最佳 | **★★★★★ 现代桌面首选（Ubuntu 24.04+ / Arch / Fedora）** |
+| **Linux Qt5** | **4.13 MB** (`x64`) / **4.52 MB** (`ARM64`) | **6.78 MB** (`x64`) / **7.28 MB** (`ARM64`) | **2.44 MB** (`x64`, 含 `libQt5Pas.so.1`) | **全部 PASS**（含 `openEuler 24.03 LTS` 零依赖冒烟、27/27 压测） | **5/5 Tab `issues=0`**，兼容基线最广（`GLIBC_2.34`） | **★★★★★ 通用生产首选（信创/企业发行版覆盖最广）** |
+| **Linux GTK2** | **4.39 MB** | **6.78 MB** | **1.89 MB** | **全部 PASS**（`dlopen`、直接链接、`memfd`、`disk`、27/27 压测） | **5/5 Tab `issues=0`**，零 Qt 依赖、零控制台警告 | **★★★★★ 超轻依赖保底方案（老发行版/无 Qt 环境）** |
+| **Linux GTK3** | **4.13 MB** | **6.59 MB** | — | **全部 PASS**（已规避 Lazarus 4.4 `TFloatSpinEdit` 崩溃） | 5/5 Tab 可渲染无崩溃，但存在上游 GTK3 控件布局与菜单/状态栏局限 | **★★★☆☆ 实验性（受限于 Lazarus 4.4 上游 GTK3 成熟度）** |
+| *(对照)* Windows Win64 | 3.09 MB | 4.74 MB | 1.57 MB | 全部 PASS（Win64 + Win32 + MinGW-w64、27/27 压测） | 5/5 Tab `issues=0` | ★★★★★ Windows 生产首选 |
+
+### 同 `.lfm` 三后端横向渲染对比（Qt6 / Qt5 / GTK2）
+
+以下三张截图来自**完全相同的纯文本 `examples/scada-studio/forms/ScadaStudio.lfm`**（145 个控件、5 个 Tab、实时双通道 `Canvas` 示波器，由 GitHub Actions 无头 Xvfb 自动巡检 `issues=0` 并截取）：
+
+| Linux Qt6 (`libQt6Pas` · Fusion) | Linux Qt5 (`libQt5Pas` · `GLIBC_2.34`) | Linux GTK2 (零 Qt 依赖) |
+|---|---|---|
+| ![Linux Qt6 SCADA](images/linux-qt6-scada.png) | ![Linux Qt5 SCADA](images/linux-qt5-scada.png) | ![Linux GTK2 SCADA](images/linux-gtk2-scada.png) |
 
 ### 1.1 独立 Linux 云主机（Alibaba Cloud Linux 4）+ Windows 11 全量压测与泄漏实测
 
@@ -109,7 +118,7 @@ cmake --build build/linux-scada
 | # | 影响后端 | 实测现象与根因 | `lazcpp` 内置修复位置 |
 |---|---|---|---|
 | 1 | **Qt5** | 进程退出时 `TQtWidgetSet.Destroy` 调用 `QtDefaultContext.Free`，因惰性单例为 `nil` 而在析构阶段新建 `QPixmap/QPainter` 导致 `libQt5Gui` 段错误 | [src/laz_ops.pas](../src/laz_ops.pas)：在 `laz_app_init`（`{$IFDEF LCLQT5}`）预初始化 `QtDefaultContext` 与 `QtScreenContext` |
-| 2 | **Qt5** | Linux ELF `.fini_array` 析构顺序导致 `libQt5Core` 的 `QThreadStorage` 先于 `liblazcpp.so` 的 `TApplication.DoBeforeFinalization` 销毁，释放含 `TStatusBar` 的主窗体时触发 `QStatusBar::reformat()` 段错误；此外 `dlclose()` 卸载 Qt5/GTK 动态库会引发 `atexit` 崩溃 | [include/lazcpp.hpp](../include/lazcpp.hpp)：Linux 下 `dlopen` 附加 `RTLD_NODELETE`，并在 `laz::Runtime` 析构（`main()` 返回前）主动释放 `laz_app_main_form()` |
+| 2 | **Qt5 / Qt6** | Linux ELF `.fini_array` 析构顺序导致 `libQt5Core/libQt6Core` 的静态对象与 `QThreadStorage` 先于 `liblazcpp.so` 的 `TQtWidgetSet.Destroy` 销毁，触发 `QStatusBar::reformat()` 或 `QImage::paintEngine()` 段错误；此外 `dlclose()` 卸载 Qt/GTK 动态库会引发 `atexit` 崩溃 | [include/lazcpp.hpp](../include/lazcpp.hpp) 与 [src/laz_rtti.pas](../src/laz_rtti.pas)：Linux 下 `dlopen` 附加 `RTLD_NODELETE`，并在 `laz::Runtime` 析构（`main()` 返回前）释放 `laz_app_main_form()` 并触发 `__laz_teardown` 提前析构 Qt5/Qt6 `WidgetSet` 与 `Screen` |
 | 3 | **Qt5 `memfd`** | `sdk_embedded` 预载完 `libQt5Pas.so.1` 后若立刻关闭 `memfd`（fd=3），下一个 `memfd_create` 会复用 fd=3，导致 `dlopen("/proc/self/fd/3")` 命中 glibc DSO 缓存而未真正加载 `liblazcpp.so` | [include/lazcpp_embedded.hpp](../include/lazcpp_embedded.hpp)：保持所有 `memfd` 描述符打开，待全部 `dlopen` 完成后再统一关闭 |
 | 4 | **GTK3** | Lazarus 4.4 上游 `gtk3widgets.pas` 中 `TGtk3SpinEdit.CreateWidget` 将 `TFloatSpinEdit` 强转为 `TCustomSpinEdit` 并调用 `Round(Increment)`，导致 `Increment < 1.0`（包括 `0.5` 银行家舍入为 `0`）传入 `gtk_spin_button_new_with_range(..., 0.0)` 返回 `NULL` 引发无限递归栈溢出 | [src/laz_rtti.pas](../src/laz_rtti.pas) 与 [src/laz_lfm.pas](../src/laz_lfm.pas)：仅在 `{$IFDEF LCLGTK3}` 下对 `TCustomFloatSpinEdit` 的 `< 1.0` 步长安全钳制为 `1.0`（不影响 Win32/GTK2/Qt5 的小数步长） |
 | 5 | **GTK3 / WSLg** | WSL2 默认导出 `WAYLAND_DISPLAY=wayland-0`，导致 GTK3 绕过 `xvfb-run` 渲染到 WSLg Wayland 并叠加 150% 缩放，致使 Xvfb 截屏全黑；且 GTK3 帧时钟异步绘制需等待多轮消息泵 | [scripts/test-linux.sh](../scripts/test-linux.sh) 统一 `env -u WAYLAND_DISPLAY GDK_BACKEND=x11 QT_QPA_PLATFORM=xcb`；[include/lazcpp_inspect.hpp](../include/lazcpp_inspect.hpp) Linux `capturePng()` 截屏前自动刷新帧时钟 |

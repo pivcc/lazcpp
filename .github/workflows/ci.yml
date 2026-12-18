@@ -237,8 +237,10 @@ jobs:
             build/artifacts/*.tar.gz
             build/artifacts/*.tar.gz.sha256
             build/linux-test/qt5/workbench.png
+            build/linux-test/qt5/workbench_dark.png
             build/linux-test/qt5/scada/*.png
             build/linux-test/gtk2/workbench.png
+            build/linux-test/gtk2/workbench_dark.png
             build/linux-test/gtk2/scada/*.png
             build/linux-single-exe-qt5/preview.png
           if-no-files-found: error
@@ -320,6 +322,7 @@ jobs:
             build/artifacts/*.tar.gz
             build/artifacts/*.tar.gz.sha256
             build/linux-test/qt6/workbench.png
+            build/linux-test/qt6/workbench_dark.png
             build/linux-test/qt6/scada/*.png
             build/linux-single-exe-qt6/preview.png
           if-no-files-found: error
@@ -492,6 +495,17 @@ jobs:
             build/artifacts/*.tar.gz
             build/artifacts/*.tar.gz.sha256
           if-no-files-found: error
+
+      - name: Upload macOS visual captures (${{ matrix.arch }})
+        uses: actions/upload-artifact@v4
+        with:
+          name: lazcpp-macos-${{ matrix.arch }}-screenshots
+          path: |
+            build/macos-test/${{ matrix.arch }}/workbench.png
+            build/macos-test/${{ matrix.arch }}/workbench_dark.png
+            build/macos-test/${{ matrix.arch }}/single-exe.png
+            build/macos-test/${{ matrix.arch }}/scada/*.png
+          if-no-files-found: ignore
 
   publish-release:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')

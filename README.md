@@ -6,15 +6,17 @@ A lightweight, native **C++17 + `.lfm` desktop GUI framework** built directly on
 
 Instead of generating tens of thousands of duplicated C exports per widget property, `lazcpp` freezes the entire runtime behind **140 orthogonal C ABI v1 symbols** backed by a **universal FPC `TypInfo` RTTI reflection engine**, a **single-entry declarative method dispatcher**, **re-entrant-safe zero-leak event slots**, **thread-safe `AliveToken` async UI dispatch**, and **native pure-text `.lfm` loading**.
 
-## Real-Device Screenshots (Same C++17 / `.lfm` Code Across Windows 11 & Linux Qt5)
+## Real-Device Screenshots (Same C++17 / `.lfm` Code Across Windows 11 & Linux Qt6)
 
-| Windows 11 · SCADA Studio (Pure-Text `.lfm`, 145 Widgets / 5 Tabs) | Linux Qt5 · SCADA Studio (Exact Same `.lfm`) |
+| Windows 11 · SCADA Studio (Pure-Text `.lfm`, 145 Widgets / 5 Tabs) | Linux Qt6 · SCADA Studio (Exact Same `.lfm`) |
 |---|---|
-| ![Windows 11 SCADA Studio](doc/images/win11-scada.png) | ![Linux Qt5 SCADA Studio](doc/images/linux-qt5-scada.png) |
+| ![Windows 11 SCADA Studio](doc/images/win11-scada.png) | ![Linux Qt6 SCADA Studio](doc/images/linux-qt6-scada.png) |
 
-| Windows 11 · Native Dark Mode Workbench (`applyDarkTheme`) | Linux Qt5 · `sdk_embedded` Standalone Single Binary (2.7 MB, Zero `.so`) |
+| Windows 11 · Native Dark Mode Workbench (`applyDarkTheme`) | Linux Qt6 · `sdk_embedded` Standalone Single Binary (2.7 MB, Zero `.so`) |
 |---|---|
-| ![Windows 11 Dark Workbench](doc/images/win11-workbench-dark.png) | ![Linux Qt5 Single-Binary](doc/images/linux-qt5-single-exe.png) |
+| ![Windows 11 Dark Workbench](doc/images/win11-workbench-dark.png) | ![Linux Qt6 Single-Binary](doc/images/linux-qt6-single-exe.png) |
+
+> See side-by-side **Linux Qt6 vs Qt5 vs GTK2** rendering of the exact same `ScadaStudio.lfm` in [Linux Backends Guide](doc/en/linux-backends.md#same-lfm-multi-backend-rendering-comparison-qt6--qt5--gtk2).
 
 ## Key Highlights
 

@@ -1,6 +1,7 @@
 unit laz_rtti;
 
 {$mode objfpc}{$H+}
+{$IFDEF LCLCocoa}{$modeswitch objectivec1}{$ENDIF}
 {$I laz_abi.inc}
 {$IFDEF LAZ_USE_GENERATED_FEATURES}{$I laz_active_features.inc}{$ELSE}{$I laz_features.inc}{$ENDIF}
 
@@ -25,11 +26,68 @@ function laz_prop_set_obj(Obj: TLazHandle; PropPath: PChar; Value: TLazHandle): 
 implementation
 
 uses
-  Controls, Forms, ExtCtrls, InterfaceBase
+  Controls, Forms, ExtCtrls, InterfaceBase, LCLIntf
+  {$IFDEF LCLQT5}, qt5{$ENDIF}
+  {$IFDEF LCLQT6}, qt6{$ENDIF}
+  {$IFDEF LCLCocoa}, CocoaAll, cocoa_extra{$ENDIF}
   {$IFDEF LCLGTK3}{$IFDEF LAZ_FEAT_EXT}, Spin{$ENDIF}{$ENDIF};
 
 type
   TGraphicControlAccess = class(TGraphicControl);
+
+{$IF DEFINED(LCLQT5) OR DEFINED(LCLQT6)}
+var
+  GOrigQtPalette: QPaletteH = nil;
+
+procedure ApplyQtDarkPalette(Enable: Boolean);
+var
+  Pal: QPaletteH;
+  C: TQColor;
+
+  procedure SetRole(Role: QPaletteColorRole; R, G, B: Integer);
+  begin
+    QColor_fromRgb(@C, R, G, B, 255);
+    QPalette_setColor(Pal, Role, @C);
+  end;
+begin
+  if QCoreApplication_instance() = nil then Exit;
+  if GOrigQtPalette = nil then
+  begin
+    GOrigQtPalette := QPalette_Create();
+    QApplication_palette(GOrigQtPalette, PAnsiChar(nil));
+  end;
+  if not Enable then
+  begin
+    if GOrigQtPalette <> nil then
+      QApplication_setPalette(GOrigQtPalette);
+    Exit;
+  end;
+  Pal := QPalette_Create();
+  try
+    SetRole(QPaletteWindow,          30,  32,  38);
+    SetRole(QPaletteWindowText,     228, 231, 238);
+    SetRole(QPaletteBase,            24,  26,  32);
+    SetRole(QPaletteAlternateBase,   38,  41,  49);
+    SetRole(QPaletteToolTipBase,     38,  41,  49);
+    SetRole(QPaletteToolTipText,    228, 231, 238);
+    SetRole(QPaletteText,           228, 231, 238);
+    SetRole(QPaletteButton,          38,  41,  49);
+    SetRole(QPaletteButtonText,     228, 231, 238);
+    SetRole(QPaletteBrightText,     255, 255, 255);
+    SetRole(QPaletteLight,           58,  63,  76);
+    SetRole(QPaletteMidlight,        52,  56,  68);
+    SetRole(QPaletteDark,            24,  26,  32);
+    SetRole(QPaletteMid,             58,  63,  76);
+    SetRole(QPaletteShadow,          18,  20,  25);
+    SetRole(QPaletteHighlight,       45,  92, 156);
+    SetRole(QPaletteHighlightedText, 255, 255, 255);
+    QApplication_setPalette(Pal);
+    QCoreApplication_sendPostedEvents(nil, 0);
+  finally
+    QPalette_Destroy(Pal);
+  end;
+end;
+{$ENDIF}
 
 function TryGetPublicCanvas(Obj: TObject): TObject;
 begin
@@ -270,12 +328,23 @@ function laz_prop_get_str(Obj: TLazHandle; PropPath: PChar): PChar; LAZ_CALL;
 var
   Target: TObject;
   Info: PPropInfo;
+  WR: TRect;
 begin
   Result := PChar('');
   LazClearError;
   if (Obj = nil) or (PropPath = nil) then
   begin
     LazSetError(LAZ_ERR_INVALID, 'laz_prop_get_str: null argument');
+    Exit;
+  end;
+  if string(PropPath) = '__laz_window_rect' then
+  begin
+    try
+      if (TObject(Obj) is TWinControl) and TWinControl(Obj).HandleAllocated and
+         (LCLIntf.GetWindowRect(TWinControl(Obj).Handle, WR) <> 0) then
+        Result := LazRetStr(Format('%d,%d,%d,%d', [WR.Left, WR.Top, WR.Right - WR.Left, WR.Bottom - WR.Top]));
+    except
+    end;
     Exit;
   end;
   try
@@ -319,6 +388,9 @@ var
   Target: TObject;
   Info: PPropInfo;
   S: string;
+  {$IF DEFINED(LCLQT5) OR DEFINED(LCLQT6)}
+  WS: WideString;
+  {$ENDIF}
 begin
   LazClearError;
   if (Obj = nil) and (PropPath <> nil) and (string(PropPath) = '__laz_teardown') then
@@ -327,12 +399,83 @@ begin
     // Tear down Qt5/Qt6 Application/Screen/WidgetSet before main() returns to exit(),
     // while QtCore/QtGui/QtDBus statics and TLS are still alive (glibc runs __run_exit_handlers before _dl_fini).
     try
+      if GOrigQtPalette <> nil then
+      begin
+        QPalette_Destroy(GOrigQtPalette);
+        GOrigQtPalette := nil;
+      end;
       if WidgetSet <> nil then
         Forms.FreeWidgetSet;
       if Screen <> nil then
       begin
         Screen.Free;
         Screen := nil;
+      end;
+    except
+    end;
+    {$ENDIF}
+    Exit(LAZ_OK);
+  end;
+  if (Obj = nil) and (PropPath <> nil) and (string(PropPath) = '__laz_dark_theme') then
+  begin
+    {$IF DEFINED(LCLQT5) OR DEFINED(LCLQT6)}
+    try
+      if QCoreApplication_instance() <> nil then
+      begin
+        ApplyQtDarkPalette((Value <> nil) and (string(Value) = '1'));
+        if (Value <> nil) and (string(Value) = '1') then
+          S :=
+            'QWidget { background-color: #1E2026; color: #E4E7EE; }' +
+            'QMainWindow, QDialog { background-color: #1E2026; color: #E4E7EE; }' +
+            'QMenuBar { background-color: #1E2026; color: #E4E7EE; border-bottom: 1px solid #3A3F4C; }' +
+            'QMenuBar::item { background: transparent; padding: 4px 10px; }' +
+            'QMenuBar::item:selected { background-color: #343844; }' +
+            'QMenu { background-color: #262931; color: #E4E7EE; border: 1px solid #3A3F4C; }' +
+            'QMenu::item:selected { background-color: #2D5C9C; }' +
+            'QToolBar { background-color: #1E2026; border: none; border-bottom: 1px solid #3A3F4C; spacing: 4px; }' +
+            'QToolButton { background-color: transparent; color: #E4E7EE; border: 1px solid transparent; border-radius: 4px; padding: 4px 8px; }' +
+            'QToolButton:hover { background-color: #343844; border-color: #3A3F4C; }' +
+            'QToolButton:pressed { background-color: #404654; }' +
+            'QTabWidget::pane { background-color: #262931; border: 1px solid #3A3F4C; top: -1px; }' +
+            'QTabBar::tab { background-color: #1E2026; color: #9EA5B4; border: 1px solid transparent; border-right: 1px solid #3A3F4C; padding: 6px 14px; }' +
+            'QTabBar::tab:selected { background-color: #262931; color: #E4E7EE; border-top: 2px solid #4C9AFF; border-left: 1px solid #3A3F4C; border-right: 1px solid #3A3F4C; }' +
+            'QTabBar::tab:hover:!selected { background-color: #343844; color: #E4E7EE; }' +
+            'QStatusBar { background-color: #1E2026; color: #9EA5B4; border-top: 1px solid #3A3F4C; }' +
+            'QStatusBar::item { border: none; }' +
+            'QPushButton { background-color: #2C303A; color: #E4E7EE; border: 1px solid #3A3F4C; border-radius: 4px; padding: 4px 12px; }' +
+            'QPushButton:hover { background-color: #343844; border-color: #4C9AFF; }' +
+            'QPushButton:pressed { background-color: #404654; }' +
+            'QLineEdit, QPlainTextEdit, QTextEdit, QSpinBox, QDoubleSpinBox, QComboBox, QAbstractItemView { background-color: #181A20; color: #E4E7EE; border: 1px solid #3A3F4C; selection-background-color: #2D5C9C; selection-color: #FFFFFF; }' +
+            'QHeaderView::section { background-color: #262931; color: #E4E7EE; border: none; border-right: 1px solid #3A3F4C; border-bottom: 1px solid #3A3F4C; padding: 4px 8px; }' +
+            'QGroupBox { border: 1px solid #3A3F4C; border-radius: 4px; margin-top: 10px; padding-top: 8px; color: #E4E7EE; }' +
+            'QGroupBox::title { subcontrol-origin: margin; left: 10px; padding: 0 4px; color: #E4E7EE; }' +
+            'QProgressBar { background-color: #262931; border: 1px solid #3A3F4C; border-radius: 4px; text-align: center; color: #E4E7EE; }' +
+            'QProgressBar::chunk { background-color: #4C9AFF; border-radius: 3px; }' +
+            'QScrollBar:vertical { background: #181A20; width: 12px; margin: 0; }' +
+            'QScrollBar::handle:vertical { background: #3A3F4C; min-height: 24px; border-radius: 4px; margin: 2px; }' +
+            'QScrollBar::handle:vertical:hover { background: #505768; }' +
+            'QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }' +
+            'QScrollBar:horizontal { background: #181A20; height: 12px; margin: 0; }' +
+            'QScrollBar::handle:horizontal { background: #3A3F4C; min-width: 24px; border-radius: 4px; margin: 2px; }' +
+            'QScrollBar::handle:horizontal:hover { background: #505768; }' +
+            'QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0; }' +
+            'QScrollBar::corner { background: #181A20; }'
+        else
+          S := '';
+        WS := WideString(S);
+        QApplication_setStyleSheet(QApplicationH(QCoreApplication_instance()), @WS);
+      end;
+    except
+    end;
+    {$ENDIF}
+    {$IFDEF LCLCocoa}
+    try
+      if (NSApp <> nil) and NSApplication(NSApp).respondsToSelector(ObjCSelector('setAppearance:')) then
+      begin
+        if (Value <> nil) and (string(Value) = '1') then
+          NSApplication(NSApp).setAppearance(NSAppearance.appearanceNamed(NSSTR('NSAppearanceNameDarkAqua')))
+        else
+          NSApplication(NSApp).setAppearance(nil);
       end;
     except
     end;

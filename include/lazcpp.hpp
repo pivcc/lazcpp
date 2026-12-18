@@ -1055,6 +1055,950 @@ public:
     }
 };
 
+#ifdef _WIN32
+namespace detail {
+namespace win32dark {
+
+constexpr COLORREF kBgWindow  = RGB(30, 32, 38);   // #1E2026 titlebar, menubar, toolbar, statusbar, form
+constexpr COLORREF kBgSurface = RGB(38, 41, 49);   // #262931 active tab, groupbox, headers
+constexpr COLORREF kBgEditor  = RGB(24, 26, 32);   // #181A20 tree, memo, edit, grid, listview
+constexpr COLORREF kBgHover   = RGB(52, 56, 68);   // #343844 hover pill
+constexpr COLORREF kBgPressed = RGB(64, 70, 84);   // #404654 pressed pill
+constexpr COLORREF kAccent    = RGB(76, 154, 255); // #4C9AFF active tab top accent
+constexpr COLORREF kBorder    = RGB(58, 63, 76);   // #3A3F4C subtle 1px border
+constexpr COLORREF kText      = RGB(228, 231, 238);// #E4E7EE primary text
+constexpr COLORREF kTextMuted = RGB(158, 165, 180);// #9EA5B4 inactive tab / status text
+
+constexpr UINT kWmUahDrawMenu     = 0x0091u;
+constexpr UINT kWmUahDrawMenuItem = 0x0092u;
+
+constexpr UINT kTcmGetItemCount = 0x1304u;
+constexpr UINT kTcmGetItemRect  = 0x130Au;
+constexpr UINT kTcmGetCurSel    = 0x130Bu;
+constexpr UINT kTcmAdjustRect   = 0x1328u;
+constexpr UINT kTcmGetItemW     = 0x133Cu;
+constexpr UINT kTcifText        = 0x0001u;
+
+constexpr UINT kSbGetParts      = 0x0406u;
+constexpr UINT kSbGetRect       = 0x040Au;
+constexpr UINT kSbGetTextLenW   = 0x040Cu;
+constexpr UINT kSbGetTextW      = 0x040Du;
+constexpr UINT kSbIsSimple      = 0x040Eu;
+
+constexpr UINT kLvmSetBkColor     = 0x1001u;
+constexpr UINT kLvmSetTextColor   = 0x1024u;
+constexpr UINT kLvmSetTextBkColor = 0x1026u;
+constexpr UINT kLvmGetHeader      = 0x101Fu;
+
+constexpr UINT kHdmGetItemCount = 0x1200u;
+constexpr UINT kHdmGetItemRect  = 0x1207u;
+constexpr UINT kHdmGetItemW     = 0x120Bu;
+constexpr UINT kHdiText         = 0x0002u;
+constexpr UINT kHdiFormat       = 0x0004u;
+
+constexpr UINT kPbmGetRange     = 0x0407u;
+constexpr UINT kPbmGetPos       = 0x0408u;
+
+constexpr UINT_PTR kSubForm        = 0x4C415A01u;
+constexpr UINT_PTR kSubToolBar     = 0x4C415A02u;
+constexpr UINT_PTR kSubPageControl = 0x4C415A03u;
+constexpr UINT_PTR kSubStatusBar   = 0x4C415A04u;
+constexpr UINT_PTR kSubDarkBorder  = 0x4C415A05u;
+constexpr UINT_PTR kSubSplitter    = 0x4C415A06u;
+constexpr UINT_PTR kSubHeader      = 0x4C415A07u;
+constexpr UINT_PTR kSubTabSheet    = 0x4C415A08u;
+constexpr UINT_PTR kSubProgressBar = 0x4C415A09u;
+
+using SubclassProcFn   = LRESULT (CALLBACK *)(HWND, UINT, WPARAM, LPARAM, UINT_PTR, DWORD_PTR);
+using SetSubclassFn    = BOOL (WINAPI *)(HWND, SubclassProcFn, UINT_PTR, DWORD_PTR);
+using RemoveSubclassFn = BOOL (WINAPI *)(HWND, SubclassProcFn, UINT_PTR);
+using DefSubclassFn    = LRESULT (WINAPI *)(HWND, UINT, WPARAM, LPARAM);
+
+struct ComCtlApi {
+    SetSubclassFn set = nullptr;
+    RemoveSubclassFn remove = nullptr;
+    DefSubclassFn defProc = nullptr;
+    ComCtlApi() noexcept {
+        HMODULE mod = GetModuleHandleA("comctl32.dll");
+        if (!mod) mod = LoadLibraryA("comctl32.dll");
+        if (mod) {
+            set = reinterpret_cast<SetSubclassFn>(reinterpret_cast<void *>(GetProcAddress(mod, "SetWindowSubclass")));
+            remove = reinterpret_cast<RemoveSubclassFn>(reinterpret_cast<void *>(GetProcAddress(mod, "RemoveWindowSubclass")));
+            defProc = reinterpret_cast<DefSubclassFn>(reinterpret_cast<void *>(GetProcAddress(mod, "DefSubclassProc")));
+        }
+    }
+    static const ComCtlApi &get() noexcept {
+        static ComCtlApi api;
+        return api;
+    }
+};
+
+struct UxThemeApi {
+    using SetWindowThemeFn      = HRESULT (WINAPI *)(HWND, LPCWSTR, LPCWSTR);
+    using AllowDarkForWndFn     = BOOL (WINAPI *)(HWND, BOOL);
+    using SetPreferredAppModeFn = int (WINAPI *)(int);
+    using FlushMenuThemesFn     = void (WINAPI *)(void);
+
+    SetWindowThemeFn setWindowTheme = nullptr;
+    AllowDarkForWndFn allowDarkForWindow = nullptr;
+    SetPreferredAppModeFn setPreferredAppMode = nullptr;
+    FlushMenuThemesFn flushMenuThemes = nullptr;
+
+    UxThemeApi() noexcept {
+        HMODULE mod = GetModuleHandleA("uxtheme.dll");
+        if (!mod) mod = LoadLibraryA("uxtheme.dll");
+        if (mod) {
+            setWindowTheme = reinterpret_cast<SetWindowThemeFn>(
+                reinterpret_cast<void *>(GetProcAddress(mod, "SetWindowTheme")));
+            allowDarkForWindow = reinterpret_cast<AllowDarkForWndFn>(
+                reinterpret_cast<void *>(GetProcAddress(mod, MAKEINTRESOURCEA(133))));
+            setPreferredAppMode = reinterpret_cast<SetPreferredAppModeFn>(
+                reinterpret_cast<void *>(GetProcAddress(mod, MAKEINTRESOURCEA(135))));
+            flushMenuThemes = reinterpret_cast<FlushMenuThemesFn>(
+                reinterpret_cast<void *>(GetProcAddress(mod, MAKEINTRESOURCEA(136))));
+        }
+    }
+    static const UxThemeApi &get() noexcept {
+        static UxThemeApi api;
+        return api;
+    }
+};
+
+struct UahMenu {
+    HMENU hmenu;
+    HDC hdc;
+    DWORD dwFlags;
+};
+
+struct UahMenuItemMetrics {
+    union {
+        struct { DWORD cx; DWORD cy; } rgsizeBar[2];
+        struct { DWORD cx; DWORD cy; } rgsizePopup[4];
+    };
+};
+
+struct UahMenuPopupMetrics {
+    DWORD rgcx[4];
+    DWORD fUpdateMaxWidths;
+};
+
+struct UahMenuItem {
+    int iPosition;
+    UahMenuItemMetrics umim;
+    UahMenuPopupMetrics umpm;
+};
+
+struct UahDrawMenuItem {
+    DRAWITEMSTRUCT dis;
+    UahMenu um;
+    UahMenuItem umi;
+};
+
+struct TcItemW {
+    UINT mask;
+    DWORD dwState;
+    DWORD dwStateMask;
+    LPWSTR pszText;
+    int cchTextMax;
+    int iImage;
+    LPARAM lParam;
+};
+
+struct HdItemW {
+    UINT mask;
+    int cxy;
+    LPWSTR pszText;
+    HBITMAP hbm;
+    int cchTextMax;
+    int fmt;
+    LPARAM lParam;
+    int iImage;
+    int iOrder;
+    UINT type;
+    void *pvFilter;
+    UINT state;
+};
+
+inline std::wstring utf8ToWide(const std::string &s) {
+    if (s.empty()) return std::wstring();
+    int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), nullptr, 0);
+    if (n <= 0) return std::wstring();
+    std::wstring w(static_cast<size_t>(n), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), &w[0], n);
+    return w;
+}
+
+inline HFONT createUiFont(bool bold = false) noexcept {
+    NONCLIENTMETRICSW ncm{};
+    ncm.cbSize = sizeof(NONCLIENTMETRICSW);
+    if (SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, sizeof(ncm), &ncm, 0)) {
+        LOGFONTW lf = ncm.lfMessageFont;
+        if (bold) lf.lfWeight = FW_SEMIBOLD;
+        lf.lfQuality = CLEARTYPE_QUALITY;
+        return CreateFontIndirectW(&lf);
+    }
+    return nullptr;
+}
+
+inline void fillSolid(HDC hdc, const RECT &rc, COLORREF col) noexcept {
+    HBRUSH br = CreateSolidBrush(col);
+    FillRect(hdc, &rc, br);
+    DeleteObject(br);
+}
+
+inline void drawDarkMenuBarNc(HWND hwnd) noexcept {
+    HMENU hMenu = GetMenu(hwnd);
+    if (!hMenu) return;
+    MENUBARINFO mbi{};
+    mbi.cbSize = sizeof(MENUBARINFO);
+    if (!GetMenuBarInfo(hwnd, static_cast<LONG>(0xFFFFFFFDu) /* OBJID_MENU */, 0, &mbi)) return;
+    RECT rcWin{};
+    GetWindowRect(hwnd, &rcWin);
+    RECT rcBar = mbi.rcBar;
+    OffsetRect(&rcBar, -rcWin.left, -rcWin.top);
+    HDC hdc = GetWindowDC(hwnd);
+    if (!hdc) return;
+
+    RECT rcFull = rcBar;
+    rcFull.bottom += 1;
+    fillSolid(hdc, rcFull, kBgWindow);
+
+    HFONT font = createUiFont(false);
+    HGDIOBJ oldFont = font ? SelectObject(hdc, font) : nullptr;
+    SetBkMode(hdc, TRANSPARENT);
+    SetTextColor(hdc, kText);
+
+    int itemCount = GetMenuItemCount(hMenu);
+    for (int i = 0; i < itemCount; ++i) {
+        MENUBARINFO itemMbi{};
+        itemMbi.cbSize = sizeof(MENUBARINFO);
+        if (!GetMenuBarInfo(hwnd, static_cast<LONG>(0xFFFFFFFDu), static_cast<LONG>(i + 1), &itemMbi)) continue;
+        RECT rcItem = itemMbi.rcBar;
+        OffsetRect(&rcItem, -rcWin.left, -rcWin.top);
+        wchar_t buf[256] = {};
+        MENUITEMINFOW mii{};
+        mii.cbSize = sizeof(MENUITEMINFOW);
+        mii.fMask = MIIM_STRING | MIIM_STATE;
+        mii.dwTypeData = buf;
+        mii.cch = 255;
+        if (!GetMenuItemInfoW(hMenu, static_cast<UINT>(i), TRUE, &mii)) continue;
+        bool disabled = (mii.fState & (MFS_DISABLED | MFS_GRAYED)) != 0;
+        SetTextColor(hdc, disabled ? kTextMuted : kText);
+        DrawTextW(hdc, buf, -1, &rcItem, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_HIDEPREFIX);
+    }
+
+    RECT rcLine{rcBar.left, rcBar.bottom, rcBar.right, rcBar.bottom + 1};
+    fillSolid(hdc, rcLine, kBorder);
+
+    if (oldFont) SelectObject(hdc, oldFont);
+    if (font) DeleteObject(font);
+    ReleaseDC(hwnd, hdc);
+}
+
+inline LRESULT CALLBACK formProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp,
+                                 UINT_PTR id, DWORD_PTR ref) {
+    (void)ref;
+    const auto &cc = ComCtlApi::get();
+    switch (msg) {
+    case kWmUahDrawMenu: {
+        auto *pUDM = reinterpret_cast<UahMenu *>(lp);
+        if (pUDM && pUDM->hdc) {
+            MENUBARINFO mbi{};
+            mbi.cbSize = sizeof(MENUBARINFO);
+            if (GetMenuBarInfo(hwnd, static_cast<LONG>(0xFFFFFFFDu), 0, &mbi)) {
+                RECT rcWin{};
+                GetWindowRect(hwnd, &rcWin);
+                RECT rcBar = mbi.rcBar;
+                OffsetRect(&rcBar, -rcWin.left, -rcWin.top);
+                rcBar.bottom += 1;
+                fillSolid(pUDM->hdc, rcBar, kBgWindow);
+            }
+            return 0;
+        }
+        break;
+    }
+    case kWmUahDrawMenuItem: {
+        auto *pUDMI = reinterpret_cast<UahDrawMenuItem *>(lp);
+        if (pUDMI && pUDMI->um.hdc) {
+            wchar_t buf[256] = {};
+            MENUITEMINFOW mii{};
+            mii.cbSize = sizeof(MENUITEMINFOW);
+            mii.fMask = MIIM_STRING;
+            mii.dwTypeData = buf;
+            mii.cch = 255;
+            GetMenuItemInfoW(pUDMI->um.hmenu, static_cast<UINT>(pUDMI->umi.iPosition), TRUE, &mii);
+
+            bool hot = (pUDMI->dis.itemState & (ODS_HOTLIGHT | ODS_SELECTED)) != 0;
+            bool disabled = (pUDMI->dis.itemState & (ODS_DISABLED | ODS_INACTIVE | ODS_GRAYED)) != 0;
+            fillSolid(pUDMI->um.hdc, pUDMI->dis.rcItem, hot ? kBgHover : kBgWindow);
+
+            HFONT font = createUiFont(false);
+            HGDIOBJ oldFont = font ? SelectObject(pUDMI->um.hdc, font) : nullptr;
+            SetBkMode(pUDMI->um.hdc, TRANSPARENT);
+            SetTextColor(pUDMI->um.hdc, disabled ? kTextMuted : kText);
+            DWORD dtFlags = DT_CENTER | DT_VCENTER | DT_SINGLELINE;
+            if (pUDMI->dis.itemState & ODS_NOACCEL) dtFlags |= DT_HIDEPREFIX;
+            DrawTextW(pUDMI->um.hdc, buf, -1, &pUDMI->dis.rcItem, dtFlags);
+            if (oldFont) SelectObject(pUDMI->um.hdc, oldFont);
+            if (font) DeleteObject(font);
+            return 0;
+        }
+        break;
+    }
+    case WM_NCPAINT:
+    case WM_NCACTIVATE: {
+        LRESULT r = cc.defProc(hwnd, msg, wp, lp);
+        drawDarkMenuBarNc(hwnd);
+        return r;
+    }
+    case WM_NCDESTROY:
+        if (cc.remove) cc.remove(hwnd, &formProc, id);
+        break;
+    default:
+        break;
+    }
+    return cc.defProc(hwnd, msg, wp, lp);
+}
+
+inline LRESULT CALLBACK toolBarProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp,
+                                    UINT_PTR id, DWORD_PTR ref) {
+    const auto &cc = ComCtlApi::get();
+    LazHandle tb = reinterpret_cast<LazHandle>(ref);
+    switch (msg) {
+    case WM_ERASEBKGND:
+        return 1;
+    case WM_MOUSEMOVE: {
+        TRACKMOUSEEVENT tme{};
+        tme.cbSize = sizeof(tme);
+        tme.dwFlags = TME_LEAVE;
+        tme.hwndTrack = hwnd;
+        TrackMouseEvent(&tme);
+        InvalidateRect(hwnd, nullptr, FALSE);
+        break;
+    }
+    case WM_MOUSELEAVE:
+    case WM_LBUTTONDOWN:
+    case WM_LBUTTONUP:
+        InvalidateRect(hwnd, nullptr, FALSE);
+        break;
+    case WM_PAINT: {
+        PAINTSTRUCT ps{};
+        HDC hdc = BeginPaint(hwnd, &ps);
+        RECT rc{};
+        GetClientRect(hwnd, &rc);
+        int w = rc.right - rc.left;
+        int h = rc.bottom - rc.top;
+        if (hdc && w > 0 && h > 0) {
+            HDC memDc = CreateCompatibleDC(hdc);
+            HBITMAP bmp = CreateCompatibleBitmap(hdc, w, h);
+            HGDIOBJ oldBmp = SelectObject(memDc, bmp);
+
+            fillSolid(memDc, rc, kBgWindow);
+            RECT divRc{0, h - 1, w, h};
+            fillSolid(memDc, divRc, kBorder);
+
+            POINT pt{-10000, -10000};
+            GetCursorPos(&pt);
+            ScreenToClient(hwnd, &pt);
+            bool lDown = (GetKeyState(VK_LBUTTON) & 0x8000) != 0;
+
+            HFONT font = createUiFont(false);
+            HGDIOBJ oldFont = font ? SelectObject(memDc, font) : nullptr;
+            SetBkMode(memDc, TRANSPARENT);
+
+            if (tb) {
+                int32_t cnt = LAZ_INVOKE(laz_control_count, tb);
+                for (int32_t i = 0; i < cnt; ++i) {
+                    LazHandle btn = LAZ_INVOKE(laz_control_at, tb, i);
+                    if (!btn) continue;
+                    int64_t vis = 1;
+                    if (LAZ_INVOKE(laz_prop_get_int, btn, "Visible", &vis) == LAZ_OK && vis == 0) continue;
+                    int32_t bx = 0, by = 0, bw = 0, bh = 0;
+                    LAZ_INVOKE(laz_get_bounds, btn, &bx, &by, &bw, &bh);
+                    if (bw <= 0 || bh <= 0) continue;
+                    std::string cap = copyStr(LAZ_INVOKE(laz_prop_get_str, btn, "Caption"));
+                    int64_t styleVal = 0;
+                    LAZ_INVOKE(laz_prop_get_int, btn, "Style", &styleVal);
+                    if (styleVal == LAZ_TBS_SEPARATOR || styleVal == LAZ_TBS_DIVIDER || (cap.empty() && bw <= 12)) {
+                        int sx = bx + bw / 2;
+                        RECT sepRc{sx, by + 5, sx + 1, by + bh - 5};
+                        fillSolid(memDc, sepRc, kBorder);
+                        continue;
+                    }
+                    int64_t en = 1;
+                    LAZ_INVOKE(laz_prop_get_int, btn, "Enabled", &en);
+                    RECT brc{bx + 2, by + 2, bx + bw - 2, by + bh - 2};
+                    bool hover = (en != 0) && PtInRect(&brc, pt);
+                    if (hover) {
+                        HBRUSH pillBr = CreateSolidBrush(lDown ? kBgPressed : kBgHover);
+                        HPEN pillPen = CreatePen(PS_SOLID, 1, kBorder);
+                        HGDIOBJ oldBr = SelectObject(memDc, pillBr);
+                        HGDIOBJ oldPen = SelectObject(memDc, pillPen);
+                        RoundRect(memDc, brc.left, brc.top, brc.right, brc.bottom, 6, 6);
+                        SelectObject(memDc, oldPen);
+                        SelectObject(memDc, oldBr);
+                        DeleteObject(pillPen);
+                        DeleteObject(pillBr);
+                    }
+                    std::wstring wcap = utf8ToWide(cap);
+                    SetTextColor(memDc, en ? kText : kTextMuted);
+                    DrawTextW(memDc, wcap.c_str(), -1, &brc, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+                }
+            }
+
+            if (oldFont) SelectObject(memDc, oldFont);
+            if (font) DeleteObject(font);
+            BitBlt(hdc, 0, 0, w, h, memDc, 0, 0, SRCCOPY);
+            SelectObject(memDc, oldBmp);
+            DeleteObject(bmp);
+            DeleteDC(memDc);
+        }
+        EndPaint(hwnd, &ps);
+        return 0;
+    }
+    case WM_NCDESTROY:
+        if (cc.remove) cc.remove(hwnd, &toolBarProc, id);
+        break;
+    default:
+        break;
+    }
+    return cc.defProc(hwnd, msg, wp, lp);
+}
+
+inline LRESULT CALLBACK pageControlProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp,
+                                        UINT_PTR id, DWORD_PTR ref) {
+    (void)ref;
+    const auto &cc = ComCtlApi::get();
+    switch (msg) {
+    case WM_ERASEBKGND:
+        return 1;
+    case WM_MOUSEMOVE: {
+        TRACKMOUSEEVENT tme{};
+        tme.cbSize = sizeof(tme);
+        tme.dwFlags = TME_LEAVE;
+        tme.hwndTrack = hwnd;
+        TrackMouseEvent(&tme);
+        InvalidateRect(hwnd, nullptr, FALSE);
+        break;
+    }
+    case WM_MOUSELEAVE:
+        InvalidateRect(hwnd, nullptr, FALSE);
+        break;
+    case WM_PAINT: {
+        PAINTSTRUCT ps{};
+        HDC hdc = BeginPaint(hwnd, &ps);
+        RECT rc{};
+        GetClientRect(hwnd, &rc);
+        int w = rc.right - rc.left;
+        int h = rc.bottom - rc.top;
+        if (hdc && w > 0 && h > 0) {
+            HDC memDc = CreateCompatibleDC(hdc);
+            HBITMAP bmp = CreateCompatibleBitmap(hdc, w, h);
+            HGDIOBJ oldBmp = SelectObject(memDc, bmp);
+
+            fillSolid(memDc, rc, kBgWindow);
+
+            RECT paneRc = rc;
+            SendMessageW(hwnd, kTcmAdjustRect, FALSE, reinterpret_cast<LPARAM>(&paneRc));
+            RECT borderRc{rc.left, paneRc.top - 2, rc.right, rc.bottom};
+            if (borderRc.top < 0) borderRc.top = 0;
+
+            fillSolid(memDc, borderRc, kBgSurface);
+            HPEN bPen = CreatePen(PS_SOLID, 1, kBorder);
+            HGDIOBJ oldPen = SelectObject(memDc, bPen);
+            HGDIOBJ oldBr = SelectObject(memDc, GetStockObject(NULL_BRUSH));
+            Rectangle(memDc, borderRc.left, borderRc.top, borderRc.right, borderRc.bottom);
+            SelectObject(memDc, oldBr);
+            SelectObject(memDc, oldPen);
+            DeleteObject(bPen);
+
+            POINT pt{-10000, -10000};
+            GetCursorPos(&pt);
+            ScreenToClient(hwnd, &pt);
+
+            int count = static_cast<int>(SendMessageW(hwnd, kTcmGetItemCount, 0, 0));
+            int curSel = static_cast<int>(SendMessageW(hwnd, kTcmGetCurSel, 0, 0));
+            HFONT normFont = createUiFont(false);
+            HFONT boldFont = createUiFont(true);
+            SetBkMode(memDc, TRANSPARENT);
+
+            for (int i = 0; i < count; ++i) {
+                RECT trc{};
+                if (!SendMessageW(hwnd, kTcmGetItemRect, static_cast<WPARAM>(i), reinterpret_cast<LPARAM>(&trc))) continue;
+                bool active = (i == curSel);
+                bool hover = (!active) && PtInRect(&trc, pt);
+
+                RECT drawRc = trc;
+                if (active) {
+                    drawRc.top = (drawRc.top > 0) ? (drawRc.top - 1) : 0;
+                    drawRc.bottom = borderRc.top + 2;
+                    fillSolid(memDc, drawRc, kBgSurface);
+                    RECT accRc{drawRc.left, drawRc.top, drawRc.right, drawRc.top + 2};
+                    fillSolid(memDc, accRc, kAccent);
+                    RECT lEdge{drawRc.left, drawRc.top, drawRc.left + 1, borderRc.top + 1};
+                    RECT rEdge{drawRc.right - 1, drawRc.top, drawRc.right, borderRc.top + 1};
+                    fillSolid(memDc, lEdge, kBorder);
+                    fillSolid(memDc, rEdge, kBorder);
+                } else {
+                    drawRc.bottom = borderRc.top;
+                    fillSolid(memDc, drawRc, hover ? kBgHover : kBgWindow);
+                    RECT sepRc{drawRc.right - 1, drawRc.top + 5, drawRc.right, drawRc.bottom - 5};
+                    fillSolid(memDc, sepRc, kBorder);
+                }
+
+                wchar_t txt[256] = {};
+                TcItemW item{};
+                item.mask = kTcifText;
+                item.pszText = txt;
+                item.cchTextMax = 255;
+                SendMessageW(hwnd, kTcmGetItemW, static_cast<WPARAM>(i), reinterpret_cast<LPARAM>(&item));
+
+                HFONT useFont = (active && boldFont) ? boldFont : normFont;
+                HGDIOBJ oldFont = useFont ? SelectObject(memDc, useFont) : nullptr;
+                SetTextColor(memDc, active ? kText : kTextMuted);
+                RECT textRc{drawRc.left + 4, drawRc.top + (active ? 3 : 1), drawRc.right - 4, borderRc.top};
+                DrawTextW(memDc, txt, -1, &textRc, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+                if (oldFont) SelectObject(memDc, oldFont);
+            }
+
+            if (boldFont) DeleteObject(boldFont);
+            if (normFont) DeleteObject(normFont);
+            BitBlt(hdc, 0, 0, w, h, memDc, 0, 0, SRCCOPY);
+            SelectObject(memDc, oldBmp);
+            DeleteObject(bmp);
+            DeleteDC(memDc);
+        }
+        EndPaint(hwnd, &ps);
+        return 0;
+    }
+    case WM_NCDESTROY:
+        if (cc.remove) cc.remove(hwnd, &pageControlProc, id);
+        break;
+    default:
+        break;
+    }
+    return cc.defProc(hwnd, msg, wp, lp);
+}
+
+inline LRESULT CALLBACK statusBarProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp,
+                                      UINT_PTR id, DWORD_PTR ref) {
+    (void)ref;
+    const auto &cc = ComCtlApi::get();
+    switch (msg) {
+    case WM_ERASEBKGND:
+        return 1;
+    case WM_PAINT: {
+        PAINTSTRUCT ps{};
+        HDC hdc = BeginPaint(hwnd, &ps);
+        RECT rc{};
+        GetClientRect(hwnd, &rc);
+        int w = rc.right - rc.left;
+        int h = rc.bottom - rc.top;
+        if (hdc && w > 0 && h > 0) {
+            HDC memDc = CreateCompatibleDC(hdc);
+            HBITMAP bmp = CreateCompatibleBitmap(hdc, w, h);
+            HGDIOBJ oldBmp = SelectObject(memDc, bmp);
+
+            // Let LCL's TWin32WSStatusBar.DoUpdate flush pending panel texts/widths into msctls_statusbar32.
+            cc.defProc(hwnd, WM_PAINT, reinterpret_cast<WPARAM>(memDc), 0);
+
+            fillSolid(memDc, rc, kBgWindow);
+            RECT topLine{0, 0, w, 1};
+            fillSolid(memDc, topLine, kBorder);
+
+            HFONT font = createUiFont(false);
+            HGDIOBJ oldFont = font ? SelectObject(memDc, font) : nullptr;
+            SetBkMode(memDc, TRANSPARENT);
+            SetTextColor(memDc, kTextMuted);
+
+            BOOL simple = static_cast<BOOL>(SendMessageW(hwnd, kSbIsSimple, 0, 0));
+            if (simple) {
+                LRESULT len = SendMessageW(hwnd, kSbGetTextLenW, 255, 0) & 0xFFFF;
+                std::wstring txt(static_cast<size_t>(len + 1), L'\0');
+                SendMessageW(hwnd, kSbGetTextW, 255, reinterpret_cast<LPARAM>(txt.data()));
+                RECT trc{8, 1, w - 8, h};
+                DrawTextW(memDc, txt.c_str(), -1, &trc, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+            } else {
+                int parts = static_cast<int>(SendMessageW(hwnd, kSbGetParts, 0, 0));
+                for (int i = 0; i < parts; ++i) {
+                    RECT prc{};
+                    if (!SendMessageW(hwnd, kSbGetRect, static_cast<WPARAM>(i), reinterpret_cast<LPARAM>(&prc))) continue;
+                    LRESULT len = SendMessageW(hwnd, kSbGetTextLenW, static_cast<WPARAM>(i), 0) & 0xFFFF;
+                    std::wstring txt(static_cast<size_t>(len + 1), L'\0');
+                    SendMessageW(hwnd, kSbGetTextW, static_cast<WPARAM>(i), reinterpret_cast<LPARAM>(txt.data()));
+                    RECT trc{prc.left + 8, prc.top + 1, prc.right - 6, prc.bottom};
+                    DrawTextW(memDc, txt.c_str(), -1, &trc, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+                    if (i > 0) {
+                        RECT divRc{prc.left, 4, prc.left + 1, h - 4};
+                        fillSolid(memDc, divRc, kBorder);
+                    }
+                }
+            }
+
+            if (oldFont) SelectObject(memDc, oldFont);
+            if (font) DeleteObject(font);
+            BitBlt(hdc, 0, 0, w, h, memDc, 0, 0, SRCCOPY);
+            SelectObject(memDc, oldBmp);
+            DeleteObject(bmp);
+            DeleteDC(memDc);
+        }
+        EndPaint(hwnd, &ps);
+        return 0;
+    }
+    case WM_NCDESTROY:
+        if (cc.remove) cc.remove(hwnd, &statusBarProc, id);
+        break;
+    default:
+        break;
+    }
+    return cc.defProc(hwnd, msg, wp, lp);
+}
+
+inline LRESULT CALLBACK darkBorderProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp,
+                                       UINT_PTR id, DWORD_PTR ref) {
+    (void)ref;
+    const auto &cc = ComCtlApi::get();
+    switch (msg) {
+    case WM_NCPAINT: {
+        LRESULT r = cc.defProc(hwnd, msg, wp, lp);
+        HDC hdc = GetWindowDC(hwnd);
+        if (hdc) {
+            RECT rc{};
+            GetWindowRect(hwnd, &rc);
+            int w = rc.right - rc.left;
+            int h = rc.bottom - rc.top;
+            if (w > 2 && h > 2) {
+                HGDIOBJ oldBr = SelectObject(hdc, GetStockObject(NULL_BRUSH));
+                HPEN outerPen = CreatePen(PS_SOLID, 1, kBorder);
+                HGDIOBJ oldPen = SelectObject(hdc, outerPen);
+                Rectangle(hdc, 0, 0, w, h);
+                HPEN innerPen = CreatePen(PS_SOLID, 1, kBgEditor);
+                SelectObject(hdc, innerPen);
+                Rectangle(hdc, 1, 1, w - 1, h - 1);
+                SelectObject(hdc, oldPen);
+                SelectObject(hdc, oldBr);
+                DeleteObject(outerPen);
+                DeleteObject(innerPen);
+                LONG style = GetWindowLongW(hwnd, GWL_STYLE);
+                if ((style & WS_HSCROLL) && (style & WS_VSCROLL)) {
+                    int vsW = GetSystemMetrics(SM_CXVSCROLL);
+                    int hsH = GetSystemMetrics(SM_CYHSCROLL);
+                    RECT corner{w - vsW - 2, h - hsH - 2, w - 1, h - 1};
+                    if (corner.left > 0 && corner.top > 0) {
+                        fillSolid(hdc, corner, kBgEditor);
+                    }
+                }
+            }
+            ReleaseDC(hwnd, hdc);
+        }
+        return r;
+    }
+    case WM_NCDESTROY:
+        if (cc.remove) cc.remove(hwnd, &darkBorderProc, id);
+        break;
+    default:
+        break;
+    }
+    return cc.defProc(hwnd, msg, wp, lp);
+}
+
+inline LRESULT CALLBACK splitterProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp,
+                                     UINT_PTR id, DWORD_PTR ref) {
+    (void)ref;
+    const auto &cc = ComCtlApi::get();
+    switch (msg) {
+    case WM_ERASEBKGND:
+        return 1;
+    case WM_PAINT: {
+        PAINTSTRUCT ps{};
+        HDC hdc = BeginPaint(hwnd, &ps);
+        RECT rc{};
+        GetClientRect(hwnd, &rc);
+        if (hdc) {
+            fillSolid(hdc, rc, kBgWindow);
+            int w = rc.right - rc.left;
+            int h = rc.bottom - rc.top;
+            if (w >= h) {
+                int cy = h / 2;
+                int cx = w / 2;
+                RECT grip{cx - 12, cy, cx + 12, cy + 1};
+                fillSolid(hdc, grip, kBorder);
+            } else {
+                int cx = w / 2;
+                int cy = h / 2;
+                RECT grip{cx, cy - 12, cx + 1, cy + 12};
+                fillSolid(hdc, grip, kBorder);
+            }
+        }
+        EndPaint(hwnd, &ps);
+        return 0;
+    }
+    case WM_NCDESTROY:
+        if (cc.remove) cc.remove(hwnd, &splitterProc, id);
+        break;
+    default:
+        break;
+    }
+    return cc.defProc(hwnd, msg, wp, lp);
+}
+
+inline LRESULT CALLBACK headerProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp,
+                                   UINT_PTR id, DWORD_PTR ref) {
+    (void)ref;
+    const auto &cc = ComCtlApi::get();
+    switch (msg) {
+    case WM_ERASEBKGND:
+        return 1;
+    case WM_PAINT: {
+        PAINTSTRUCT ps{};
+        HDC hdc = BeginPaint(hwnd, &ps);
+        RECT rc{};
+        GetClientRect(hwnd, &rc);
+        int w = rc.right - rc.left;
+        int h = rc.bottom - rc.top;
+        if (hdc && w > 0 && h > 0) {
+            HDC memDc = CreateCompatibleDC(hdc);
+            HBITMAP bmp = CreateCompatibleBitmap(hdc, w, h);
+            HGDIOBJ oldBmp = SelectObject(memDc, bmp);
+
+            fillSolid(memDc, rc, kBgSurface);
+            RECT btm{0, h - 1, w, h};
+            fillSolid(memDc, btm, kBorder);
+
+            HFONT font = createUiFont(false);
+            HGDIOBJ oldFont = font ? SelectObject(memDc, font) : nullptr;
+            SetBkMode(memDc, TRANSPARENT);
+            SetTextColor(memDc, kText);
+
+            int cnt = static_cast<int>(SendMessageW(hwnd, kHdmGetItemCount, 0, 0));
+            for (int i = 0; i < cnt; ++i) {
+                RECT irc{};
+                if (!SendMessageW(hwnd, kHdmGetItemRect, static_cast<WPARAM>(i), reinterpret_cast<LPARAM>(&irc))) continue;
+                wchar_t txt[256] = {};
+                HdItemW hi{};
+                hi.mask = kHdiText | kHdiFormat;
+                hi.pszText = txt;
+                hi.cchTextMax = 255;
+                SendMessageW(hwnd, kHdmGetItemW, static_cast<WPARAM>(i), reinterpret_cast<LPARAM>(&hi));
+                RECT trc{irc.left + 8, irc.top, irc.right - 6, irc.bottom - 1};
+                DrawTextW(memDc, txt, -1, &trc, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+                RECT divRc{irc.right - 1, irc.top + 3, irc.right, irc.bottom - 4};
+                fillSolid(memDc, divRc, kBorder);
+            }
+
+            if (oldFont) SelectObject(memDc, oldFont);
+            if (font) DeleteObject(font);
+            BitBlt(hdc, 0, 0, w, h, memDc, 0, 0, SRCCOPY);
+            SelectObject(memDc, oldBmp);
+            DeleteObject(bmp);
+            DeleteDC(memDc);
+        }
+        EndPaint(hwnd, &ps);
+        return 0;
+    }
+    case WM_NCDESTROY:
+        if (cc.remove) cc.remove(hwnd, &headerProc, id);
+        break;
+    default:
+        break;
+    }
+    return cc.defProc(hwnd, msg, wp, lp);
+}
+
+inline LRESULT CALLBACK tabSheetProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp,
+                                     UINT_PTR id, DWORD_PTR ref) {
+    (void)ref;
+    const auto &cc = ComCtlApi::get();
+    switch (msg) {
+    case WM_ERASEBKGND: {
+        HDC hdc = reinterpret_cast<HDC>(wp);
+        if (hdc) {
+            RECT rc{};
+            GetClientRect(hwnd, &rc);
+            fillSolid(hdc, rc, kBgSurface);
+            return 1;
+        }
+        break;
+    }
+    case WM_PAINT: {
+        PAINTSTRUCT ps{};
+        HDC hdc = BeginPaint(hwnd, &ps);
+        if (hdc) {
+            fillSolid(hdc, ps.rcPaint, kBgSurface);
+        }
+        EndPaint(hwnd, &ps);
+        return 0;
+    }
+    case WM_PRINTCLIENT: {
+        HDC hdc = reinterpret_cast<HDC>(wp);
+        if (hdc) {
+            RECT rc{};
+            GetClientRect(hwnd, &rc);
+            fillSolid(hdc, rc, kBgSurface);
+        }
+        return 0;
+    }
+    case WM_NCDESTROY:
+        if (cc.remove) cc.remove(hwnd, &tabSheetProc, id);
+        break;
+    default:
+        break;
+    }
+    return cc.defProc(hwnd, msg, wp, lp);
+}
+
+inline LRESULT CALLBACK progressBarProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp,
+                                        UINT_PTR id, DWORD_PTR ref) {
+    (void)ref;
+    const auto &cc = ComCtlApi::get();
+    switch (msg) {
+    case WM_ERASEBKGND:
+        return 1;
+    case WM_PAINT: {
+        PAINTSTRUCT ps{};
+        HDC hdc = BeginPaint(hwnd, &ps);
+        RECT rc{};
+        GetClientRect(hwnd, &rc);
+        int w = rc.right - rc.left;
+        int h = rc.bottom - rc.top;
+        if (hdc && w > 0 && h > 0) {
+            HDC memDc = CreateCompatibleDC(hdc);
+            HBITMAP bmp = CreateCompatibleBitmap(hdc, w, h);
+            HGDIOBJ oldBmp = SelectObject(memDc, bmp);
+
+            fillSolid(memDc, rc, kBgWindow);
+            HBRUSH trackBr = CreateSolidBrush(kBgSurface);
+            HPEN trackPen = CreatePen(PS_SOLID, 1, kBorder);
+            HGDIOBJ oldBr = SelectObject(memDc, trackBr);
+            HGDIOBJ oldPen = SelectObject(memDc, trackPen);
+            RoundRect(memDc, 0, 0, w, h, 6, 6);
+            SelectObject(memDc, oldPen);
+            SelectObject(memDc, oldBr);
+            DeleteObject(trackPen);
+            DeleteObject(trackBr);
+
+            int minV = static_cast<int>(SendMessageW(hwnd, kPbmGetRange, TRUE, 0));
+            int maxV = static_cast<int>(SendMessageW(hwnd, kPbmGetRange, FALSE, 0));
+            int posV = static_cast<int>(SendMessageW(hwnd, kPbmGetPos, 0, 0));
+            if (maxV > minV && posV > minV) {
+                double frac = static_cast<double>(posV - minV) / static_cast<double>(maxV - minV);
+                if (frac > 1.0) frac = 1.0;
+                int fillW = static_cast<int>((w - 2) * frac);
+                if (fillW > 2) {
+                    HBRUSH fillBr = CreateSolidBrush(kAccent);
+                    HPEN fillPen = CreatePen(PS_SOLID, 1, kAccent);
+                    HGDIOBJ ob2 = SelectObject(memDc, fillBr);
+                    HGDIOBJ op2 = SelectObject(memDc, fillPen);
+                    RoundRect(memDc, 1, 1, 1 + fillW, h - 1, 5, 5);
+                    SelectObject(memDc, op2);
+                    SelectObject(memDc, ob2);
+                    DeleteObject(fillPen);
+                    DeleteObject(fillBr);
+                }
+            }
+
+            BitBlt(hdc, 0, 0, w, h, memDc, 0, 0, SRCCOPY);
+            SelectObject(memDc, oldBmp);
+            DeleteObject(bmp);
+            DeleteDC(memDc);
+        }
+        EndPaint(hwnd, &ps);
+        return 0;
+    }
+    case WM_NCDESTROY:
+        if (cc.remove) cc.remove(hwnd, &progressBarProc, id);
+        break;
+    default:
+        break;
+    }
+    return cc.defProc(hwnd, msg, wp, lp);
+}
+
+inline void setAppDarkMode(bool enable) noexcept {
+    const auto &ux = UxThemeApi::get();
+    if (ux.setPreferredAppMode) {
+        ux.setPreferredAppMode(enable ? 2 /* ForceDark */ : 0 /* Default */);
+    }
+    if (ux.flushMenuThemes) {
+        ux.flushMenuThemes();
+    }
+}
+
+inline void applyControlSubclass(HWND hwnd, const std::string &cls, LazHandle node, bool enable) noexcept {
+    if (!hwnd || !IsWindow(hwnd)) return;
+    const auto &cc = ComCtlApi::get();
+    const auto &ux = UxThemeApi::get();
+    if (ux.allowDarkForWindow) {
+        ux.allowDarkForWindow(hwnd, enable ? TRUE : FALSE);
+    }
+    if (ux.setWindowTheme) {
+        if (cls == "TComboBox" || cls == "TComboBoxEx" || cls == "TColorBox") {
+            ux.setWindowTheme(hwnd, enable ? L"DarkMode_CFD" : L"CFD", nullptr);
+        } else if (cls == "TGroupBox") {
+            ux.setWindowTheme(hwnd, enable ? L"" : nullptr, enable ? L"" : nullptr);
+        } else {
+            ux.setWindowTheme(hwnd, enable ? L"DarkMode_Explorer" : L"Explorer", nullptr);
+        }
+    }
+
+    if (!cc.set || !cc.remove) return;
+
+    auto setOrRemove = [&](SubclassProcFn proc, UINT_PTR subId, DWORD_PTR ref = 0) {
+        if (enable) {
+            cc.set(hwnd, proc, subId, ref);
+        } else {
+            cc.remove(hwnd, proc, subId);
+        }
+    };
+
+    if (cls == "TForm") {
+        setOrRemove(&formProc, kSubForm);
+    } else if (cls == "TToolBar") {
+        setOrRemove(&toolBarProc, kSubToolBar, reinterpret_cast<DWORD_PTR>(node));
+    } else if (cls == "TPageControl" || cls == "TTabControl") {
+        setOrRemove(&pageControlProc, kSubPageControl);
+        SendMessageW(hwnd, 0x132Bu /* TCM_SETPADDING */, 0,
+                     enable ? MAKELPARAM(12, 5) : MAKELPARAM(6, 3));
+        SendMessageW(hwnd, 0x1329u /* TCM_SETITEMSIZE */, 0,
+                     enable ? MAKELPARAM(0, 28) : MAKELPARAM(0, 0));
+        SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    } else if (cls == "TTabSheet") {
+        setOrRemove(&tabSheetProc, kSubTabSheet);
+    } else if (cls == "TStatusBar") {
+        setOrRemove(&statusBarProc, kSubStatusBar);
+    } else if (cls == "TSplitter") {
+        setOrRemove(&splitterProc, kSubSplitter);
+    } else if (cls == "TProgressBar") {
+        setOrRemove(&progressBarProc, kSubProgressBar);
+    } else if (cls == "TTreeView" || cls == "TShellTreeView" || cls == "TMemo" || cls == "TEdit" ||
+               cls == "TLabeledEdit" || cls == "TMaskEdit" || cls == "TListBox" || cls == "TCheckListBox" ||
+               cls == "TStringGrid" || cls == "TDrawGrid" || cls == "TValueListEditor" ||
+               cls == "TListView" || cls == "TShellListView") {
+        setOrRemove(&darkBorderProc, kSubDarkBorder);
+        if (cls == "TListView" || cls == "TShellListView") {
+            if (enable) {
+                SendMessageW(hwnd, kLvmSetBkColor, 0, static_cast<LPARAM>(kBgEditor));
+                SendMessageW(hwnd, kLvmSetTextBkColor, 0, static_cast<LPARAM>(kBgEditor));
+                SendMessageW(hwnd, kLvmSetTextColor, 0, static_cast<LPARAM>(kText));
+            } else {
+                SendMessageW(hwnd, kLvmSetBkColor, 0, static_cast<LPARAM>(GetSysColor(COLOR_WINDOW)));
+                SendMessageW(hwnd, kLvmSetTextBkColor, 0, static_cast<LPARAM>(GetSysColor(COLOR_WINDOW)));
+                SendMessageW(hwnd, kLvmSetTextColor, 0, static_cast<LPARAM>(GetSysColor(COLOR_WINDOWTEXT)));
+            }
+            HWND hdr = reinterpret_cast<HWND>(SendMessageW(hwnd, kLvmGetHeader, 0, 0));
+            if (hdr && IsWindow(hdr)) {
+                if (enable) cc.set(hdr, &headerProc, kSubHeader, 0);
+                else cc.remove(hdr, &headerProc, kSubHeader);
+            }
+        }
+    }
+}
+
+} // namespace win32dark
+} // namespace detail
+#endif
+
 // ============================================================================
 // Form & Application
 // ============================================================================
@@ -1096,8 +2040,10 @@ public:
                     if (FAILED(setAttr(wnd, 20u /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &on, sizeof(on)))) {
                         setAttr(wnd, 19u /* Win10 1809/1903 fallback */, &on, sizeof(on));
                     }
-                    DWORD capColor = enable ? 0x00242020u : 0xFFFFFFFFu /* DWMWA_COLOR_DEFAULT */;
+                    DWORD capColor = enable ? 0x0026201Eu : 0xFFFFFFFFu /* DWMWA_COLOR_DEFAULT */;
                     setAttr(wnd, 35u /* DWMWA_CAPTION_COLOR */, &capColor, sizeof(capColor));
+                    DWORD borderColor = enable ? 0x004C3F3Au : 0xFFFFFFFFu /* DWMWA_COLOR_DEFAULT */;
+                    setAttr(wnd, 34u /* DWMWA_BORDER_COLOR */, &borderColor, sizeof(borderColor));
                 }
             }
             SetWindowPos(wnd, nullptr, 0, 0, 0, 0,
@@ -1110,21 +2056,50 @@ public:
     }
 
     // Applies a coordinated dark (or restored system light) theme across this Form and
-    // its child control tree, including Win10/11 dark title bar and DarkMode_Explorer scrollbars.
+    // its child control tree: native Win32 dark chrome on Windows, Qt5/Qt6 dark stylesheet
+    // on Linux, and Apple Dark Aqua NSAppearance on macOS Cocoa.
     Form &applyDarkTheme(bool enable = true) {
-        darkTitleBar(enable);
-        const uint32_t bgPanel   = enable ? colorRgb(32, 33, 38)  : 0x20000000u /* clDefault */;
-        const uint32_t bgInput   = enable ? colorRgb(24, 25, 30)  : 0x20000000u /* clDefault */;
-        const uint32_t bgFixed   = enable ? colorRgb(46, 48, 56)  : 0x20000000u /* clDefault */;
-        const uint32_t fgText    = enable ? colorRgb(234, 236, 242) : 0x20000000u /* clDefault */;
-
 #ifdef _WIN32
-        using SetThemeFn = HRESULT (WINAPI *)(HWND, LPCWSTR, LPCWSTR);
-        SetThemeFn setTheme = nullptr;
-        HMODULE ux = GetModuleHandleA("uxtheme.dll");
-        if (!ux) ux = LoadLibraryA("uxtheme.dll");
-        if (ux) setTheme = reinterpret_cast<SetThemeFn>(reinterpret_cast<void *>(GetProcAddress(ux, "SetWindowTheme")));
+        detail::win32dark::setAppDarkMode(enable);
+#else
+        LAZ_INVOKE(laz_prop_set_str, nullptr, "__laz_dark_theme", enable ? "1" : "0");
 #endif
+        darkTitleBar(enable);
+#ifdef __APPLE__
+        // macOS Cocoa NSAppearanceNameDarkAqua natively themes all system controls;
+        // only synchronize custom-drawn LCL grid/tree colors to match Dark Aqua.
+        const uint32_t bgInput   = enable ? colorRgb(30, 32, 38)    : 0x20000000u /* clDefault */;
+        const uint32_t bgSurface = enable ? colorRgb(44, 46, 54)    : 0x20000000u /* clDefault */;
+        const uint32_t fgText    = enable ? colorRgb(236, 238, 244) : 0x20000000u /* clDefault */;
+        auto styleCocoa = [&](auto &&selfRef, LazHandle node) -> void {
+            if (!node) return;
+            std::string cls = detail::copyStr(LAZ_INVOKE(laz_class_name, node));
+            if (cls == "TToolBar") {
+                if (LAZ_INVOKE(laz_prop_exists, node, "EdgeBorders")) {
+                    LAZ_INVOKE(laz_prop_set_str, node, "EdgeBorders", enable ? "[]" : "[ebTop]");
+                }
+            }
+            if (cls == "TStringGrid" || cls == "TDrawGrid" || cls == "TValueListEditor") {
+                if (LAZ_INVOKE(laz_prop_exists, node, "Color")) LAZ_INVOKE(laz_prop_set_int, node, "Color", bgInput);
+                if (LAZ_INVOKE(laz_prop_exists, node, "FixedColor")) LAZ_INVOKE(laz_prop_set_int, node, "FixedColor", bgSurface);
+                if (LAZ_INVOKE(laz_prop_exists, node, "GridLineColor")) LAZ_INVOKE(laz_prop_set_int, node, "GridLineColor", enable ? colorRgb(64, 68, 78) : 0x20000000u);
+                if (LAZ_INVOKE(laz_prop_exists, node, "Font.Color")) LAZ_INVOKE(laz_prop_set_int, node, "Font.Color", fgText);
+                if (LAZ_INVOKE(laz_prop_exists, node, "TitleFont.Color")) LAZ_INVOKE(laz_prop_set_int, node, "TitleFont.Color", fgText);
+                if (LAZ_INVOKE(laz_prop_exists, node, "Flat")) LAZ_INVOKE(laz_prop_set_int, node, "Flat", enable ? 1 : 0);
+            }
+            if (LAZ_INVOKE(laz_inherits_from, node, "TWinControl")) {
+                int32_t n = LAZ_INVOKE(laz_control_count, node);
+                for (int32_t i = 0; i < n; ++i) selfRef(selfRef, LAZ_INVOKE(laz_control_at, node, i));
+            }
+        };
+        styleCocoa(styleCocoa, h_);
+        invalidate();
+        return *this;
+#endif
+        const uint32_t bgWindow  = enable ? colorRgb(30, 32, 38)    : 0x20000000u /* clDefault */;
+        const uint32_t bgSurface = enable ? colorRgb(38, 41, 49)    : 0x20000000u /* clDefault */;
+        const uint32_t bgInput   = enable ? colorRgb(24, 26, 32)    : 0x20000000u /* clDefault */;
+        const uint32_t fgText    = enable ? colorRgb(228, 231, 238) : 0x20000000u /* clDefault */;
 
         auto styleTree = [&](auto &&selfRef, LazHandle node) -> void {
             if (!node) return;
@@ -1132,35 +2107,35 @@ public:
             bool isInput = (cls == "TEdit" || cls == "TMemo" || cls == "TComboBox" || cls == "TListBox" ||
                             cls == "TCheckListBox" || cls == "TSpinEdit" || cls == "TFloatSpinEdit" ||
                             cls == "TLabeledEdit" || cls == "TMaskEdit" || cls == "TTreeView" ||
-                            cls == "TListView" || cls == "TStringGrid" || cls == "TValueListEditor");
-            bool isContainer = (cls == "TForm" || cls == "TFrame" || cls == "TPanel" || cls == "TGroupBox" ||
-                                cls == "TScrollBox" || cls == "TTabSheet" || cls == "TPageControl" ||
-                                cls == "TRadioGroup" || cls == "TCheckGroup");
+                            cls == "TShellTreeView" || cls == "TListView" || cls == "TShellListView" ||
+                            cls == "TStringGrid" || cls == "TDrawGrid" || cls == "TValueListEditor");
+            bool isSurface = (cls == "TTabSheet" || cls == "TGroupBox");
+            bool isWindow  = (cls == "TForm" || cls == "TFrame" || cls == "TPanel" || cls == "TScrollBox" ||
+                              cls == "TPageControl" || cls == "TTabControl" || cls == "TRadioGroup" ||
+                              cls == "TCheckGroup" || cls == "TToolBar" || cls == "TSplitter" ||
+                              cls == "TStatusBar");
 
-            if (isInput || isContainer) {
+            if (isInput || isSurface || isWindow) {
                 if (LAZ_INVOKE(laz_prop_exists, node, "Color")) {
-                    LAZ_INVOKE(laz_prop_set_int, node, "Color", isInput ? bgInput : bgPanel);
+                    uint32_t col = isInput ? bgInput : (isSurface ? bgSurface : bgWindow);
+                    LAZ_INVOKE(laz_prop_set_int, node, "Color", col);
                 }
-            } else if (cls == "TToolBar" && LAZ_INVOKE(laz_prop_exists, node, "Color")) {
-                // Win32 ComCtl32 ToolBar buttons draw black themed text; keep a readable toolbar surface.
-                LAZ_INVOKE(laz_prop_set_int, node, "Color", enable ? kColorBtnFace : 0x20000000u);
             }
-            if (cls != "TToolBar" && cls != "TToolButton" && cls != "TStatusBar" &&
-                LAZ_INVOKE(laz_prop_exists, node, "Font.Color")) {
+            if (LAZ_INVOKE(laz_prop_exists, node, "Font.Color")) {
                 LAZ_INVOKE(laz_prop_set_int, node, "Font.Color", fgText);
             }
-            if (cls == "TTreeView") {
+            if (cls == "TTreeView" || cls == "TShellTreeView") {
                 if (LAZ_INVOKE(laz_prop_exists, node, "BackgroundColor")) {
                     LAZ_INVOKE(laz_prop_set_int, node, "BackgroundColor", bgInput);
                 }
                 if (LAZ_INVOKE(laz_prop_exists, node, "TreeLineColor")) {
-                    LAZ_INVOKE(laz_prop_set_int, node, "TreeLineColor", enable ? colorRgb(110, 116, 130) : 0x20000000u);
+                    LAZ_INVOKE(laz_prop_set_int, node, "TreeLineColor", enable ? colorRgb(72, 78, 94) : 0x20000000u);
                 }
                 if (LAZ_INVOKE(laz_prop_exists, node, "ExpandSignColor")) {
-                    LAZ_INVOKE(laz_prop_set_int, node, "ExpandSignColor", enable ? colorRgb(170, 176, 190) : 0x20000000u);
+                    LAZ_INVOKE(laz_prop_set_int, node, "ExpandSignColor", enable ? colorRgb(158, 165, 180) : 0x20000000u);
                 }
                 if (LAZ_INVOKE(laz_prop_exists, node, "SelectionColor")) {
-                    LAZ_INVOKE(laz_prop_set_int, node, "SelectionColor", enable ? colorRgb(46, 92, 152) : 0x20000000u);
+                    LAZ_INVOKE(laz_prop_set_int, node, "SelectionColor", enable ? colorRgb(45, 92, 156) : 0x20000000u);
                 }
                 if (LAZ_INVOKE(laz_prop_exists, node, "Options")) {
                     std::string opts = detail::copyStr(LAZ_INVOKE(laz_prop_get_str, node, "Options"));
@@ -1180,18 +2155,32 @@ public:
                     }
                 }
             }
-            if (cls == "TStringGrid" || cls == "TValueListEditor") {
+            if (cls == "TToolBar") {
+                if (LAZ_INVOKE(laz_prop_exists, node, "EdgeBorders")) {
+                    LAZ_INVOKE(laz_prop_set_str, node, "EdgeBorders", enable ? "[]" : "[ebTop]");
+                }
+            }
+            if (cls == "TStringGrid" || cls == "TDrawGrid" || cls == "TValueListEditor") {
                 if (LAZ_INVOKE(laz_prop_exists, node, "FixedColor")) {
-                    LAZ_INVOKE(laz_prop_set_int, node, "FixedColor", bgFixed);
+                    LAZ_INVOKE(laz_prop_set_int, node, "FixedColor", bgSurface);
                 }
                 if (LAZ_INVOKE(laz_prop_exists, node, "GridLineColor")) {
-                    LAZ_INVOKE(laz_prop_set_int, node, "GridLineColor", enable ? colorRgb(64, 68, 78) : 0x20000000u);
+                    LAZ_INVOKE(laz_prop_set_int, node, "GridLineColor", enable ? colorRgb(56, 61, 74) : 0x20000000u);
+                }
+                if (LAZ_INVOKE(laz_prop_exists, node, "SelectedColor")) {
+                    LAZ_INVOKE(laz_prop_set_int, node, "SelectedColor", enable ? colorRgb(45, 92, 156) : 0x20000000u);
+                }
+                if (LAZ_INVOKE(laz_prop_exists, node, "TitleFont.Color")) {
+                    LAZ_INVOKE(laz_prop_set_int, node, "TitleFont.Color", fgText);
+                }
+                if (LAZ_INVOKE(laz_prop_exists, node, "Flat")) {
+                    LAZ_INVOKE(laz_prop_set_int, node, "Flat", enable ? 1 : 0);
                 }
             }
 #ifdef _WIN32
-            if (setTheme && LAZ_INVOKE(laz_inherits_from, node, "TWinControl")) {
+            if (LAZ_INVOKE(laz_inherits_from, node, "TWinControl")) {
                 HWND cw = reinterpret_cast<HWND>(LAZ_INVOKE(laz_get_hwnd, node));
-                if (cw) setTheme(cw, enable ? L"DarkMode_Explorer" : L"Explorer", nullptr);
+                detail::win32dark::applyControlSubclass(cw, cls, node, enable);
             }
 #endif
             if (LAZ_INVOKE(laz_inherits_from, node, "TWinControl")) {
@@ -1202,6 +2191,13 @@ public:
             }
         };
         styleTree(styleTree, h_);
+#ifdef _WIN32
+        HWND rootHwnd = this->hwnd();
+        if (rootHwnd && IsWindow(rootHwnd)) {
+            RedrawWindow(rootHwnd, nullptr, nullptr,
+                         RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN | RDW_UPDATENOW);
+        }
+#endif
         invalidate();
         return *this;
     }

@@ -425,13 +425,27 @@ inline bool capturePng(LazHandle widget, const std::string &outputPngPath) {
         usleep(20000);
     }
     int32_t l = 0, t = 0, w = 0, h = 0;
-    LAZ_INVOKE(laz_get_bounds, widget, &l, &t, &w, &h);
-    if (w <= 0 || h <= 0) return false;
-    for (LazHandle anc = LAZ_INVOKE(laz_get_parent, widget); anc != nullptr; anc = LAZ_INVOKE(laz_get_parent, anc)) {
-        int32_t al = 0, at = 0, aw = 0, ah = 0;
-        LAZ_INVOKE(laz_get_bounds, anc, &al, &at, &aw, &ah);
-        l += al;
-        t += at;
+    bool gotNativeRect = false;
+    {
+        std::string wr = ::laz::detail::copyStr(LAZ_INVOKE(laz_prop_get_str, widget, "__laz_window_rect"));
+        int wl = 0, wt = 0, ww = 0, wh = 0;
+        if (!wr.empty() && std::sscanf(wr.c_str(), "%d,%d,%d,%d", &wl, &wt, &ww, &wh) == 4 && ww > 0 && wh > 0) {
+            l = wl;
+            t = wt;
+            w = ww;
+            h = wh;
+            gotNativeRect = true;
+        }
+    }
+    if (!gotNativeRect) {
+        LAZ_INVOKE(laz_get_bounds, widget, &l, &t, &w, &h);
+        if (w <= 0 || h <= 0) return false;
+        for (LazHandle anc = LAZ_INVOKE(laz_get_parent, widget); anc != nullptr; anc = LAZ_INVOKE(laz_get_parent, anc)) {
+            int32_t al = 0, at = 0, aw = 0, ah = 0;
+            LAZ_INVOKE(laz_get_bounds, anc, &al, &at, &aw, &ah);
+            l += al;
+            t += at;
+        }
     }
     if (l < 0) { w += l; l = 0; }
     if (t < 0) { h += t; t = 0; }

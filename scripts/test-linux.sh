@@ -67,6 +67,7 @@ if ! "${RUN_XVFB[@]}" "$WB_BUILD/lazcpp_workbench" --inspect "$OUT_DIR/workbench
   fi
   exit 1
 fi
+"${RUN_XVFB[@]}" "$WB_BUILD/lazcpp_workbench" --dark --inspect "$OUT_DIR/workbench_dark.png"
 "${RUN_XVFB[@]}" "$SC_BUILD/lazcpp_scada_studio" --lfm "$ROOT/examples/scada-studio/forms/ScadaStudio.lfm" --inspect "$OUT_DIR/scada"
 
 echo "PASS: all Linux ($WS) tests and visual captures completed -> $OUT_DIR"

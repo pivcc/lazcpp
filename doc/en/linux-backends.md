@@ -1,6 +1,6 @@
 **English** | [简体中文](../Linux跨平台实测与后端指南.md)
 
-# Linux Cross-Platform Benchmarks & Backend Guide (Qt5 / GTK2 / GTK3)
+# Linux Cross-Platform Benchmarks & Backend Guide (Qt6 / Qt5 / GTK2 / GTK3)
 
 `lazcpp` builds `liblazcpp.so` and `liblazcpp_embedded.a` for Linux `x86_64` from the exact same codebase and frozen **140-export C ABI**. All three widgetset backends (**Qt5**, **GTK2**, **GTK3**) have been compiled, stress-tested, and visually inspected on **Ubuntu 26.04.1 LTS (WSL2)**, **Alibaba Cloud Linux 4 (`glibc 2.38`, `GCC 12.3.0`, `Qt 5.15.11`)**, **Ubuntu 24.04 CI (`Lazarus 3.0`)**, and **Debian 13 (`Lazarus 4.0`, `GCC 14.2`)** with FPC 3.2.2.
 
@@ -10,10 +10,19 @@
 
 | Backend | `minimal` (23 classes) | `lcl-all` + `3rd-party` (104 classes) | `sdk_embedded` `.a` | Functional & Stress Suites | `ScadaStudio.lfm` (145 widgets / 5 Tabs) | Verdict |
 |---|---:|---:|---:|---|---|---|
-| **Linux Qt5** | **4.32 MB** | **6.92 MB** | **2.48 MB** (incl. `libQt5Pas.so.1`) | **PASS** (`dlopen`, link, `memfd`, `disk`, 26/26 stress) | **5/5 Tabs `issues=0`**, crisp Fusion/Breeze rendering | **★★★★★ Recommended for Production** |
-| **Linux GTK2** | **4.39 MB** | **6.78 MB** | **1.89 MB** | **PASS** (`dlopen`, link, `memfd`, `disk`, 26/26 stress) | **5/5 Tabs `issues=0`**, zero console warnings | **★★★★★ Recommended (Lightest Deps)** |
-| **Linux GTK3** | **4.13 MB** | **6.59 MB** | — | **PASS** (upstream `TFloatSpinEdit` crash guarded; 26/26 stress) | Renders without crash; upstream Lazarus GTK3 layout caveats | **★★★☆☆ Experimental (Upstream Beta)** |
-| *(Ref)* Windows Win64 | 3.08 MB | 4.74 MB | 1.57 MB | **PASS** (Win64 + Win32, 27/27 stress) | **5/5 Tabs `issues=0`** | **★★★★★ Production** |
+| **Linux Qt6** | **4.31 MB** (`x64`) / **4.67 MB** (`ARM64`) | **6.90 MB** (`x64`) / **7.40 MB** (`ARM64`) | **2.54 MB** (`x64`, incl. `libQt6Pas.so.6`) | **PASS** (`dlopen`, link, `memfd`, `disk`, 27/27 stress) | **5/5 Tabs `issues=0`**, crisp Qt6 Fusion & HiDPI rendering | **★★★★★ Top Modern Linux Choice (Ubuntu 24.04+ / Fedora / Arch)** |
+| **Linux Qt5** | **4.13 MB** (`x64`) / **4.52 MB** (`ARM64`) | **6.78 MB** (`x64`) / **7.28 MB** (`ARM64`) | **2.44 MB** (`x64`, incl. `libQt5Pas.so.1`) | **PASS** (incl. `openEuler 24.03 LTS` smoke, 27/27 stress) | **5/5 Tabs `issues=0`**, widest `GLIBC_2.34` distro reach | **★★★★★ Top Enterprise / Broad-Compat Choice** |
+| **Linux GTK2** | **4.39 MB** | **6.78 MB** | **1.89 MB** | **PASS** (`dlopen`, link, `memfd`, `disk`, 27/27 stress) | **5/5 Tabs `issues=0`**, zero Qt deps & zero console warnings | **★★★★★ Ultra-Light Fallback (No-Qt / Legacy Hosts)** |
+| **Linux GTK3** | **4.13 MB** | **6.59 MB** | — | **PASS** (upstream `TFloatSpinEdit` crash guarded) | Renders without crash; upstream Lazarus GTK3 layout caveats | **★★★☆☆ Experimental (Upstream Beta)** |
+| *(Ref)* Windows Win64 | 3.09 MB | 4.74 MB | 1.57 MB | **PASS** (Win64 + Win32 + MinGW-w64, 27/27 stress) | **5/5 Tabs `issues=0`** | **★★★★★ Production** |
+
+### Same-LFM Multi-Backend Rendering Comparison (Qt6 / Qt5 / GTK2)
+
+All three screenshots render the **exact same pure-text `examples/scada-studio/forms/ScadaStudio.lfm`** (145 controls, 5 tabs, live 2-channel `Canvas` oscilloscope) captured automatically under headless Xvfb in GitHub Actions with `issues=0`:
+
+| Linux Qt6 (`libQt6Pas` · Fusion) | Linux Qt5 (`libQt5Pas` · `GLIBC_2.34`) | Linux GTK2 (Zero Qt Dependencies) |
+|---|---|---|
+| ![Linux Qt6 SCADA](../images/linux-qt6-scada.png) | ![Linux Qt5 SCADA](../images/linux-qt5-scada.png) | ![Linux GTK2 SCADA](../images/linux-gtk2-scada.png) |
 
 ### 1.1 Measured Stress, Concurrency & Resource-Leak Benchmarks (`tests/test_stress.cpp`)
 
@@ -84,7 +93,7 @@ bash scripts/package-linux.sh gtk2
 | # | Backend | Root Cause | Built-In Fix |
 |---|---|---|---|
 | 1 | **Qt5** | `TQtWidgetSet.Destroy` lazily constructed `QtDefaultContext` during teardown, segfaulting `libQt5Gui` | [src/laz_ops.pas](../../src/laz_ops.pas): pre-initialize `QtDefaultContext` / `QtScreenContext` in `laz_app_init` (`{$IFDEF LCLQT5}`) |
-| 2 | **Qt5** | ELF `.fini_array` unloaded `libQt5Core`'s `QThreadStorage` before `TApplication` freed `MainForm` | [include/lazcpp.hpp](../../include/lazcpp.hpp): `dlopen(..., RTLD_NODELETE)` + `laz::Runtime` destructor frees `laz_app_main_form()` before `main()` returns |
+| 2 | **Qt5 / Qt6** | ELF `.fini_array` destroyed `libQt5Core`/`libQt6Core` statics and `QThreadStorage` before `TQtWidgetSet.Destroy` ran, segfaulting in `QStatusBar::reformat()` or `QImage::paintEngine()` | [include/lazcpp.hpp](../../include/lazcpp.hpp) & [src/laz_rtti.pas](../../src/laz_rtti.pas): `dlopen(..., RTLD_NODELETE)` + `laz::Runtime` destructor frees `laz_app_main_form()` and invokes `__laz_teardown` for both Qt5 and Qt6 before `main()` returns |
 | 3 | **Qt5 `memfd`** | Closing `memfd` fd=3 after preloading `libQt5Pas.so.1` caused the next `memfd_create` to reuse `/proc/self/fd/3`, hitting glibc's cached DSO handle | [include/lazcpp_embedded.hpp](../../include/lazcpp_embedded.hpp): keep all `memfd` descriptors open until every `dlopen` completes, then close all |
 | 4 | **GTK3** | Upstream Lazarus 4.4 `TGtk3SpinEdit.CreateWidget` calls `Round(Increment)`, producing `0` for `Increment < 1.0` and causing stack overflow | [src/laz_rtti.pas](../../src/laz_rtti.pas) & [src/laz_lfm.pas](../../src/laz_lfm.pas): safely clamp `< 1.0` to `1.0` only under `{$IFDEF LCLGTK3}` |
 | 5 | **GTK3 / WSLg** | `WAYLAND_DISPLAY` caused GTK3 to bypass `xvfb-run` and render black frames under headless Xvfb | [scripts/test-linux.sh](../../scripts/test-linux.sh) forces `env -u WAYLAND_DISPLAY GDK_BACKEND=x11 QT_QPA_PLATFORM=xcb`; [include/lazcpp_inspect.hpp](../../include/lazcpp_inspect.hpp) pumps frame clock before `capturePng` |

@@ -63,8 +63,11 @@ test ! -e "$SE_BUILD/liblazcpp.dylib"
 cmake -S "$ROOT/examples/scada-studio" -B "$SC_BUILD" -DCMAKE_BUILD_TYPE=Release
 cmake --build "$SC_BUILD"
 
-"$WB_BUILD/lazcpp_workbench" --inspect
-"$SE_BUILD/lazcpp_single_exe" --inspect
-"$SC_BUILD/lazcpp_scada_studio" --lfm "$ROOT/examples/scada-studio/forms/ScadaStudio.lfm" --inspect
+# Always validate zero-issue layout; best-effort PNG capture (headless macOS runners may restrict Screen Recording TCC).
+"$WB_BUILD/lazcpp_workbench" --inspect "$OUT_DIR/workbench.png" || "$WB_BUILD/lazcpp_workbench" --inspect
+"$WB_BUILD/lazcpp_workbench" --dark --inspect "$OUT_DIR/workbench_dark.png" || "$WB_BUILD/lazcpp_workbench" --dark --inspect
+"$SE_BUILD/lazcpp_single_exe" --inspect "$OUT_DIR/single-exe.png" || "$SE_BUILD/lazcpp_single_exe" --inspect
+"$SC_BUILD/lazcpp_scada_studio" --lfm "$ROOT/examples/scada-studio/forms/ScadaStudio.lfm" --inspect "$OUT_DIR/scada" || \
+  "$SC_BUILD/lazcpp_scada_studio" --lfm "$ROOT/examples/scada-studio/forms/ScadaStudio.lfm" --inspect
 
 echo "PASS: all macOS ($ARCH / cocoa) tests and layout inspections completed -> $OUT_DIR"
