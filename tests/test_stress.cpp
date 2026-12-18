@@ -15,6 +15,10 @@
 #ifdef _WIN32
 #include <windows.h>
 #include <psapi.h>
+#elif defined(__APPLE__)
+#include <dirent.h>
+#include <mach/mach.h>
+#include <unistd.h>
 #else
 #include <dirent.h>
 #include <fstream>
@@ -49,6 +53,21 @@ static ProcMetrics sampleMetrics() {
     PROCESS_MEMORY_COUNTERS pmc{};
     if (GetProcessMemoryInfo(proc, &pmc, sizeof(pmc))) {
         m.rssMB = static_cast<double>(pmc.WorkingSetSize) / (1024.0 * 1024.0);
+    }
+#elif defined(__APPLE__)
+    mach_task_basic_info_data_t info{};
+    mach_msg_type_number_t count = MACH_TASK_BASIC_INFO_COUNT;
+    if (task_info(mach_task_self(), MACH_TASK_BASIC_INFO,
+                  reinterpret_cast<task_info_t>(&info), &count) == KERN_SUCCESS) {
+        m.rssMB = static_cast<double>(info.resident_size) / (1024.0 * 1024.0);
+    }
+    if (DIR *d = opendir("/dev/fd")) {
+        long cnt = 0;
+        while (struct dirent *e = readdir(d)) {
+            if (e->d_name[0] != '.') ++cnt;
+        }
+        closedir(d);
+        m.openFds = cnt;
     }
 #else
     long pages = 0, rssPages = 0;
@@ -361,8 +380,8 @@ int main(int argc, char **argv) {
 #else
             long deltaFd = after.openFds - before.openFds;
             std::cout << " | FD: " << before.openFds << " -> " << after.openFds << " (delta=" << deltaFd << ")\n";
-            check(deltaFd <= 4, "Linux open FD delta <= 4 after 300 form cycles");
-            check(deltaRss < 48.0, "Linux RSS delta < 48 MB after 300 form cycles");
+            check(deltaFd <= 4, "POSIX open FD delta <= 4 after 300 form cycles");
+            check(deltaRss < 48.0, "POSIX RSS delta < 48 MB after 300 form cycles");
 #endif
             check(cbsAfter == cbsBefore, "zero C++ CallbackBox leaks after 300 form cycles");
             check(warmOk && passedCycles == kCycles, "all 300 LFM/widget/event soak cycles passed");
@@ -406,21 +425,35 @@ int main(int argc, char **argv) {
             });
 
             pf->show();
-            app.processMessages();
+            for (int spin = 0; spin < 5; ++spin) app.processMessages();
             paintFrames = 0;
 
+#ifdef __APPLE__
+            // macOS AppKit/CoreAnimation coalesces layer-backed NSView repaints to the display refresh (~60 Hz).
+            constexpr int kFrames = 20;
+            constexpr int kMinFrames = 10;
+            auto t0 = std::chrono::steady_clock::now();
+            for (int f = 0; f < kFrames; ++f) {
+                pb.repaint();
+                app.processMessages();
+                std::this_thread::sleep_for(std::chrono::milliseconds(18));
+                app.processMessages();
+            }
+#else
             constexpr int kFrames = 100;
+            constexpr int kMinFrames = 50;
             auto t0 = std::chrono::steady_clock::now();
             for (int f = 0; f < kFrames; ++f) {
                 pb.repaint();
                 app.processMessages();
             }
+#endif
             double ms = std::chrono::duration<double, std::milli>(
                 std::chrono::steady_clock::now() - t0).count();
             double fps = (paintFrames > 0 && ms > 0.0) ? (paintFrames * 1000.0 / ms) : 0.0;
             std::cout << "  frames=" << paintFrames << " elapsed=" << ms << " ms ("
                       << fps << " FPS, " << (paintFrames > 0 ? ms / paintFrames : 0.0) << " ms/frame)\n";
-            check(paintFrames >= 50, "PaintBox rendered >= 50 blitRgba + polyline frames");
+            check(paintFrames >= kMinFrames, "PaintBox rendered blitRgba + polyline frames");
             pf.reset();
             app.processMessages();
         }

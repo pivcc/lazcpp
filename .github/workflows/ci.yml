@@ -1,4 +1,4 @@
-name: Cross-Platform CI (Windows + Linux)
+name: Cross-Platform CI (Windows + Linux + macOS)
 
 on:
   push:
@@ -117,7 +117,15 @@ jobs:
           if-no-files-found: error
 
   linux-qt5-gtk2:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
 
     steps:
       - uses: actions/checkout@v4
@@ -136,7 +144,7 @@ jobs:
           bash scripts/build-linux.sh --ws qt5 --preset minimal
           bash scripts/build-linux.sh --ws qt5 --scan-dir examples/scada-studio
 
-      - name: Build, test, and inspect Linux Qt5 & GTK2 backends
+      - name: Build, test, and inspect Linux Qt5 & GTK2 backends (${{ matrix.arch }})
         run: |
           bash scripts/test-linux.sh qt5
           cmake -S examples/single-exe -B build/linux-single-exe -G Ninja -DCMAKE_BUILD_TYPE=Release
@@ -146,15 +154,15 @@ jobs:
             ./build/linux-single-exe/lazcpp_single_exe --inspect build/linux-single-exe/preview.png
           bash scripts/test-linux.sh gtk2
 
-      - name: Package Linux Qt5 & GTK2 release archives
+      - name: Package Linux Qt5 & GTK2 release archives (${{ matrix.arch }})
         run: |
           bash scripts/package-linux.sh qt5
           bash scripts/package-linux.sh gtk2
 
-      - name: Upload Linux artifacts
+      - name: Upload Linux artifacts (${{ matrix.arch }})
         uses: actions/upload-artifact@v4
         with:
-          name: lazcpp-linux-artifacts
+          name: lazcpp-linux-${{ matrix.arch }}-artifacts
           path: |
             build/artifacts/*.tar.gz
             build/artifacts/*.tar.gz.sha256
@@ -163,4 +171,93 @@ jobs:
             build/linux-test/gtk2/workbench.png
             build/linux-test/gtk2/scada/*.png
             build/linux-single-exe/preview.png
+          if-no-files-found: error
+
+  macos-cocoa:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-15
+            sf_dir: Lazarus%20macOS%20aarch64
+            laz_zip: lazarus-darwin-aarch64-4.4.zip
+          - arch: x64
+            runner: macos-15-intel
+            sf_dir: Lazarus%20macOS%20x86-64
+            laz_zip: lazarus-darwin-x86_64-4.4.zip
+    runs-on: ${{ matrix.runner }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache Lazarus ${{ env.LAZARUS_VERSION }} & FPC installer (macOS ${{ matrix.arch }})
+        id: cache-lazarus-mac
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/lazarus-4.4
+            ~/.cache/lazcpp-ci
+          key: lazarus-${{ env.LAZARUS_VERSION }}-fpc-${{ env.FPC_VERSION }}-macos-${{ matrix.arch }}-v1
+
+      - name: Install FPC ${{ env.FPC_VERSION }} & Lazarus ${{ env.LAZARUS_VERSION }} (macOS ${{ matrix.arch }})
+        run: |
+          set -euo pipefail
+          BASE="https://sourceforge.net/projects/lazarus/files/${{ matrix.sf_dir }}/Lazarus%20${LAZARUS_VERSION}"
+          mkdir -p "$HOME/.cache/lazcpp-ci"
+          FPC_DMG="$HOME/.cache/lazcpp-ci/fpc-${FPC_VERSION}.dmg"
+
+          if [[ ! -f "$FPC_DMG" ]]; then
+            curl -fsSL --retry 3 --retry-delay 5 -A "Wget/1.21" -o "$FPC_DMG" "$BASE/fpc-${FPC_VERSION}.intelarm64-macosx.dmg/download"
+          fi
+          hdiutil attach "$FPC_DMG" -nobrowse -mountpoint /Volumes/FPCMount
+          ls -la /Volumes/FPCMount
+          PKG="$(find /Volumes/FPCMount -maxdepth 2 \( -name '*.mpkg' -o -name '*.pkg' \) | head -n 1)"
+          sudo installer -pkg "$PKG" -target /
+          hdiutil detach /Volumes/FPCMount
+
+          if [[ ! -d "$HOME/lazarus-4.4" ]] || [[ -z "$(find "$HOME/lazarus-4.4" -maxdepth 3 -name lazbuild -type f 2>/dev/null)" ]]; then
+            LAZ_ZIP="/tmp/${{ matrix.laz_zip }}"
+            curl -fsSL --retry 3 --retry-delay 5 -A "Wget/1.21" -o "$LAZ_ZIP" "$BASE/${{ matrix.laz_zip }}/download"
+            mkdir -p "$HOME/lazarus-4.4"
+            unzip -q "$LAZ_ZIP" -d "$HOME/lazarus-4.4"
+            rm -f "$LAZ_ZIP"
+          fi
+
+      - name: Configure macOS Lazarus environment
+        run: |
+          set -euo pipefail
+          if [[ "${{ matrix.arch }}" == "arm64" ]]; then
+            brew install lld
+            echo "/opt/homebrew/opt/lld/bin" >> "$GITHUB_PATH"
+          fi
+          LAZBUILD_FOUND="$(find "$HOME/lazarus-4.4" -maxdepth 3 -name lazbuild -type f | head -n 1)"
+          LAZ_HOME="$(dirname "$LAZBUILD_FOUND")"
+          chmod +x "$LAZBUILD_FOUND"
+          echo "$LAZ_HOME" >> "$GITHUB_PATH"
+          echo "/usr/local/bin" >> "$GITHUB_PATH"
+          echo "LAZARUS_DIR=$LAZ_HOME" >> "$GITHUB_ENV"
+          uname -a
+          "$LAZBUILD_FOUND" --version
+          fpc -iV
+          which ppca64 ppcx64 fpc || true
+
+      - name: Verify macOS pruning (--preset minimal & --scan-dir)
+        run: |
+          bash scripts/build-macos.sh --arch ${{ matrix.arch }} --preset minimal
+          bash scripts/build-macos.sh --arch ${{ matrix.arch }} --scan-dir examples/scada-studio
+
+      - name: Build, test, stress-check & inspect macOS Cocoa (${{ matrix.arch }})
+        run: bash scripts/test-macos.sh ${{ matrix.arch }}
+
+      - name: Package macOS release archive (${{ matrix.arch }})
+        run: bash scripts/package-macos.sh ${{ matrix.arch }}
+
+      - name: Upload macOS artifacts (${{ matrix.arch }})
+        uses: actions/upload-artifact@v4
+        with:
+          name: lazcpp-macos-${{ matrix.arch }}-artifacts
+          path: |
+            build/artifacts/*.tar.gz
+            build/artifacts/*.tar.gz.sha256
           if-no-files-found: error

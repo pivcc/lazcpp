@@ -1,36 +1,40 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-SO_PATH="${1:?Usage: $0 <liblazcpp.so> <ws:qt5|gtk2|gtk3> [out_lib.a]}"
+LIB_PATH="${1:?Usage: $0 <liblazcpp.so|liblazcpp.dylib> <ws:qt5|gtk2|gtk3|cocoa> [out_lib.a]}"
 WS="${2:-qt5}"
-OUT_LIB="${3:-$(dirname "$SO_PATH")/liblazcpp_embedded.a}"
+OUT_LIB="${3:-$(dirname "$LIB_PATH")/liblazcpp_embedded.a}"
+OS_NAME="$(uname -s)"
 
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "$WORK_DIR"' EXIT
 
-EXTRA_SO=""
-if [[ "$WS" == "qt5" ]]; then
+EXTRA_LIB=""
+PRIMARY_NAME="liblazcpp.so"
+if [[ "$OS_NAME" == "Darwin" ]]; then
+  PRIMARY_NAME="liblazcpp.dylib"
+elif [[ "$WS" == "qt5" ]]; then
   # Bundle libQt5Pas.so.1 so target Linux hosts do NOT need libqt5pas installed!
   QT5PAS="$(ldconfig -p 2>/dev/null | awk '/libQt5Pas\.so\.1 / {print $NF; exit}' || true)"
   if [[ -z "$QT5PAS" ]]; then
-    for cand in /usr/lib64/libQt5Pas.so.1 /usr/lib/x86_64-linux-gnu/libQt5Pas.so.1 /usr/local/lib/libQt5Pas.so.1; do
+    for cand in /usr/lib64/libQt5Pas.so.1 /usr/lib/x86_64-linux-gnu/libQt5Pas.so.1 /usr/lib/aarch64-linux-gnu/libQt5Pas.so.1 /usr/local/lib/libQt5Pas.so.1; do
       if [[ -f "$cand" ]]; then QT5PAS="$cand"; break; fi
     done
   fi
   if [[ -n "$QT5PAS" && -f "$QT5PAS" ]]; then
-    EXTRA_SO="$QT5PAS"
+    EXTRA_LIB="$QT5PAS"
   fi
 fi
 
 PAYLOAD_BIN="$WORK_DIR/payload.lazemb"
-META="$(python3 - "$SO_PATH" "$EXTRA_SO" "$PAYLOAD_BIN" <<'PY'
+META="$(python3 - "$LIB_PATH" "$PRIMARY_NAME" "$EXTRA_LIB" "$PAYLOAD_BIN" <<'PY'
 import hashlib, os, struct, sys, zlib
 
-so_path, extra_so, out_path = sys.argv[1], sys.argv[2], sys.argv[3]
+lib_path, primary_name, extra_lib, out_path = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
 entries = []
-if extra_so and os.path.isfile(extra_so):
-    entries.append(("libQt5Pas.so.1", extra_so, 0x0002 | 0x0004)) # PRELOAD | DEFLATE
-entries.append(("liblazcpp.so", so_path, 0x0001 | 0x0004))        # PRIMARY | DEFLATE
+if extra_lib and os.path.isfile(extra_lib):
+    entries.append(("libQt5Pas.so.1", extra_lib, 0x0002 | 0x0004)) # PRELOAD | DEFLATE
+entries.append((primary_name, lib_path, 0x0001 | 0x0004))          # PRIMARY | DEFLATE
 
 hasher = hashlib.sha256()
 packed = []
@@ -62,7 +66,24 @@ PY
 
 ASM_FILE="$WORK_DIR/payload.S"
 OBJ_FILE="$WORK_DIR/lazcpp_embedded_payload.o"
-cat > "$ASM_FILE" <<EOF
+if [[ "$OS_NAME" == "Darwin" ]]; then
+  cat > "$ASM_FILE" <<EOF
+.section __DATA,__const
+.globl _lazcpp_embed_payload_start
+.globl _lazcpp_embed_payload_end
+.p2align 4
+_lazcpp_embed_payload_start:
+    .incbin "$PAYLOAD_BIN"
+_lazcpp_embed_payload_end:
+EOF
+  MAC_ARCH="$(lipo -archs "$SO_PATH" 2>/dev/null | awk '{print $1}' || true)"
+  if [[ -n "$MAC_ARCH" ]]; then
+    cc -arch "$MAC_ARCH" -c "$ASM_FILE" -o "$OBJ_FILE"
+  else
+    cc -c "$ASM_FILE" -o "$OBJ_FILE"
+  fi
+else
+  cat > "$ASM_FILE" <<EOF
 .section .rodata
 .global lazcpp_embed_payload_start
 .global lazcpp_embed_payload_end
@@ -72,10 +93,11 @@ lazcpp_embed_payload_start:
 lazcpp_embed_payload_end:
 .section .note.GNU-stack,"",@progbits
 EOF
+  cc -c "$ASM_FILE" -o "$OBJ_FILE"
+fi
 
-gcc -c "$ASM_FILE" -o "$OBJ_FILE"
 rm -f "$OUT_LIB"
 ar rcs "$OUT_LIB" "$OBJ_FILE"
 
 IFS='|' read -r NAMES RAW_MB COMP_MB TAG_HEX <<< "$META"
-echo "PASS: generated Linux ($WS) embedded static library [$NAMES] (${RAW_MB} MB -> ${COMP_MB} MB .a, tag=${TAG_HEX}) -> $OUT_LIB"
+echo "PASS: generated ${OS_NAME} ($WS) embedded static library [$NAMES] (${RAW_MB} MB -> ${COMP_MB} MB .a, tag=${TAG_HEX}) -> $OUT_LIB"

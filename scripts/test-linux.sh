@@ -3,14 +3,20 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WS="${1:-gtk2}"
+HOST_ARCH="$(uname -m)"
+case "$HOST_ARCH" in
+  aarch64|arm64) ARCH="arm64" ;;
+  x86_64|amd64)  ARCH="x64" ;;
+  *) echo "Unsupported Linux arch '$HOST_ARCH'" >&2; exit 2 ;;
+esac
 OUT_DIR="$ROOT/build/linux-test/$WS"
 mkdir -p "$OUT_DIR"
 
-echo "=== [1/4] Building liblazcpp.so ($WS) ==="
+echo "=== [1/4] Building liblazcpp.so ($ARCH / $WS) ==="
 bash "$ROOT/scripts/build-linux.sh" --ws "$WS" --preset lcl-all
 
-SO_PATH="$ROOT/build/sdk/linux-x64/liblazcpp.so"
-EMB_LIB="$ROOT/build/sdk/linux-x64/liblazcpp_embedded.a"
+SO_PATH="$ROOT/build/sdk/linux-${ARCH}/liblazcpp.so"
+EMB_LIB="$ROOT/build/sdk/linux-${ARCH}/liblazcpp_embedded.a"
 TEST_DYN="$OUT_DIR/test_lazcpp_dyn"
 TEST_LNK="$OUT_DIR/test_lazcpp_lnk"
 STRESS_LNK="$OUT_DIR/test_stress_lnk"

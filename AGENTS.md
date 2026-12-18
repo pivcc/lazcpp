@@ -10,4 +10,5 @@ Quick repository guide for AI / Coding Agents working with `lazcpp` (English & ä
   - `.\build.bat -Arch all`
   - `pwsh -NoProfile -File scripts\run-tests.ps1`
   - `pwsh -NoProfile -File scripts\lfm-inspect.ps1 examples\scada-studio\forms\ScadaStudio.lfm build\lfm-inspect`
-  - `bash scripts/test-linux.sh qt5` (on Linux / WSL2, from repo root)
+  - `bash scripts/test-linux.sh qt5` (on Linux x64/ARM64 or WSL2, from repo root)
+  - `bash scripts/test-macos.sh` (on macOS ARM64/x64, from repo root)

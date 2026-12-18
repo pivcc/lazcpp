@@ -10,12 +10,16 @@
 #include <vector>
 
 int main(int argc, char **argv) {
+    bool inspectMode = false;
     std::string inspectPng;
     bool startDark = false;
     for (int i = 1; i < argc; ++i) {
         std::string arg = argv[i];
-        if (arg == "--inspect" && i + 1 < argc) {
-            inspectPng = argv[++i];
+        if (arg == "--inspect") {
+            inspectMode = true;
+            if (i + 1 < argc && argv[i + 1][0] != '-') {
+                inspectPng = argv[++i];
+            }
         } else if (arg == "--dark") {
             startDark = true;
         }
@@ -48,6 +52,8 @@ int main(int argc, char **argv) {
         auto lblMode = topBar.add<laz::Label>(
 #ifdef _WIN32
             "Mode: sdk_embedded (Windows Single-EXE)"
+#elif defined(__APPLE__)
+            "Mode: sdk_embedded (macOS Single-Binary / Cocoa)"
 #else
             "Mode: sdk_embedded (Linux Single-Binary / memfd)"
 #endif
@@ -59,7 +65,7 @@ int main(int argc, char **argv) {
         statusBar.name("StatusBar").align(LAZ_AL_BOTTOM);
         statusBar.addPanel("Single-Binary Ready", 190);
         statusBar.addPanel(rt.versionString() + " | ABI v" + std::to_string(rt.abiVersion()), 240);
-        statusBar.addPanel("Zero external DLL/SO", 200);
+        statusBar.addPanel("Zero external DLL/SO/DYLIB", 210);
 
         // Main content host
         auto body = form.add<laz::Panel>();
@@ -160,7 +166,7 @@ int main(int argc, char **argv) {
             logMemo.append(darkOn ? "[UI] Switched to dark theme." : "[UI] Switched to light theme.");
         });
 
-        if (!inspectPng.empty()) {
+        if (inspectMode) {
 #ifndef _WIN32
             form.setStr("Position", "poDesigned").left(40).top(40);
 #endif
@@ -168,12 +174,14 @@ int main(int argc, char **argv) {
             for (int i = 0; i < 6; ++i) app.processMessages();
             auto rep = laz::inspect::checkLayout(form);
             std::cout << rep.toText();
-            bool ok = laz::inspect::capturePng(form, inspectPng);
-            if (!ok) {
-                std::cerr << "FAIL: capturePng failed -> " << inspectPng << "\n";
-                return 2;
+            if (!inspectPng.empty()) {
+                bool ok = laz::inspect::capturePng(form, inspectPng);
+                if (!ok) {
+                    std::cerr << "FAIL: capturePng failed -> " << inspectPng << "\n";
+                    return 2;
+                }
+                std::cout << "CAPTURED: " << inspectPng << "\n";
             }
-            std::cout << "CAPTURED: " << inspectPng << "\n";
             form.hide();
             return rep.ok() ? 0 : 1;
         }

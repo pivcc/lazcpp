@@ -22,7 +22,9 @@
 #  include <errno.h>
 #  include <fcntl.h>
 #  include <sys/stat.h>
-#  include <sys/syscall.h>
+#  ifdef __linux__
+#    include <sys/syscall.h>
+#  endif
 #  include <sys/types.h>
 #  include <unistd.h>
 #endif
@@ -665,6 +667,9 @@ inline std::vector<std::string> candidateCacheDirsPosix(const std::string &tagHe
         dirs.push_back(std::string(xdg) + "/lazcpp/" + tagHex);
     }
     if (const char *home = std::getenv("HOME"); home && *home) {
+#ifdef __APPLE__
+        dirs.push_back(std::string(home) + "/Library/Caches/lazcpp/" + tagHex);
+#endif
         dirs.push_back(std::string(home) + "/.cache/lazcpp/" + tagHex);
     }
     dirs.push_back("/tmp/lazcpp-" + std::to_string(static_cast<unsigned long>(getuid())) + "/" + tagHex);
@@ -699,7 +704,7 @@ inline void *loadEmbeddedModule() {
                 auto raw = decodeEntry(e);
                 if (!writeAtomicFilePosix(dst, raw, e.crc32)) {
                     allReady = false;
-                    lastErr = "failed to write embedded .so to " + dst;
+                    lastErr = "failed to write embedded runtime library to " + dst;
                     break;
                 }
             }

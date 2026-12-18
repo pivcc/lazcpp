@@ -2,7 +2,7 @@
 # Usage:
 #   find_package(lazcpp CONFIG REQUIRED)
 #   add_executable(myapp WIN32 main.cpp)
-#   target_link_libraries(myapp PRIVATE lazcpp::sdk_import) # or lazcpp::sdk
+#   target_link_libraries(myapp PRIVATE lazcpp::sdk_import) # or lazcpp::sdk / lazcpp::sdk_embedded
 #   lazcpp_configure_app(myapp)
 
 get_filename_component(_LAZCPP_SDK_DIR "${CMAKE_CURRENT_LIST_FILE}" DIRECTORY)
@@ -24,17 +24,36 @@ if(WIN32)
         set(LAZCPP_IMPORT_LIB_FILE "${_LAZCPP_SDK_DIR}/lazcpp.lib")
         set(LAZCPP_EMBEDDED_LIB_FILE "${_LAZCPP_SDK_DIR}/lazcpp_embedded.lib")
     endif()
+elseif(APPLE)
+    string(TOLOWER "${CMAKE_SYSTEM_PROCESSOR}" _LAZCPP_PROC)
+    if(_LAZCPP_PROC MATCHES "arm64|aarch64")
+        set(_LAZCPP_ARCH "macos-arm64")
+    else()
+        set(_LAZCPP_ARCH "macos-x64")
+    endif()
+    set(_LAZCPP_SHARED_NAME "liblazcpp.dylib")
+    if(EXISTS "${_LAZCPP_SDK_DIR}/${_LAZCPP_ARCH}/${_LAZCPP_SHARED_NAME}")
+        set(LAZCPP_SO_FILE "${_LAZCPP_SDK_DIR}/${_LAZCPP_ARCH}/${_LAZCPP_SHARED_NAME}")
+        set(LAZCPP_EMBEDDED_LIB_FILE "${_LAZCPP_SDK_DIR}/${_LAZCPP_ARCH}/liblazcpp_embedded.a")
+    elseif(EXISTS "${_LAZCPP_SDK_DIR}/${_LAZCPP_SHARED_NAME}")
+        set(LAZCPP_SO_FILE "${_LAZCPP_SDK_DIR}/${_LAZCPP_SHARED_NAME}")
+        set(LAZCPP_EMBEDDED_LIB_FILE "${_LAZCPP_SDK_DIR}/liblazcpp_embedded.a")
+    endif()
 else()
+    string(TOLOWER "${CMAKE_SYSTEM_PROCESSOR}" _LAZCPP_PROC)
     if(CMAKE_SIZEOF_VOID_P EQUAL 4)
         set(_LAZCPP_ARCH "linux-x86")
+    elseif(_LAZCPP_PROC MATCHES "aarch64|arm64")
+        set(_LAZCPP_ARCH "linux-arm64")
     else()
         set(_LAZCPP_ARCH "linux-x64")
     endif()
-    if(EXISTS "${_LAZCPP_SDK_DIR}/${_LAZCPP_ARCH}/liblazcpp.so")
-        set(LAZCPP_SO_FILE "${_LAZCPP_SDK_DIR}/${_LAZCPP_ARCH}/liblazcpp.so")
+    set(_LAZCPP_SHARED_NAME "liblazcpp.so")
+    if(EXISTS "${_LAZCPP_SDK_DIR}/${_LAZCPP_ARCH}/${_LAZCPP_SHARED_NAME}")
+        set(LAZCPP_SO_FILE "${_LAZCPP_SDK_DIR}/${_LAZCPP_ARCH}/${_LAZCPP_SHARED_NAME}")
         set(LAZCPP_EMBEDDED_LIB_FILE "${_LAZCPP_SDK_DIR}/${_LAZCPP_ARCH}/liblazcpp_embedded.a")
-    elseif(EXISTS "${_LAZCPP_SDK_DIR}/liblazcpp.so")
-        set(LAZCPP_SO_FILE "${_LAZCPP_SDK_DIR}/liblazcpp.so")
+    elseif(EXISTS "${_LAZCPP_SDK_DIR}/${_LAZCPP_SHARED_NAME}")
+        set(LAZCPP_SO_FILE "${_LAZCPP_SDK_DIR}/${_LAZCPP_SHARED_NAME}")
         set(LAZCPP_EMBEDDED_LIB_FILE "${_LAZCPP_SDK_DIR}/liblazcpp_embedded.a")
     endif()
 endif()
@@ -101,7 +120,16 @@ function(lazcpp_configure_app target_name)
             COMMAND ${CMAKE_COMMAND} -E copy_if_different
                     "${LAZCPP_DLL_FILE}" "$<TARGET_FILE_DIR:${target_name}>/lazcpp.dll"
             VERBATIM)
-    elseif(NOT WIN32 AND NOT ARG_NO_DLL_COPY AND NOT _laz_uses_embedded AND EXISTS "${LAZCPP_SO_FILE}")
+    elseif(APPLE AND NOT ARG_NO_DLL_COPY AND NOT _laz_uses_embedded AND EXISTS "${LAZCPP_SO_FILE}")
+        set_target_properties(${target_name} PROPERTIES
+            BUILD_RPATH "@executable_path"
+            INSTALL_RPATH "@executable_path"
+        )
+        add_custom_command(TARGET ${target_name} POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                    "${LAZCPP_SO_FILE}" "$<TARGET_FILE_DIR:${target_name}>/liblazcpp.dylib"
+            VERBATIM)
+    elseif(NOT WIN32 AND NOT APPLE AND NOT ARG_NO_DLL_COPY AND NOT _laz_uses_embedded AND EXISTS "${LAZCPP_SO_FILE}")
         set_target_properties(${target_name} PROPERTIES
             BUILD_RPATH "\$ORIGIN"
             INSTALL_RPATH "\$ORIGIN"

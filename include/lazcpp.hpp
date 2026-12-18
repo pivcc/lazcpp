@@ -26,6 +26,7 @@
 #include <atomic>
 #include <cctype>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <exception>
 #include <functional>
@@ -98,6 +99,14 @@ struct RuntimeState {
         void *p = reinterpret_cast<void *>(GetProcAddress(module, name));
         if (!p) {
             throw std::runtime_error(std::string("lazcpp.dll export not found: ") + name);
+        }
+#elif defined(__APPLE__)
+        dlerror();
+        void *p = dlsym(module, name);
+        if (!p) {
+            const char *err = dlerror();
+            throw std::runtime_error(std::string("liblazcpp.dylib export not found: ") + name +
+                                     (err ? (std::string(" (") + err + ")") : ""));
         }
 #else
         dlerror();
@@ -280,14 +289,21 @@ public:
         }
         st.ownsModule = true;
 #  else
-        const char *target = (dllPath && *dllPath) ? dllPath : "liblazcpp.so";
+#    ifdef __APPLE__
+        const char *defaultLib = "liblazcpp.dylib";
+        const char *fallbackLib = "./liblazcpp.dylib";
+#    else
+        const char *defaultLib = "liblazcpp.so";
+        const char *fallbackLib = "./liblazcpp.so";
+#    endif
+        const char *target = (dllPath && *dllPath) ? dllPath : defaultLib;
         int dlFlags = RTLD_NOW | RTLD_GLOBAL;
 #    ifdef RTLD_NODELETE
         dlFlags |= RTLD_NODELETE;
 #    endif
         st.module = dlopen(target, dlFlags);
         if (!st.module && (!dllPath || !*dllPath)) {
-            st.module = dlopen("./liblazcpp.so", dlFlags);
+            st.module = dlopen(fallbackLib, dlFlags);
         }
         if (!st.module) {
             const char *err = dlerror();
@@ -1182,7 +1198,7 @@ public:
         return LAZ_INVOKE(laz_message_dlg, msg.c_str(), static_cast<int32_t>(t), btnsMask);
     }
 
-    // Detects OS dark mode preference (Win10/11 AppsUseLightTheme registry; GTK_THEME on Linux).
+    // Detects OS dark mode preference (Win10/11 AppsUseLightTheme; macOS AppleInterfaceStyle; GTK_THEME on Linux).
     static bool isSystemDarkMode() noexcept {
 #ifdef _WIN32
         HMODULE adv = GetModuleHandleA("advapi32.dll");
@@ -1197,6 +1213,18 @@ public:
                          "AppsUseLightTheme", 0x00000010u /* RRF_RT_REG_DWORD */,
                          nullptr, &val, &sz);
         return (rc == 0) && (val == 0);
+#elif defined(__APPLE__)
+        FILE *fp = popen("defaults read -g AppleInterfaceStyle 2>/dev/null", "r");
+        if (!fp) return false;
+        char buf[64] = {};
+        bool dark = false;
+        if (std::fgets(buf, sizeof(buf), fp)) {
+            std::string s(buf);
+            for (char &c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            dark = (s.find("dark") != std::string::npos);
+        }
+        pclose(fp);
+        return dark;
 #else
         const char *env = std::getenv("GTK_THEME");
         if (!env || !*env) return false;

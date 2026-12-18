@@ -25,15 +25,24 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-case "$WS" in
-  gtk2) BM="Linux64Gtk2" ;;
-  gtk3) BM="Linux64Gtk3" ;;
-  qt5)  BM="Linux64Qt5"  ;;
-  *) echo "Unsupported --ws '$WS' (expected qt5|gtk2|gtk3)" >&2; exit 2 ;;
+HOST_ARCH="$(uname -m)"
+case "$HOST_ARCH" in
+  aarch64|arm64) ARCH="arm64" ;;
+  x86_64|amd64)  ARCH="x64" ;;
+  *) echo "Unsupported Linux arch '$HOST_ARCH'" >&2; exit 2 ;;
+esac
+
+case "${ARCH}-${WS}" in
+  x64-gtk2)   BM="Linux64Gtk2" ;;
+  x64-gtk3)   BM="Linux64Gtk3" ;;
+  x64-qt5)    BM="Linux64Qt5" ;;
+  arm64-gtk2) BM="LinuxArm64Gtk2" ;;
+  arm64-qt5)  BM="LinuxArm64Qt5" ;;
+  *) echo "Unsupported target '${ARCH}-${WS}'" >&2; exit 2 ;;
 esac
 
 GEN_DIR="$ROOT/build/generated"
-mkdir -p "$GEN_DIR" "$ROOT/build/bin/linux-x64-$WS" "$ROOT/build/obj/linux-x64-$WS"
+mkdir -p "$GEN_DIR" "$ROOT/build/bin/linux-${ARCH}-${WS}" "$ROOT/build/obj/linux-${ARCH}-${WS}"
 
 # Resolve feature set, ScanDir tree-shaking, 3rd-party plugins, and LPI selection via python3
 META_OUT="$(python3 - "$ROOT" "$PRESET" "$FEATURES" "$SCAN_DIR" "$NO_3RDPARTY" <<'PY'
@@ -204,40 +213,72 @@ while IFS= read -r line; do
   esac
 done <<< "$META_OUT"
 
-echo "=== Building lazcpp for Linux x86_64 (ws=$WS, preset=$PRESET, features=$FEAT_LIST, 3rd-party=$PLUG_LIST, lpi=$LPI_REL) ==="
-LAZ_ARGS=(
-  "--bm=$BM"
-  "--ws=$WS"
-  "--opt=-dLAZ_USE_GENERATED_FEATURES"
-)
+echo "=== Building lazcpp for Linux ${ARCH} (ws=$WS, bm=$BM, preset=$PRESET, features=$FEAT_LIST, 3rd-party=$PLUG_LIST, lpi=$LPI_REL) ==="
+EXTRA_OPTS=("-dLAZ_USE_GENERATED_FEATURES")
 if [[ "$VERBOSE" -eq 0 ]]; then
-  LAZ_ARGS+=("--opt=-vh-" "--opt=-vn-")
+  EXTRA_OPTS+=("-vh-" "-vn-")
 fi
-LAZ_ARGS+=(
-  "${PLUGIN_FU_ARGS[@]}"
-  "-B"
-  "$ROOT/$LPI_REL"
-)
-lazbuild "${LAZ_ARGS[@]}"
+if [[ ${#PLUGIN_FU_ARGS[@]} -gt 0 ]]; then
+  for fu in "${PLUGIN_FU_ARGS[@]}"; do
+    EXTRA_OPTS+=("${fu#--opt=}")
+  done
+fi
 
-SO_SRC="$ROOT/build/bin/linux-x64-$WS/liblazcpp.so"
+LAZBUILD_HELP="$(lazbuild --help 2>&1 || true)"
+if [[ "$LAZBUILD_HELP" == *"--opt="* ]]; then
+  LAZ_ARGS=("--bm=$BM" "--ws=$WS")
+  for opt in "${EXTRA_OPTS[@]}"; do
+    LAZ_ARGS+=("--opt=$opt")
+  done
+  LAZ_ARGS+=("-B" "$ROOT/$LPI_REL")
+  lazbuild "${LAZ_ARGS[@]}"
+else
+  # Compatibility path for Lazarus 3.0 lazbuild (e.g., Ubuntu 24.04 ARM64) which lacks --opt.
+  TMP_LPI="$ROOT/src/.lazcpp_build_tmp.lpi"
+  trap 'rm -f "$TMP_LPI"' EXIT
+  python3 - "$ROOT/$LPI_REL" "$TMP_LPI" "$BM" "${EXTRA_OPTS[@]}" <<'PY'
+import sys, xml.etree.ElementTree as ET
+src_lpi, dst_lpi, bm, opts = sys.argv[1], sys.argv[2], sys.argv[3], " ".join(sys.argv[4:])
+tree = ET.parse(src_lpi)
+root = tree.getroot()
+for item in root.findall(".//BuildModes/Item"):
+    if item.attrib.get("Name") == bm:
+        co = item.find("CompilerOptions")
+        if co is None:
+            co = ET.SubElement(item, "CompilerOptions")
+        other = co.find("Other")
+        if other is None:
+            other = ET.SubElement(co, "Other")
+        cust = other.find("CustomOptions")
+        if cust is None:
+            cust = ET.SubElement(other, "CustomOptions")
+        prev = cust.attrib.get("Value", "").strip()
+        cust.set("Value", (prev + " " + opts).strip() if prev else opts)
+        break
+tree.write(dst_lpi, encoding="utf-8", xml_declaration=True)
+PY
+  lazbuild "--bm=$BM" "--ws=$WS" -B "$TMP_LPI"
+  rm -f "$TMP_LPI"
+fi
+
+SO_SRC="$ROOT/build/bin/linux-${ARCH}-${WS}/liblazcpp.so"
 if [[ ! -f "$SO_SRC" ]]; then
   echo "FAIL: Missing output $SO_SRC" >&2
   exit 1
 fi
 
-EMB_LIB_SRC="$ROOT/build/bin/linux-x64-$WS/liblazcpp_embedded.a"
+EMB_LIB_SRC="$ROOT/build/bin/linux-${ARCH}-${WS}/liblazcpp_embedded.a"
 bash "$ROOT/scripts/gen-embedded-lib.sh" "$SO_SRC" "$WS" "$EMB_LIB_SRC"
 
 SDK_DIR="$ROOT/build/sdk"
-mkdir -p "$SDK_DIR/include" "$SDK_DIR/linux-x64"
+mkdir -p "$SDK_DIR/include" "$SDK_DIR/linux-${ARCH}"
 for h in lazcpp.h lazcpp.hpp lazcpp_embedded.hpp lazcpp_widgets.hpp lazcpp_inspect.hpp; do
   [[ -f "$ROOT/include/$h" ]] && cp -f "$ROOT/include/$h" "$SDK_DIR/include/$h"
 done
 cp -f "$ROOT/cmake/lazcppConfig.cmake" "$SDK_DIR/lazcppConfig.cmake"
-cp -f "$SO_SRC" "$SDK_DIR/linux-x64/liblazcpp.so"
-cp -f "$EMB_LIB_SRC" "$SDK_DIR/linux-x64/liblazcpp_embedded.a"
+cp -f "$SO_SRC" "$SDK_DIR/linux-${ARCH}/liblazcpp.so"
+cp -f "$EMB_LIB_SRC" "$SDK_DIR/linux-${ARCH}/liblazcpp_embedded.a"
 
 SIZE_MB=$(python3 -c "import os; print(f'{os.path.getsize(\"$SO_SRC\")/(1024*1024):.2f}')")
 EXPORTS=$(nm -D --defined-only "$SO_SRC" | grep -E ' T laz_' | wc -l)
-echo "PASS: built $SO_SRC (${SIZE_MB} MB, ${EXPORTS} laz_* exports) -> $SDK_DIR/linux-x64/liblazcpp.so"
+echo "PASS: built $SO_SRC (${SIZE_MB} MB, ${EXPORTS} laz_* exports) -> $SDK_DIR/linux-${ARCH}/liblazcpp.so"

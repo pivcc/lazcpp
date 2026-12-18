@@ -423,6 +423,19 @@ inline bool capturePng(LazHandle widget, const std::string &outputPngPath) {
     int32_t x = (l < 0) ? 0 : l;
     int32_t y = (t < 0) ? 0 : t;
 
+#ifdef __APPLE__
+    std::string rectArg = std::to_string(x) + "," + std::to_string(y) + "," +
+                          std::to_string(w) + "," + std::to_string(h);
+    if (detail::runCaptureTool({"screencapture", "-x", "-R", rectArg, outputPngPath}) &&
+        detail::isValidPngFile(outputPngPath)) {
+        return true;
+    }
+    if (detail::runCaptureTool({"screencapture", "-x", outputPngPath}) &&
+        detail::isValidPngFile(outputPngPath)) {
+        return true;
+    }
+    return false;
+#else
     std::string geom = std::to_string(w) + "x" + std::to_string(h) + "+" +
                        std::to_string(x) + "+" + std::to_string(y);
     if (detail::runCaptureTool({"import", "-window", "root", "-crop", geom, "+repage", outputPngPath}) &&
@@ -440,6 +453,7 @@ inline bool capturePng(LazHandle widget, const std::string &outputPngPath) {
         return true;
     }
     return false;
+#endif
 }
 
 template <typename W>

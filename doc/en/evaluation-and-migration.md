@@ -2,7 +2,7 @@
 
 # Evaluation, Widget Catalog & Qt Migration Guide
 
-> This guide helps C/C++ developers and architects evaluate `lazcpp` for **Windows (Win64 / Win32)** and **Linux (`x86_64` Qt5 / GTK2)** desktop applications, covering:
+> This guide helps C/C++ developers and architects evaluate `lazcpp` for **Windows (Win64 / Win32)**, **Linux (`x86_64` & `ARM64`, Qt5 / GTK2)**, and **macOS (`ARM64` Apple Silicon & `x86_64` Intel, native Cocoa)** desktop applications, covering:
 > 1. Objective positioning, strengths, and honest limitations;
 > 2. Side-by-side comparison with Qt 6 / wxWidgets / Dear ImGui / FLTK / WinUI 3;
 > 3. Complete catalog of all **119 built-in LCL classes** + **`3rd-party/` plugin system**;
@@ -14,7 +14,7 @@
 
 ## 1. Objective Positioning & Trade-Offs
 
-The underlying **Lazarus + Free Pascal LCL** stack has been battle-tested for 25+ years across production tools (Cheat Engine, Double Commander, PeaZip, CudaText, and industrial SCADA/instrument apps). `lazcpp` bridges LCL cleanly to modern C++17 via **140 frozen C ABI v1 exports**, universal `TypInfo` RTTI reflection, declarative method dispatch, re-entrant-safe zero-leak event slots, `AliveToken` async dispatch, and single-binary `sdk_embedded` packaging — verified across **Windows 11 (Win64 / Win32)** and **Linux `x86_64` (Alibaba Cloud Linux 4 & Ubuntu 26.04, Qt5 / GTK2)** with deterministic stress and leak gates.
+The underlying **Lazarus + Free Pascal LCL** stack has been battle-tested for 25+ years across production tools (Cheat Engine, Double Commander, PeaZip, CudaText, and industrial SCADA/instrument apps). `lazcpp` bridges LCL cleanly to modern C++17 via **140 frozen C ABI v1 exports**, universal `TypInfo` RTTI reflection, declarative method dispatch, re-entrant-safe zero-leak event slots, `AliveToken` async dispatch, and single-binary `sdk_embedded` packaging — verified across **Windows 11 (Win64 / Win32)**, **Linux (`x86_64` & `ARM64`, Qt5 / GTK2)**, and **macOS 15 (`ARM64` & `x86_64`, Cocoa)** with deterministic stress and leak gates.
 
 ### Where `lazcpp` Excels
 - **Zero-friction C++ integration**: C++ consumers never install Lazarus or FPC; 4 lines of CMake handle UTF-8, HiDPI manifests, linking, and single-file embedding.
@@ -27,8 +27,8 @@ The underlying **Lazarus + Free Pascal LCL** stack has been battle-tested for 25
 - **Commercial-friendly license**: Lazarus **modified LGPL** permits closed-source commercial software.
 
 ### Honest Limitations & Production Boundaries
-1. **Classic native aesthetic**: Uses native Win32 / Qt5 / GTK2 controls — no built-in QSS/CSS stylesheet engine, rounded drop shadows, or GPU transition animations. For modern dashboards, either embed Edge WebView2 in a `Panel::hwnd()` or add `BGRAControls` via `3rd-party/`.
-2. **Platform coverage**: Production-verified on **Windows (Win64 / Win32)** and **Linux `x86_64` (Qt5 / GTK2)** under X11/XWayland. **Linux GTK3** is experimental due to upstream Lazarus 4.4 beta limitations. **macOS (Cocoa / ARM64)** and pure-native Wayland (without XWayland) have not yet been verified on real hardware.
+1. **Classic native aesthetic**: Uses native Win32 / Qt5 / GTK2 / Cocoa controls — no built-in QSS/CSS stylesheet engine, rounded drop shadows, or GPU transition animations. For modern dashboards, either embed Edge WebView2 in a `Panel::hwnd()` or add `BGRAControls` via `3rd-party/`.
+2. **Platform coverage**: Production-verified across **all 3 desktop OSes and 5 CI targets** — **Windows (Win64 / Win32)**, **Linux (`x86_64` & `ARM64`, Qt5 / GTK2)** under X11/XWayland, and **macOS 15 (`ARM64` Apple Silicon & `x86_64` Intel, native Cocoa)**. **Linux GTK3** remains experimental due to upstream Lazarus 4.4 beta limitations; pure-native Wayland (without XWayland) has not yet been verified.
 3. **Verification scope**: [tests/test_stress.cpp](../../tests/test_stress.cpp) enforces deterministic gates for re-entrancy UAF, 8-thread destroy races, 300-cycle zero GDI/USER/FD/RSS/Callback leaks, 2D FPS, 100k virtual lists, and malformed `.lfm` fuzzing. Multi-day real-user desktop soak, hot-plug mixed-DPI monitors, and complex CJK IME edge cases should still be included in your application's final QA.
 4. **Rare non-published methods**: All `published` properties & `TNotifyEvent` events work automatically; obscure non-published `public` methods can be inspected via `scripts/scan-lcl-methods.ps1 -ClassName T...` and added in 1 JSON entry in [spec/methods.json](../../spec/methods.json) (`< 1s` incremental rebuild).
 
@@ -38,8 +38,8 @@ The underlying **Lazarus + Free Pascal LCL** stack has been battle-tested for 25
 
 | Dimension | **lazcpp** | **Qt 6 Widgets** | **wxWidgets** | **Dear ImGui** | **FLTK** | **WinUI 3 (C++/WinRT)** |
 |---|---|---|---|---|---|---|
-| **Verified Platforms** | **Win64 / Win32 & Linux x64 (Qt5 / GTK2)** | Cross-platform | Cross-platform | Cross-platform (GPU) | Cross-platform | Win10 1809+ / Win11 only |
-| **Release Runtime Size** | **3.08–4.74 MB DLL / ~1.7–2.0 MB single EXE (Win64)**<br>**3.48 MB (Win32) / 2.7 MB single binary (Linux Qt5)** | 30–45 MB+ (multi-DLL) | 8–12 MB | ~1.5 MB (+ backend) | ~1.2 MB (static) | 50–80+ MB |
+| **Verified Platforms** | **Win64/Win32, Linux x64/ARM64 (Qt5/GTK2), macOS ARM64/x64 (Cocoa)** | Cross-platform | Cross-platform | Cross-platform (GPU) | Cross-platform | Win10 1809+ / Win11 only |
+| **Release Runtime Size** | **3.08–4.74 MB DLL / ~1.7–2.0 MB single EXE (Win64)**<br>**3.48 MB (Win32) / 2.7 MB single binary (Linux Qt5)**<br>**3.45–5.16 MB `.dylib` / 1.48–1.59 MB `.a` (macOS Cocoa)** | 30–45 MB+ (multi-DLL) | 8–12 MB | ~1.5 MB (+ backend) | ~1.2 MB (static) | 50–80+ MB |
 | **C++ Setup Simplicity** | **Very High (9.5/10)** | Moderate (5.5/10) | Moderate (6/10) | High (8.5/10) | High (8.5/10) | Low (4.5/10) |
 | **C++17 Ergonomics** | **High (8.8/10)** | **Top (9/10)** | Moderate (6.5/10) | Very High (8.8/10) | Dated (5.5/10) | Moderate (6.5/10) |
 | **Native Controls / IME / HiDPI** | **Strong (8.8/10)** | **Strong (9/10)** | **Strong (8.5/10)** | Weak (4.5/10) | Weak (5/10) | **Strong (9/10)** |

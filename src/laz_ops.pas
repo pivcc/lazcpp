@@ -169,7 +169,8 @@ type
   end;
 
 var
-  GMainThreadId: TThreadID = 0;
+  GMainThreadId: TThreadID;
+  GMainThreadIdSet: Boolean = False;
   GAsyncLock: SyncObjs.TCriticalSection = nil;
   GAsyncPending: TFPList = nil;
   GAsyncDispatcher: TAsyncDispatcher = nil;
@@ -226,6 +227,7 @@ procedure laz_app_init; LAZ_CALL;
 begin
   LazClearError;
   GMainThreadId := GetCurrentThreadId;
+  GMainThreadIdSet := True;
   try
     {$IFDEF MSWINDOWS}
     {$PUSH}{$WARN 5044 OFF}
@@ -320,7 +322,7 @@ end;
 
 function laz_is_ui_thread: Int32; LAZ_CALL;
 begin
-  if (GMainThreadId <> 0) and (GetCurrentThreadId = GMainThreadId) then
+  if GMainThreadIdSet and (GetCurrentThreadId = GMainThreadId) then
     Result := 1
   else if GetCurrentThreadId = MainThreadID then
     Result := 1
@@ -662,7 +664,17 @@ end;
 procedure laz_repaint(Ctrl: TLazHandle); LAZ_CALL;
 begin
   if (Ctrl <> nil) and (TObject(Ctrl) is TControl) then
+  begin
+    {$IFDEF LCLCocoa}
+    if (TObject(Ctrl) is TGraphicControl) and (TControl(Ctrl).Parent <> nil) then
+    begin
+      TControl(Ctrl).Invalidate;
+      TControl(Ctrl).Parent.Repaint;
+      Exit;
+    end;
+    {$ENDIF}
     TControl(Ctrl).Repaint;
+  end;
 end;
 
 procedure laz_bring_to_front(Ctrl: TLazHandle); LAZ_CALL;
