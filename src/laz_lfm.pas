@@ -229,7 +229,7 @@ function TLazFormReader.ReadStreamIntoForm(AStream: TStream; ARoot: TComponent):
 const
   TPF0_MAGIC: array[0..3] of Byte = ($54, $50, $46, $30);
 var
-  Hdr: array[0..63] of Byte;
+  Hdr: array[0..511] of Byte;
   ReadN, StartPos, I: Integer;
   Prefix: string;
   BinStream: TMemoryStream;
@@ -340,6 +340,11 @@ begin
       LazSetError(LAZ_ERR_NOT_FOUND, 'Unknown class: ' + string(ClassName));
       Exit;
     end;
+    if (Owner <> nil) and (not (TObject(Owner) is TComponent)) then
+    begin
+      LazSetError(LAZ_ERR_INVALID, 'laz_create: Owner must be nil or TComponent');
+      Exit;
+    end;
     if Cls = TForm then
       Comp := TForm.CreateNew(TComponent(Owner))
     else
@@ -364,7 +369,11 @@ begin
         TControl(Obj).Parent := TWinControl(Parent);
     except
       on E: Exception do
+      begin
         LazSetError(LAZ_ERR_EXCEPTION, E.Message);
+        TObject(Result).Free;
+        Result := nil;
+      end;
     end;
   end;
 end;
@@ -424,12 +433,22 @@ begin
     LazSetError(LAZ_ERR_INVALID, 'laz_load_lfm_memory: invalid arguments');
     Exit(LAZ_ERR_INVALID);
   end;
-  Loader := TLazFormReader.Create;
-  MS := TMemoryStream.Create;
+  Loader := nil;
+  MS := nil;
   try
-    MS.WriteBuffer(Data^, DataLen);
-    MS.Position := 0;
-    Result := Loader.ReadStreamIntoForm(MS, TComponent(FormObj));
+    try
+      Loader := TLazFormReader.Create;
+      MS := TMemoryStream.Create;
+      MS.WriteBuffer(Data^, DataLen);
+      MS.Position := 0;
+      Result := Loader.ReadStreamIntoForm(MS, TComponent(FormObj));
+    except
+      on E: Exception do
+      begin
+        LazSetError(LAZ_ERR_EXCEPTION, E.Message);
+        Result := LAZ_ERR_EXCEPTION;
+      end;
+    end;
   finally
     MS.Free;
     Loader.Free;

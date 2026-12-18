@@ -44,8 +44,8 @@ function laz_component_at(Root: TLazHandle; Index: Int32): TLazHandle; LAZ_CALL;
 procedure laz_set_parent(Ctrl, Parent: TLazHandle); LAZ_CALL;
 function laz_get_parent(Ctrl: TLazHandle): TLazHandle; LAZ_CALL;
 procedure laz_set_bounds(Ctrl: TLazHandle; Left, Top, Width, Height: Int32); LAZ_CALL;
-procedure laz_get_bounds(Ctrl: TLazHandle; out Left, Top, Width, Height: Int32); LAZ_CALL;
-procedure laz_get_client_size(Ctrl: TLazHandle; out Width, Height: Int32); LAZ_CALL;
+procedure laz_get_bounds(Ctrl: TLazHandle; Left, Top, Width, Height: PInt32); LAZ_CALL;
+procedure laz_get_client_size(Ctrl: TLazHandle; Width, Height: PInt32); LAZ_CALL;
 procedure laz_set_client_size(Ctrl: TLazHandle; Width, Height: Int32); LAZ_CALL;
 function laz_get_hwnd(WinCtrl: TLazHandle): PtrUInt; LAZ_CALL;
 procedure laz_show(Ctrl: TLazHandle); LAZ_CALL;
@@ -209,8 +209,13 @@ begin
   end;
   if not Found then Exit;
   try
-    if Assigned(Node^.Cb) then
-      Node^.Cb(Node^.UserData);
+    try
+      if Assigned(Node^.Cb) then
+        Node^.Cb(Node^.UserData);
+    except
+      on E: Exception do
+        LazSetError(LAZ_ERR_EXCEPTION, E.Message);
+    end;
   finally
     if Assigned(Node^.Dtor) then
     begin
@@ -273,14 +278,21 @@ end;
 procedure laz_app_terminate; LAZ_CALL;
 begin
   LazClearError;
-  Application.Terminate;
+  try
+    if Application <> nil then
+      Application.Terminate;
+  except
+    on E: Exception do
+      LazSetError(LAZ_ERR_EXCEPTION, E.Message);
+  end;
 end;
 
 procedure laz_app_process_messages; LAZ_CALL;
 begin
   LazClearError;
   try
-    Application.ProcessMessages;
+    if Application <> nil then
+      Application.ProcessMessages;
   except
     on E: Exception do
       LazSetError(LAZ_ERR_EXCEPTION, E.Message);
@@ -289,15 +301,29 @@ end;
 
 procedure laz_app_set_title(Title: PChar); LAZ_CALL;
 begin
-  if Title <> nil then
-    Application.Title := string(Title)
-  else
-    Application.Title := '';
+  LazClearError;
+  try
+    if Application = nil then Exit;
+    if Title <> nil then
+      Application.Title := string(Title)
+    else
+      Application.Title := '';
+  except
+    on E: Exception do
+      LazSetError(LAZ_ERR_EXCEPTION, E.Message);
+  end;
 end;
 
 function laz_app_get_title: PChar; LAZ_CALL;
 begin
-  Result := LazRetStr(Application.Title);
+  Result := PChar('');
+  try
+    if Application <> nil then
+      Result := LazRetStr(Application.Title);
+  except
+    on E: Exception do
+      LazSetError(LAZ_ERR_EXCEPTION, E.Message);
+  end;
 end;
 
 function laz_app_create_form: TLazHandle; LAZ_CALL;
@@ -415,10 +441,16 @@ end;
 
 procedure laz_show_message(Msg: PChar); LAZ_CALL;
 begin
-  if Msg <> nil then
-    ShowMessage(string(Msg))
-  else
-    ShowMessage('');
+  LazClearError;
+  try
+    if Msg <> nil then
+      ShowMessage(string(Msg))
+    else
+      ShowMessage('');
+  except
+    on E: Exception do
+      LazSetError(LAZ_ERR_EXCEPTION, E.Message);
+  end;
 end;
 
 function laz_message_dlg(Msg: PChar; DlgType: Int32; ButtonsMask: UInt32): Int32; LAZ_CALL;
@@ -427,18 +459,25 @@ var
   B: TMsgDlgBtn;
   DT: TMsgDlgType;
 begin
-  Btns := [];
-  for B := Low(TMsgDlgBtn) to High(TMsgDlgBtn) do
-    if (ButtonsMask and (UInt32(1) shl Ord(B))) <> 0 then
-      Include(Btns, B);
-  if (DlgType >= Ord(Low(TMsgDlgType))) and (DlgType <= Ord(High(TMsgDlgType))) then
-    DT := TMsgDlgType(DlgType)
-  else
-    DT := mtInformation;
-  if Msg <> nil then
-    Result := MessageDlg(string(Msg), DT, Btns, 0)
-  else
-    Result := MessageDlg('', DT, Btns, 0);
+  Result := mrNone;
+  LazClearError;
+  try
+    Btns := [];
+    for B := Low(TMsgDlgBtn) to High(TMsgDlgBtn) do
+      if (ButtonsMask and (UInt32(1) shl Ord(B))) <> 0 then
+        Include(Btns, B);
+    if (DlgType >= Ord(Low(TMsgDlgType))) and (DlgType <= Ord(High(TMsgDlgType))) then
+      DT := TMsgDlgType(DlgType)
+    else
+      DT := mtInformation;
+    if Msg <> nil then
+      Result := MessageDlg(string(Msg), DT, Btns, 0)
+    else
+      Result := MessageDlg('', DT, Btns, 0);
+  except
+    on E: Exception do
+      LazSetError(LAZ_ERR_EXCEPTION, E.Message);
+  end;
 end;
 
 function laz_dialog_execute(DlgObj: TLazHandle): Int32; LAZ_CALL;
@@ -463,15 +502,28 @@ end;
 
 function laz_clipboard_get_text: PChar; LAZ_CALL;
 begin
-  Result := LazRetStr(Clipboard.AsText);
+  Result := PChar('');
+  LazClearError;
+  try
+    Result := LazRetStr(Clipboard.AsText);
+  except
+    on E: Exception do
+      LazSetError(LAZ_ERR_EXCEPTION, E.Message);
+  end;
 end;
 
 procedure laz_clipboard_set_text(Text: PChar); LAZ_CALL;
 begin
-  if Text <> nil then
-    Clipboard.AsText := string(Text)
-  else
-    Clipboard.AsText := '';
+  LazClearError;
+  try
+    if Text <> nil then
+      Clipboard.AsText := string(Text)
+    else
+      Clipboard.AsText := '';
+  except
+    on E: Exception do
+      LazSetError(LAZ_ERR_EXCEPTION, E.Message);
+  end;
 end;
 
 function laz_class_name(Obj: TLazHandle): PChar; LAZ_CALL;
@@ -561,31 +613,45 @@ begin
   end;
 end;
 
-procedure laz_get_bounds(Ctrl: TLazHandle; out Left, Top, Width, Height: Int32); LAZ_CALL;
+procedure laz_get_bounds(Ctrl: TLazHandle; Left, Top, Width, Height: PInt32); LAZ_CALL;
 var
   C: TControl;
 begin
-  Left := 0; Top := 0; Width := 0; Height := 0;
-  if (Ctrl <> nil) and (TObject(Ctrl) is TControl) then
-  begin
-    C := TControl(Ctrl);
-    Left := C.Left;
-    Top := C.Top;
-    Width := C.Width;
-    Height := C.Height;
+  if Left <> nil then Left^ := 0;
+  if Top <> nil then Top^ := 0;
+  if Width <> nil then Width^ := 0;
+  if Height <> nil then Height^ := 0;
+  try
+    if (Ctrl <> nil) and (TObject(Ctrl) is TControl) then
+    begin
+      C := TControl(Ctrl);
+      if Left <> nil then Left^ := C.Left;
+      if Top <> nil then Top^ := C.Top;
+      if Width <> nil then Width^ := C.Width;
+      if Height <> nil then Height^ := C.Height;
+    end;
+  except
+    on E: Exception do
+      LazSetError(LAZ_ERR_EXCEPTION, E.Message);
   end;
 end;
 
-procedure laz_get_client_size(Ctrl: TLazHandle; out Width, Height: Int32); LAZ_CALL;
+procedure laz_get_client_size(Ctrl: TLazHandle; Width, Height: PInt32); LAZ_CALL;
 var
   C: TControl;
 begin
-  Width := 0; Height := 0;
-  if (Ctrl <> nil) and (TObject(Ctrl) is TControl) then
-  begin
-    C := TControl(Ctrl);
-    Width := C.ClientWidth;
-    Height := C.ClientHeight;
+  if Width <> nil then Width^ := 0;
+  if Height <> nil then Height^ := 0;
+  try
+    if (Ctrl <> nil) and (TObject(Ctrl) is TControl) then
+    begin
+      C := TControl(Ctrl);
+      if Width <> nil then Width^ := C.ClientWidth;
+      if Height <> nil then Height^ := C.ClientHeight;
+    end;
+  except
+    on E: Exception do
+      LazSetError(LAZ_ERR_EXCEPTION, E.Message);
   end;
 end;
 
@@ -646,50 +712,80 @@ end;
 
 procedure laz_focus(WinCtrl: TLazHandle); LAZ_CALL;
 begin
-  if (WinCtrl <> nil) and (TObject(WinCtrl) is TWinControl) then
-    if TWinControl(WinCtrl).CanFocus then
-      TWinControl(WinCtrl).SetFocus;
+  try
+    if (WinCtrl <> nil) and (TObject(WinCtrl) is TWinControl) then
+      if TWinControl(WinCtrl).CanFocus then
+        TWinControl(WinCtrl).SetFocus;
+  except
+    on E: Exception do
+      LazSetError(LAZ_ERR_EXCEPTION, E.Message);
+  end;
 end;
 
 function laz_focused(WinCtrl: TLazHandle): Int32; LAZ_CALL;
 begin
   Result := 0;
-  if (WinCtrl <> nil) and (TObject(WinCtrl) is TWinControl) then
-    if TWinControl(WinCtrl).Focused then Result := 1;
+  try
+    if (WinCtrl <> nil) and (TObject(WinCtrl) is TWinControl) then
+      if TWinControl(WinCtrl).Focused then Result := 1;
+  except
+    on E: Exception do
+      LazSetError(LAZ_ERR_EXCEPTION, E.Message);
+  end;
 end;
 
 procedure laz_invalidate(Ctrl: TLazHandle); LAZ_CALL;
 begin
-  if (Ctrl <> nil) and (TObject(Ctrl) is TControl) then
-    TControl(Ctrl).Invalidate;
+  try
+    if (Ctrl <> nil) and (TObject(Ctrl) is TControl) then
+      TControl(Ctrl).Invalidate;
+  except
+    on E: Exception do
+      LazSetError(LAZ_ERR_EXCEPTION, E.Message);
+  end;
 end;
 
 procedure laz_repaint(Ctrl: TLazHandle); LAZ_CALL;
 begin
-  if (Ctrl <> nil) and (TObject(Ctrl) is TControl) then
-  begin
-    {$IFDEF LCLCocoa}
-    if (TObject(Ctrl) is TGraphicControl) and (TControl(Ctrl).Parent <> nil) then
+  try
+    if (Ctrl <> nil) and (TObject(Ctrl) is TControl) then
     begin
-      TControl(Ctrl).Invalidate;
-      TControl(Ctrl).Parent.Repaint;
-      Exit;
+      {$IFDEF LCLCocoa}
+      if (TObject(Ctrl) is TGraphicControl) and (TControl(Ctrl).Parent <> nil) then
+      begin
+        TControl(Ctrl).Invalidate;
+        TControl(Ctrl).Parent.Repaint;
+        Exit;
+      end;
+      {$ENDIF}
+      TControl(Ctrl).Repaint;
     end;
-    {$ENDIF}
-    TControl(Ctrl).Repaint;
+  except
+    on E: Exception do
+      LazSetError(LAZ_ERR_EXCEPTION, E.Message);
   end;
 end;
 
 procedure laz_bring_to_front(Ctrl: TLazHandle); LAZ_CALL;
 begin
-  if (Ctrl <> nil) and (TObject(Ctrl) is TControl) then
-    TControl(Ctrl).BringToFront;
+  try
+    if (Ctrl <> nil) and (TObject(Ctrl) is TControl) then
+      TControl(Ctrl).BringToFront;
+  except
+    on E: Exception do
+      LazSetError(LAZ_ERR_EXCEPTION, E.Message);
+  end;
 end;
 
 procedure laz_send_to_back(Ctrl: TLazHandle); LAZ_CALL;
 begin
-  if (Ctrl <> nil) and (TObject(Ctrl) is TControl) then
-    TControl(Ctrl).SendToBack;
+  try
+    if (Ctrl <> nil) and (TObject(Ctrl) is TControl) then
+      TControl(Ctrl).SendToBack;
+  except
+    on E: Exception do
+      LazSetError(LAZ_ERR_EXCEPTION, E.Message);
+  end;
 end;
 
 function laz_control_count(WinCtrl: TLazHandle): Int32; LAZ_CALL;
@@ -774,70 +870,120 @@ procedure laz_strings_set(Strs: TLazHandle; Index: Int32; Value: PChar); LAZ_CAL
 var
   S: TStrings;
 begin
-  if (Strs <> nil) and (TObject(Strs) is TStrings) then
-  begin
-    S := TStrings(Strs);
-    if (Index >= 0) and (Index < S.Count) then
-      if Value <> nil then S[Index] := string(Value) else S[Index] := '';
+  try
+    if (Strs <> nil) and (TObject(Strs) is TStrings) then
+    begin
+      S := TStrings(Strs);
+      if (Index >= 0) and (Index < S.Count) then
+        if Value <> nil then S[Index] := string(Value) else S[Index] := '';
+    end;
+  except
+    on E: Exception do
+      LazSetError(LAZ_ERR_EXCEPTION, E.Message);
   end;
 end;
 
 function laz_strings_add(Strs: TLazHandle; Value: PChar): Int32; LAZ_CALL;
 begin
   Result := -1;
-  if (Strs <> nil) and (TObject(Strs) is TStrings) then
-    if Value <> nil then
-      Result := TStrings(Strs).Add(string(Value))
-    else
-      Result := TStrings(Strs).Add('');
+  try
+    if (Strs <> nil) and (TObject(Strs) is TStrings) then
+      if Value <> nil then
+        Result := TStrings(Strs).Add(string(Value))
+      else
+        Result := TStrings(Strs).Add('');
+  except
+    on E: Exception do
+      LazSetError(LAZ_ERR_EXCEPTION, E.Message);
+  end;
 end;
 
 procedure laz_strings_insert(Strs: TLazHandle; Index: Int32; Value: PChar); LAZ_CALL;
+var
+  S: TStrings;
 begin
-  if (Strs <> nil) and (TObject(Strs) is TStrings) then
-    if Value <> nil then
-      TStrings(Strs).Insert(Index, string(Value))
-    else
-      TStrings(Strs).Insert(Index, '');
+  try
+    if (Strs <> nil) and (TObject(Strs) is TStrings) then
+    begin
+      S := TStrings(Strs);
+      if (Index >= 0) and (Index <= S.Count) then
+      begin
+        if Value <> nil then
+          S.Insert(Index, string(Value))
+        else
+          S.Insert(Index, '');
+      end
+      else
+        LazSetError(LAZ_ERR_INVALID, 'laz_strings_insert: index out of range');
+    end;
+  except
+    on E: Exception do
+      LazSetError(LAZ_ERR_EXCEPTION, E.Message);
+  end;
 end;
 
 procedure laz_strings_delete(Strs: TLazHandle; Index: Int32); LAZ_CALL;
 var
   S: TStrings;
 begin
-  if (Strs <> nil) and (TObject(Strs) is TStrings) then
-  begin
-    S := TStrings(Strs);
-    if (Index >= 0) and (Index < S.Count) then
-      S.Delete(Index);
+  try
+    if (Strs <> nil) and (TObject(Strs) is TStrings) then
+    begin
+      S := TStrings(Strs);
+      if (Index >= 0) and (Index < S.Count) then
+        S.Delete(Index);
+    end;
+  except
+    on E: Exception do
+      LazSetError(LAZ_ERR_EXCEPTION, E.Message);
   end;
 end;
 
 procedure laz_strings_clear(Strs: TLazHandle); LAZ_CALL;
 begin
-  if (Strs <> nil) and (TObject(Strs) is TStrings) then
-    TStrings(Strs).Clear;
+  try
+    if (Strs <> nil) and (TObject(Strs) is TStrings) then
+      TStrings(Strs).Clear;
+  except
+    on E: Exception do
+      LazSetError(LAZ_ERR_EXCEPTION, E.Message);
+  end;
 end;
 
 function laz_strings_index_of(Strs: TLazHandle; Value: PChar): Int32; LAZ_CALL;
 begin
   Result := -1;
-  if (Strs <> nil) and (TObject(Strs) is TStrings) and (Value <> nil) then
-    Result := TStrings(Strs).IndexOf(string(Value));
+  try
+    if (Strs <> nil) and (TObject(Strs) is TStrings) and (Value <> nil) then
+      Result := TStrings(Strs).IndexOf(string(Value));
+  except
+    on E: Exception do
+      LazSetError(LAZ_ERR_EXCEPTION, E.Message);
+  end;
 end;
 
 function laz_strings_get_text(Strs: TLazHandle): PChar; LAZ_CALL;
 begin
   Result := PChar('');
-  if (Strs <> nil) and (TObject(Strs) is TStrings) then
-    Result := LazRetStr(TStrings(Strs).Text);
+  try
+    if (Strs <> nil) and (TObject(Strs) is TStrings) then
+      Result := LazRetStr(TStrings(Strs).Text);
+  except
+    on E: Exception do
+      LazSetError(LAZ_ERR_EXCEPTION, E.Message);
+  end;
 end;
 
 procedure laz_strings_set_text(Strs: TLazHandle; Value: PChar); LAZ_CALL;
 begin
-  if (Strs <> nil) and (TObject(Strs) is TStrings) then
-    if Value <> nil then TStrings(Strs).Text := string(Value)
-    else TStrings(Strs).Text := '';
+  try
+    if (Strs <> nil) and (TObject(Strs) is TStrings) then
+      if Value <> nil then TStrings(Strs).Text := string(Value)
+      else TStrings(Strs).Text := '';
+  except
+    on E: Exception do
+      LazSetError(LAZ_ERR_EXCEPTION, E.Message);
+  end;
 end;
 
 // StringGrid & ValueListEditor
@@ -964,10 +1110,20 @@ var
   S: string;
 begin
   Result := nil;
-  if (Tree <> nil) and (TObject(Tree) is TCustomTreeView) then
-  begin
-    if Text <> nil then S := string(Text) else S := '';
-    Result := TCustomTreeView(Tree).Items.AddChild(TTreeNode(ParentNode), S);
+  try
+    if (Tree <> nil) and (TObject(Tree) is TCustomTreeView) then
+    begin
+      if (ParentNode <> nil) and (not (TObject(ParentNode) is TTreeNode)) then
+      begin
+        LazSetError(LAZ_ERR_INVALID, 'laz_tree_add_child: ParentNode must be nil or TTreeNode');
+        Exit;
+      end;
+      if Text <> nil then S := string(Text) else S := '';
+      Result := TCustomTreeView(Tree).Items.AddChild(TTreeNode(ParentNode), S);
+    end;
+  except
+    on E: Exception do
+      LazSetError(LAZ_ERR_EXCEPTION, E.Message);
   end;
 end;
 
@@ -1025,8 +1181,20 @@ end;
 
 procedure laz_tree_set_selected(Tree, Node: TLazHandle); LAZ_CALL;
 begin
-  if (Tree <> nil) and (TObject(Tree) is TCustomTreeView) then
-    TCustomTreeView(Tree).Selected := TTreeNode(Node);
+  try
+    if (Tree <> nil) and (TObject(Tree) is TCustomTreeView) then
+    begin
+      if (Node <> nil) and (not (TObject(Node) is TTreeNode)) then
+      begin
+        LazSetError(LAZ_ERR_INVALID, 'laz_tree_set_selected: Node must be nil or TTreeNode');
+        Exit;
+      end;
+      TCustomTreeView(Tree).Selected := TTreeNode(Node);
+    end;
+  except
+    on E: Exception do
+      LazSetError(LAZ_ERR_EXCEPTION, E.Message);
+  end;
 end;
 
 procedure laz_tree_full_expand(Tree: TLazHandle); LAZ_CALL;
@@ -1344,20 +1512,26 @@ end;
 procedure laz_canvas_polyline(CanvasObj: TLazHandle; XyPairs: PInt32; PointCount, Closed: Int32); LAZ_CALL;
 var
   Pts: array of TPoint;
-  I: Int32;
+  I: SizeInt;
 begin
-  if (CanvasObj = nil) or (XyPairs = nil) or (PointCount < 2) or not (TObject(CanvasObj) is TCanvas) then
+  if (CanvasObj = nil) or (XyPairs = nil) or (PointCount < 2) or (PointCount > $1FFFFFFF) or
+     not (TObject(CanvasObj) is TCanvas) then
     Exit;
-  SetLength(Pts, PointCount);
-  for I := 0 to PointCount - 1 do
-  begin
-    Pts[I].X := XyPairs[I * 2];
-    Pts[I].Y := XyPairs[I * 2 + 1];
+  try
+    SetLength(Pts, PointCount);
+    for I := 0 to SizeInt(PointCount) - 1 do
+    begin
+      Pts[I].X := XyPairs[I * 2];
+      Pts[I].Y := XyPairs[I * 2 + 1];
+    end;
+    if Closed <> 0 then
+      TCanvas(CanvasObj).Polygon(Pts)
+    else
+      TCanvas(CanvasObj).Polyline(Pts);
+  except
+    on E: Exception do
+      LazSetError(LAZ_ERR_EXCEPTION, E.Message);
   end;
-  if Closed <> 0 then
-    TCanvas(CanvasObj).Polygon(Pts)
-  else
-    TCanvas(CanvasObj).Polyline(Pts);
 end;
 
 function laz_canvas_blit_rgba(CanvasObj: TLazHandle; X, Y, Width, Height: Int32;
@@ -1368,7 +1542,7 @@ var
   Desc: TRawImageDescription;
   Bpp, DstStride, SrcStride: SizeInt;
   RShift, GShift, BShift, AShift, PadShift: Integer;
-  HasAlpha, BottomUp: Boolean;
+  HasAlpha, BottomUp, FastPathOk: Boolean;
   Row, Col, DstY: Int32;
   SrcRow, DstRow, SrcPx, DstPx: PByte;
 begin
@@ -1390,15 +1564,32 @@ begin
     Bmp.SetSize(Width, Height);
     Desc := Bmp.RawImage.Description;
     Bpp := Desc.BitsPerPixel div 8;
-    if ((Bpp = 3) or (Bpp = 4)) and (Desc.RedPrec = 8) and (Desc.GreenPrec = 8) and (Desc.BluePrec = 8) and
-       (Bmp.RawImage.Data <> nil) then
+    FastPathOk := ((Bpp = 3) or (Bpp = 4)) and (Desc.RedPrec = 8) and (Desc.GreenPrec = 8) and
+                  (Desc.BluePrec = 8) and (Bmp.RawImage.Data <> nil) and
+                  ((Desc.RedShift and 7) = 0) and ((Desc.GreenShift and 7) = 0) and ((Desc.BlueShift and 7) = 0);
+    if FastPathOk then
     begin
-      DstStride := Desc.BytesPerLine;
       RShift := Desc.RedShift div 8;
       GShift := Desc.GreenShift div 8;
       BShift := Desc.BlueShift div 8;
-      HasAlpha := (Bpp = 4) and (Desc.AlphaPrec = 8);
+      HasAlpha := (Bpp = 4) and (Desc.AlphaPrec = 8) and ((Desc.AlphaShift and 7) = 0);
       AShift := Desc.AlphaShift div 8;
+      if Desc.ByteOrder = riboMSBFirst then
+      begin
+        RShift := Integer(Bpp) - 1 - RShift;
+        GShift := Integer(Bpp) - 1 - GShift;
+        BShift := Integer(Bpp) - 1 - BShift;
+        if HasAlpha then
+          AShift := Integer(Bpp) - 1 - AShift;
+      end;
+      FastPathOk := (RShift >= 0) and (RShift < Bpp) and
+                    (GShift >= 0) and (GShift < Bpp) and
+                    (BShift >= 0) and (BShift < Bpp) and
+                    ((not HasAlpha) or ((AShift >= 0) and (AShift < Bpp)));
+    end;
+    if FastPathOk then
+    begin
+      DstStride := Desc.BytesPerLine;
       PadShift := 6 - RShift - GShift - BShift;
       BottomUp := Desc.LineOrder = riloBottomToTop;
       Bmp.BeginUpdate(False);
@@ -1471,8 +1662,13 @@ function laz_dtp_get_unix(DtpObj: TLazHandle): Int64; LAZ_CALL;
 {$IFDEF LAZ_FEAT_DATETIME}
 begin
   Result := 0;
-  if (DtpObj <> nil) and (TObject(DtpObj) is TDateTimePicker) then
-    Result := DateTimeToUnix(TDateTimePicker(DtpObj).DateTime, False);
+  try
+    if (DtpObj <> nil) and (TObject(DtpObj) is TDateTimePicker) then
+      Result := DateTimeToUnix(TDateTimePicker(DtpObj).DateTime, False);
+  except
+    on E: Exception do
+      LazSetError(LAZ_ERR_EXCEPTION, E.Message);
+  end;
 end;
 {$ELSE}
 begin Result := 0; end;
@@ -1481,8 +1677,13 @@ begin Result := 0; end;
 procedure laz_dtp_set_unix(DtpObj: TLazHandle; UnixTime: Int64); LAZ_CALL;
 {$IFDEF LAZ_FEAT_DATETIME}
 begin
-  if (DtpObj <> nil) and (TObject(DtpObj) is TDateTimePicker) then
-    TDateTimePicker(DtpObj).DateTime := UnixToDateTime(UnixTime, False);
+  try
+    if (DtpObj <> nil) and (TObject(DtpObj) is TDateTimePicker) then
+      TDateTimePicker(DtpObj).DateTime := UnixToDateTime(UnixTime, False);
+  except
+    on E: Exception do
+      LazSetError(LAZ_ERR_EXCEPTION, E.Message);
+  end;
 end;
 {$ELSE}
 begin end;
@@ -1490,8 +1691,13 @@ begin end;
 
 procedure laz_tray_show_balloon(TrayObj: TLazHandle); LAZ_CALL;
 begin
-  if (TrayObj <> nil) and (TObject(TrayObj) is TCustomTrayIcon) then
-    TCustomTrayIcon(TrayObj).ShowBalloonHint;
+  try
+    if (TrayObj <> nil) and (TObject(TrayObj) is TCustomTrayIcon) then
+      TCustomTrayIcon(TrayObj).ShowBalloonHint;
+  except
+    on E: Exception do
+      LazSetError(LAZ_ERR_EXCEPTION, E.Message);
+  end;
 end;
 
 procedure CleanupPendingAsyncTasks;

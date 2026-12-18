@@ -142,8 +142,9 @@ struct RuntimeState {
         static ::std::atomic<void *> laz_fn_{nullptr};                                              \
         auto &laz_st_ = ::laz::detail::RuntimeState::get();                                         \
         uint64_t laz_cur_ = laz_st_.generation.load(::std::memory_order_acquire);                   \
+        uint64_t laz_cached_gen_ = laz_gen_.load(::std::memory_order_acquire);                      \
         void *laz_p_ = laz_fn_.load(::std::memory_order_acquire);                                   \
-        if (laz_gen_.load(::std::memory_order_acquire) != laz_cur_ || !laz_p_) {                    \
+        if (laz_cached_gen_ != laz_cur_ || !laz_p_) {                                               \
             laz_p_ = laz_st_.resolve(#fn);                                                          \
             laz_fn_.store(laz_p_, ::std::memory_order_release);                                     \
             laz_gen_.store(laz_cur_, ::std::memory_order_release);                                  \
@@ -178,7 +179,7 @@ struct CallbackBox {
     static void LAZ_CALL destroy(void *ud) {
         auto *b = static_cast<CallbackBox *>(ud);
         if (b && b->refs.fetch_sub(1, std::memory_order_acq_rel) == 1) {
-            delete b;
+            try { delete b; } catch (...) {}
         }
     }
 };
@@ -203,7 +204,12 @@ inline void bindNotifyVoid(LazHandle obj, const char *eventName, std::function<v
         }
     };
     auto *box = new Box(std::move(fn));
-    LAZ_INVOKE(laz_on_notify, obj, eventName, &Thunk::invoke, box, &Box::destroy);
+    try {
+        LAZ_INVOKE(laz_on_notify, obj, eventName, &Thunk::invoke, box, &Box::destroy);
+    } catch (...) {
+        delete box;
+        throw;
+    }
 }
 
 inline void bindNotifySender(LazHandle obj, const char *eventName, std::function<void(LazHandle)> fn) {
@@ -226,7 +232,34 @@ inline void bindNotifySender(LazHandle obj, const char *eventName, std::function
         }
     };
     auto *box = new Box(std::move(fn));
-    LAZ_INVOKE(laz_on_notify, obj, eventName, &Thunk::invoke, box, &Box::destroy);
+    try {
+        LAZ_INVOKE(laz_on_notify, obj, eventName, &Thunk::invoke, box, &Box::destroy);
+    } catch (...) {
+        delete box;
+        throw;
+    }
+}
+
+inline void setFontBoldProp(LazHandle obj, const char *stylePath, bool enable) {
+    std::string s = copyStr(LAZ_INVOKE(laz_prop_get_str, obj, stylePath));
+    size_t pos = s.find("fsBold");
+    if (enable) {
+        if (pos == std::string::npos) {
+            if (s.empty() || s.back() != ']') {
+                s = "[fsBold]";
+            } else {
+                std::string ins = (s.size() > 2) ? ",fsBold]" : "fsBold]";
+                s.replace(s.size() - 1, 1, ins);
+            }
+            LAZ_INVOKE(laz_prop_set_str, obj, stylePath, s.c_str());
+        }
+    } else if (pos != std::string::npos) {
+        size_t end = pos + 6;
+        if (end < s.size() && s[end] == ',') ++end;
+        else if (pos > 0 && s[pos - 1] == ',') --pos;
+        s.erase(pos, end - pos);
+        LAZ_INVOKE(laz_prop_set_str, obj, stylePath, s.c_str());
+    }
 }
 
 } // namespace detail
@@ -320,15 +353,18 @@ public:
         st.initialized = true;
         st.generation.fetch_add(1, std::memory_order_release);
 
-        uint32_t ver = LAZ_INVOKE(laz_abi_version);
-        if (ver != LAZ_ABI_VERSION) {
+        try {
+            uint32_t ver = LAZ_INVOKE(laz_abi_version);
+            if (ver != LAZ_ABI_VERSION) {
+                throw std::runtime_error("lazcpp ABI version mismatch");
+            }
+            const LazAbiInfo *info = LAZ_INVOKE(laz_get_abi_info);
+            if (!info || info->struct_size < sizeof(LazAbiInfo) || info->pointer_size != sizeof(void *)) {
+                throw std::runtime_error("lazcpp ABI layout mismatch");
+            }
+        } catch (...) {
             shutdownLocked(st);
-            throw std::runtime_error("lazcpp ABI version mismatch");
-        }
-        const LazAbiInfo *info = LAZ_INVOKE(laz_get_abi_info);
-        if (!info || info->struct_size < sizeof(LazAbiInfo) || info->pointer_size != sizeof(void *)) {
-            shutdownLocked(st);
-            throw std::runtime_error("lazcpp ABI layout mismatch");
+            throw;
         }
     }
 
@@ -374,8 +410,12 @@ public:
                     try { (*(c->fn))(); } catch (...) { c->ex = std::current_exception(); }
                 }
             } ctx{&fn, nullptr};
-            LAZ_INVOKE(laz_run_on_ui, &Ctx::invoke, &ctx);
+            int32_t rc = LAZ_INVOKE(laz_run_on_ui, &Ctx::invoke, &ctx);
             if (ctx.ex) std::rethrow_exception(ctx.ex);
+            if (rc != LAZ_OK) {
+                std::string msg = detail::copyStr(LAZ_INVOKE(laz_last_error_message));
+                throw std::runtime_error(msg.empty() ? "laz_run_on_ui failed" : msg);
+            }
         } else {
             struct Ctx {
                 Fn *fn;
@@ -386,8 +426,12 @@ public:
                     try { c->value = (*(c->fn))(); } catch (...) { c->ex = std::current_exception(); }
                 }
             } ctx{&fn, {}, nullptr};
-            LAZ_INVOKE(laz_run_on_ui, &Ctx::invoke, &ctx);
+            int32_t rc = LAZ_INVOKE(laz_run_on_ui, &Ctx::invoke, &ctx);
             if (ctx.ex) std::rethrow_exception(ctx.ex);
+            if (rc != LAZ_OK) {
+                std::string msg = detail::copyStr(LAZ_INVOKE(laz_last_error_message));
+                throw std::runtime_error(msg.empty() ? "laz_run_on_ui failed" : msg);
+            }
             return std::move(ctx.value);
         }
     }
@@ -410,7 +454,12 @@ public:
             }
         };
         auto *box = new Box(std::move(fn));
-        return LAZ_INVOKE(laz_post_to_ui, &Thunk::invoke, box, &Box::destroy) == LAZ_OK;
+        try {
+            return LAZ_INVOKE(laz_post_to_ui, &Thunk::invoke, box, &Box::destroy) == LAZ_OK;
+        } catch (...) {
+            delete box;
+            throw;
+        }
     }
 
     // Safe overload: skips execution on the UI thread if target component was destroyed while queued.
@@ -619,7 +668,7 @@ public:
     uint32_t color() const { int64_t v = 0; LAZ_INVOKE(laz_prop_get_int, h_, "Color", &v); return static_cast<uint32_t>(v); }
     FontProxy &style(const std::string &s) { LAZ_INVOKE(laz_prop_set_str, h_, "Style", s.c_str()); return *this; }
     std::string style() const { return detail::copyStr(LAZ_INVOKE(laz_prop_get_str, h_, "Style")); }
-    FontProxy &bold(bool b) { return style(b ? "[fsBold]" : "[]"); }
+    FontProxy &bold(bool b) { detail::setFontBoldProp(h_, "Style", b); return *this; }
 
 private:
     LazHandle h_;
@@ -687,7 +736,14 @@ public:
                 delete sp;
             }
         };
-        if (LAZ_INVOKE(laz_watch_destroy, h_, &Watcher::onDestroy, holder) != LAZ_OK) {
+        int32_t rc = LAZ_ERR_INVALID;
+        try {
+            rc = LAZ_INVOKE(laz_watch_destroy, h_, &Watcher::onDestroy, holder);
+        } catch (...) {
+            delete holder;
+            throw;
+        }
+        if (rc != LAZ_OK) {
             delete holder;
             return AliveToken();
         }
@@ -734,26 +790,38 @@ public:
     }
     int64_t callMethodInt(const char *methodId, const LazVal *args = nullptr, int32_t argc = 0) const {
         LazVal ret{};
-        LAZ_INVOKE(laz_call_method, h_, methodId, args, argc, &ret);
-        return ret.v.i;
+        if (LAZ_INVOKE(laz_call_method, h_, methodId, args, argc, &ret) == LAZ_OK &&
+            (ret.kind == LAZ_ARG_INT || ret.kind == LAZ_ARG_BOOL)) {
+            return ret.v.i;
+        }
+        return 0;
     }
     bool callMethodBool(const char *methodId, const LazVal *args = nullptr, int32_t argc = 0) const {
         return callMethodInt(methodId, args, argc) != 0;
     }
     double callMethodFloat(const char *methodId, const LazVal *args = nullptr, int32_t argc = 0) const {
         LazVal ret{};
-        LAZ_INVOKE(laz_call_method, h_, methodId, args, argc, &ret);
-        return ret.v.f;
+        if (LAZ_INVOKE(laz_call_method, h_, methodId, args, argc, &ret) == LAZ_OK) {
+            if (ret.kind == LAZ_ARG_FLOAT) return ret.v.f;
+            if (ret.kind == LAZ_ARG_INT || ret.kind == LAZ_ARG_BOOL) return static_cast<double>(ret.v.i);
+        }
+        return 0.0;
     }
     std::string callMethodStr(const char *methodId, const LazVal *args = nullptr, int32_t argc = 0) const {
         LazVal ret{};
-        LAZ_INVOKE(laz_call_method, h_, methodId, args, argc, &ret);
-        return detail::copyStr(ret.v.s);
+        if (LAZ_INVOKE(laz_call_method, h_, methodId, args, argc, &ret) == LAZ_OK &&
+            ret.kind == LAZ_ARG_STR) {
+            return detail::copyStr(ret.v.s);
+        }
+        return std::string();
     }
     LazHandle callMethodObj(const char *methodId, const LazVal *args = nullptr, int32_t argc = 0) const {
         LazVal ret{};
-        LAZ_INVOKE(laz_call_method, h_, methodId, args, argc, &ret);
-        return ret.v.obj;
+        if (LAZ_INVOKE(laz_call_method, h_, methodId, args, argc, &ret) == LAZ_OK &&
+            ret.kind == LAZ_ARG_OBJ) {
+            return ret.v.obj;
+        }
+        return nullptr;
     }
 
     Derived &name(const std::string &v) { return setStr("Name", v); }
@@ -836,7 +904,7 @@ public:
     Derived &color(uint32_t c) { return this->setInt("Color", c); }
     Derived &fontSize(int32_t pt) { return this->setInt("Font.Size", pt); }
     Derived &fontColor(uint32_t c) { return this->setInt("Font.Color", c); }
-    Derived &fontBold(bool b) { return this->setStr("Font.Style", b ? "[fsBold]" : "[]"); }
+    Derived &fontBold(bool b) { detail::setFontBoldProp(h_, "Font.Style", b); return self(); }
     FontProxy font() const { return FontProxy(this->getObj("Font")); }
     BorderSpacingProxy borderSpacing() const { return BorderSpacingProxy(this->getObj("BorderSpacing")); }
 
@@ -865,12 +933,24 @@ public:
             }
         };
         auto *box = new Box(std::move(fn));
-        LAZ_INVOKE(laz_on_mouse, h_, evName, &Thunk::invoke, box, &Box::destroy);
+        try {
+            LAZ_INVOKE(laz_on_mouse, h_, evName, &Thunk::invoke, box, &Box::destroy);
+        } catch (...) {
+            delete box;
+            throw;
+        }
         return self();
     }
     Derived &onMouseDown(std::function<void(int32_t, uint32_t, int32_t, int32_t)> fn) { return onMouseEvent("OnMouseDown", std::move(fn)); }
     Derived &onMouseUp(std::function<void(int32_t, uint32_t, int32_t, int32_t)> fn) { return onMouseEvent("OnMouseUp", std::move(fn)); }
+    Derived &onMouseMove(std::function<void(uint32_t, int32_t, int32_t)> fn) {
+        if (!fn) return onMouseEvent("OnMouseMove", nullptr);
+        return onMouseEvent("OnMouseMove", [f = std::move(fn)](int32_t, uint32_t shift, int32_t x, int32_t y) {
+            f(shift, x, y);
+        });
+    }
     Derived &onMouseMove(std::function<void(int32_t, uint32_t, int32_t, int32_t)> fn) { return onMouseEvent("OnMouseMove", std::move(fn)); }
+    Derived &onMouseMove(std::nullptr_t) { return onMouseEvent("OnMouseMove", nullptr); }
     Derived &onMouseWheel(std::function<void(int32_t, uint32_t, int32_t, int32_t, bool &)> fn) {
         if (!fn) { LAZ_INVOKE(laz_on_mouse_wheel, h_, nullptr, nullptr, nullptr); return self(); }
         using Box = detail::CallbackBox<std::function<void(int32_t, uint32_t, int32_t, int32_t, bool &)>>;
@@ -886,7 +966,12 @@ public:
             }
         };
         auto *box = new Box(std::move(fn));
-        LAZ_INVOKE(laz_on_mouse_wheel, h_, &Thunk::invoke, box, &Box::destroy);
+        try {
+            LAZ_INVOKE(laz_on_mouse_wheel, h_, &Thunk::invoke, box, &Box::destroy);
+        } catch (...) {
+            delete box;
+            throw;
+        }
         return self();
     }
 };
@@ -936,13 +1021,20 @@ public:
             static void LAZ_CALL invoke(LazHandle, uint16_t *key, uint32_t shift, void *ud) {
                 auto *b = static_cast<Box *>(ud);
                 typename Box::Guard guard(b);
-                try { b->fn(*key, shift); }
+                uint16_t localKey = key ? *key : 0;
+                try { b->fn(localKey, shift); }
                 catch (const std::exception &ex) { detail::RuntimeState::get().reportException(ex); }
                 catch (...) { detail::RuntimeState::get().reportException(std::runtime_error("unknown C++ exception in key callback")); }
+                if (key) *key = localKey;
             }
         };
         auto *box = new Box(std::move(fn));
-        LAZ_INVOKE(laz_on_key, h_, evName, &Thunk::invoke, box, &Box::destroy);
+        try {
+            LAZ_INVOKE(laz_on_key, h_, evName, &Thunk::invoke, box, &Box::destroy);
+        } catch (...) {
+            delete box;
+            throw;
+        }
         return self();
     }
     Derived &onKeyDown(std::function<void(uint16_t &, uint32_t)> fn) { return onKeyEvent("OnKeyDown", std::move(fn)); }
@@ -1131,13 +1223,20 @@ public:
             static void LAZ_CALL invoke(LazHandle s, int32_t *act, void *ud) {
                 auto *b = static_cast<Box *>(ud);
                 typename Box::Guard guard(b);
-                try { b->fn(s, *act); }
+                int32_t localAct = act ? *act : 0;
+                try { b->fn(s, localAct); }
                 catch (const std::exception &ex) { detail::RuntimeState::get().reportException(ex); }
                 catch (...) { detail::RuntimeState::get().reportException(std::runtime_error("unknown C++ exception in onClose callback")); }
+                if (act) *act = localAct;
             }
         };
         auto *box = new Box(std::move(fn));
-        LAZ_INVOKE(laz_on_close, h_, &Thunk::invoke, box, &Box::destroy);
+        try {
+            LAZ_INVOKE(laz_on_close, h_, &Thunk::invoke, box, &Box::destroy);
+        } catch (...) {
+            delete box;
+            throw;
+        }
         return *this;
     }
     Form &onCloseQuery(std::function<void(LazHandle, bool &)> fn) {
@@ -1147,15 +1246,20 @@ public:
             static void LAZ_CALL invoke(LazHandle s, int32_t *canClose, void *ud) {
                 auto *b = static_cast<Box *>(ud);
                 typename Box::Guard guard(b);
-                bool flag = (*canClose != 0);
+                bool flag = (canClose && *canClose != 0);
                 try { b->fn(s, flag); }
                 catch (const std::exception &ex) { detail::RuntimeState::get().reportException(ex); }
                 catch (...) { detail::RuntimeState::get().reportException(std::runtime_error("unknown C++ exception in onCloseQuery callback")); }
-                *canClose = flag ? 1 : 0;
+                if (canClose) *canClose = flag ? 1 : 0;
             }
         };
         auto *box = new Box(std::move(fn));
-        LAZ_INVOKE(laz_on_close_query, h_, &Thunk::invoke, box, &Box::destroy);
+        try {
+            LAZ_INVOKE(laz_on_close_query, h_, &Thunk::invoke, box, &Box::destroy);
+        } catch (...) {
+            delete box;
+            throw;
+        }
         return *this;
     }
     Form &onDropFiles(std::function<void(const std::vector<std::string> &)> fn) {
@@ -1176,7 +1280,12 @@ public:
             }
         };
         auto *box = new Box(std::move(fn));
-        LAZ_INVOKE(laz_on_drop_files, h_, &Thunk::invoke, box, &Box::destroy);
+        try {
+            LAZ_INVOKE(laz_on_drop_files, h_, &Thunk::invoke, box, &Box::destroy);
+        } catch (...) {
+            delete box;
+            throw;
+        }
         return *this;
     }
 };
@@ -1201,38 +1310,42 @@ public:
 
     // Detects OS dark mode preference (Win10/11 AppsUseLightTheme; macOS AppleInterfaceStyle; GTK_THEME on Linux).
     static bool isSystemDarkMode() noexcept {
+        try {
 #ifdef _WIN32
-        HMODULE adv = GetModuleHandleA("advapi32.dll");
-        if (!adv) adv = LoadLibraryA("advapi32.dll");
-        if (!adv) return false;
-        using RegGetFn = LONG (WINAPI *)(HKEY, LPCSTR, LPCSTR, DWORD, LPDWORD, PVOID, LPDWORD);
-        auto regGet = reinterpret_cast<RegGetFn>(reinterpret_cast<void *>(GetProcAddress(adv, "RegGetValueA")));
-        if (!regGet) return false;
-        DWORD val = 1, sz = sizeof(val);
-        LONG rc = regGet(HKEY_CURRENT_USER,
-                         "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
-                         "AppsUseLightTheme", 0x00000010u /* RRF_RT_REG_DWORD */,
-                         nullptr, &val, &sz);
-        return (rc == 0) && (val == 0);
+            HMODULE adv = GetModuleHandleA("advapi32.dll");
+            if (!adv) adv = LoadLibraryA("advapi32.dll");
+            if (!adv) return false;
+            using RegGetFn = LONG (WINAPI *)(HKEY, LPCSTR, LPCSTR, DWORD, LPDWORD, PVOID, LPDWORD);
+            auto regGet = reinterpret_cast<RegGetFn>(reinterpret_cast<void *>(GetProcAddress(adv, "RegGetValueA")));
+            if (!regGet) return false;
+            DWORD val = 1, sz = sizeof(val);
+            LONG rc = regGet(HKEY_CURRENT_USER,
+                             "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+                             "AppsUseLightTheme", 0x00000010u /* RRF_RT_REG_DWORD */,
+                             nullptr, &val, &sz);
+            return (rc == 0) && (val == 0);
 #elif defined(__APPLE__)
-        FILE *fp = popen("defaults read -g AppleInterfaceStyle 2>/dev/null", "r");
-        if (!fp) return false;
-        char buf[64] = {};
-        bool dark = false;
-        if (std::fgets(buf, sizeof(buf), fp)) {
-            std::string s(buf);
-            for (char &c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-            dark = (s.find("dark") != std::string::npos);
-        }
-        pclose(fp);
-        return dark;
+            FILE *fp = popen("defaults read -g AppleInterfaceStyle 2>/dev/null", "r");
+            if (!fp) return false;
+            char buf[64] = {};
+            bool dark = false;
+            if (std::fgets(buf, sizeof(buf), fp)) {
+                std::string s(buf);
+                for (char &c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+                dark = (s.find("dark") != std::string::npos);
+            }
+            pclose(fp);
+            return dark;
 #else
-        const char *env = std::getenv("GTK_THEME");
-        if (!env || !*env) return false;
-        std::string s(env);
-        for (char &c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-        return s.find("dark") != std::string::npos;
+            const char *env = std::getenv("GTK_THEME");
+            if (!env || !*env) return false;
+            std::string s(env);
+            for (char &c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            return s.find("dark") != std::string::npos;
 #endif
+        } catch (...) {
+            return false;
+        }
     }
 };
 
@@ -1268,9 +1381,9 @@ public:
     }
 };
 
-class Splitter : public ControlBase<Splitter> {
+class Splitter : public WinControlBase<Splitter> {
 public:
-    using ControlBase::ControlBase;
+    using WinControlBase::WinControlBase;
     static Splitter create(LazHandle owner, LazHandle parent = nullptr, LazAlign a = LAZ_AL_LEFT) {
         Splitter w(LAZ_INVOKE(laz_create_control, "TSplitter", owner, parent));
         w.align(a);
@@ -1587,15 +1700,20 @@ public:
             static void LAZ_CALL invoke(LazHandle, int32_t col, int32_t row, int32_t *canSel, void *ud) {
                 auto *b = static_cast<Box *>(ud);
                 typename Box::Guard guard(b);
-                bool ok = (*canSel != 0);
+                bool ok = (canSel && *canSel != 0);
                 try { b->fn(col, row, ok); }
                 catch (const std::exception &ex) { detail::RuntimeState::get().reportException(ex); }
                 catch (...) { detail::RuntimeState::get().reportException(std::runtime_error("unknown C++ exception in onSelectCell callback")); }
-                *canSel = ok ? 1 : 0;
+                if (canSel) *canSel = ok ? 1 : 0;
             }
         };
         auto *box = new Box(std::move(fn));
-        LAZ_INVOKE(laz_on_select_cell, h_, &Thunk::invoke, box, &Box::destroy);
+        try {
+            LAZ_INVOKE(laz_on_select_cell, h_, &Thunk::invoke, box, &Box::destroy);
+        } catch (...) {
+            delete box;
+            throw;
+        }
         return *this;
     }
     StringGrid &onDrawCell(std::function<void(Canvas, int32_t, int32_t, int32_t, int32_t, int32_t, int32_t, uint32_t)> fn) {
@@ -1612,7 +1730,12 @@ public:
             }
         };
         auto *box = new Box(std::move(fn));
-        LAZ_INVOKE(laz_on_draw_cell, h_, &Thunk::invoke, box, &Box::destroy);
+        try {
+            LAZ_INVOKE(laz_on_draw_cell, h_, &Thunk::invoke, box, &Box::destroy);
+        } catch (...) {
+            delete box;
+            throw;
+        }
         return *this;
     }
 };
@@ -1676,7 +1799,12 @@ public:
             }
         };
         auto *box = new Box(std::move(fn));
-        LAZ_INVOKE(laz_on_tree_change, h_, &Thunk::invoke, box, &Box::destroy);
+        try {
+            LAZ_INVOKE(laz_on_tree_change, h_, &Thunk::invoke, box, &Box::destroy);
+        } catch (...) {
+            delete box;
+            throw;
+        }
         return *this;
     }
 };
@@ -1734,7 +1862,12 @@ public:
             }
         };
         auto *box = new Box(std::move(fn));
-        LAZ_INVOKE(laz_on_list_select, h_, &Thunk::invoke, box, &Box::destroy);
+        try {
+            LAZ_INVOKE(laz_on_list_select, h_, &Thunk::invoke, box, &Box::destroy);
+        } catch (...) {
+            delete box;
+            throw;
+        }
         return *this;
     }
     ListView &onData(std::function<void(ListItem, int32_t)> fn) {
@@ -1750,7 +1883,12 @@ public:
             }
         };
         auto *box = new Box(std::move(fn));
-        LAZ_INVOKE(laz_on_list_data, h_, &Thunk::invoke, box, &Box::destroy);
+        try {
+            LAZ_INVOKE(laz_on_list_data, h_, &Thunk::invoke, box, &Box::destroy);
+        } catch (...) {
+            delete box;
+            throw;
+        }
         return *this;
     }
 };

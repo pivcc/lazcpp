@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 #ifndef _WIN32
+#  include <errno.h>
 #  include <sys/types.h>
 #  include <sys/wait.h>
 #  include <unistd.h>
@@ -177,18 +178,18 @@ inline void walkContainer(LazHandle parent, const std::string &parentPath, int32
 }
 
 inline uint32_t crc32(const uint8_t *data, size_t len) noexcept {
-    static uint32_t tbl[256] = {};
-    static bool ready = false;
-    if (!ready) {
-        for (uint32_t n = 0; n < 256; ++n) {
-            uint32_t c = n;
-            for (int k = 0; k < 8; ++k) c = (c & 1u) ? (0xEDB88320u ^ (c >> 1)) : (c >> 1);
-            tbl[n] = c;
+    static const struct Table {
+        uint32_t v[256]{};
+        Table() noexcept {
+            for (uint32_t n = 0; n < 256u; ++n) {
+                uint32_t c = n;
+                for (int k = 0; k < 8; ++k) c = (c & 1u) ? (0xEDB88320u ^ (c >> 1)) : (c >> 1);
+                v[n] = c;
+            }
         }
-        ready = true;
-    }
+    } tbl;
     uint32_t c = 0xFFFFFFFFu;
-    for (size_t i = 0; i < len; ++i) c = tbl[(c ^ data[i]) & 0xFFu] ^ (c >> 8);
+    for (size_t i = 0; i < len; ++i) c = tbl.v[(c ^ data[i]) & 0xFFu] ^ (c >> 8);
     return c ^ 0xFFFFFFFFu;
 }
 
@@ -210,6 +211,7 @@ inline void putChunk(std::vector<uint8_t> &out, const char type[4], const std::v
 inline bool writeRgbPng(const std::string &path, int32_t w, int32_t h, const std::vector<uint8_t> &rgb) {
     if (w <= 0 || h <= 0) return false;
     size_t rowBytes = static_cast<size_t>(w) * 3u;
+    if (rgb.size() < rowBytes * static_cast<size_t>(h)) return false;
     std::vector<uint8_t> raw;
     raw.reserve(static_cast<size_t>(h) * (rowBytes + 1u));
     for (int32_t y = 0; y < h; ++y) {
@@ -349,9 +351,10 @@ inline bool capturePng(HWND hwnd, const std::string &outputPngPath) {
 
     size_t stride = (static_cast<size_t>(w) * 3u + 3u) & ~static_cast<size_t>(3u);
     std::vector<uint8_t> bgr(stride * static_cast<size_t>(h));
+    // MSDN: hbm must not be selected into a DC when GetDIBits is called.
+    SelectObject(memDc, oldObj);
     int lines = GetDIBits(memDc, bmp, 0, static_cast<UINT>(h), bgr.data(), &bmi, DIB_RGB_COLORS);
 
-    SelectObject(memDc, oldObj);
     DeleteObject(bmp);
     DeleteDC(memDc);
     ReleaseDC(nullptr, screenDc);
@@ -390,7 +393,11 @@ inline bool runCaptureTool(const std::vector<std::string> &args) {
         _exit(127);
     }
     int status = 0;
-    if (waitpid(pid, &status, 0) < 0) return false;
+    pid_t wr;
+    do {
+        wr = waitpid(pid, &status, 0);
+    } while (wr < 0 && errno == EINTR);
+    if (wr < 0) return false;
     return WIFEXITED(status) && WEXITSTATUS(status) == 0;
 }
 
@@ -420,8 +427,17 @@ inline bool capturePng(LazHandle widget, const std::string &outputPngPath) {
     int32_t l = 0, t = 0, w = 0, h = 0;
     LAZ_INVOKE(laz_get_bounds, widget, &l, &t, &w, &h);
     if (w <= 0 || h <= 0) return false;
-    int32_t x = (l < 0) ? 0 : l;
-    int32_t y = (t < 0) ? 0 : t;
+    for (LazHandle anc = LAZ_INVOKE(laz_get_parent, widget); anc != nullptr; anc = LAZ_INVOKE(laz_get_parent, anc)) {
+        int32_t al = 0, at = 0, aw = 0, ah = 0;
+        LAZ_INVOKE(laz_get_bounds, anc, &al, &at, &aw, &ah);
+        l += al;
+        t += at;
+    }
+    if (l < 0) { w += l; l = 0; }
+    if (t < 0) { h += t; t = 0; }
+    if (w <= 0 || h <= 0) return false;
+    int32_t x = l;
+    int32_t y = t;
 
 #ifdef __APPLE__
     std::string rectArg = std::to_string(x) + "," + std::to_string(y) + "," +

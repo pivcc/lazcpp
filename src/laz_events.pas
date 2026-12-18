@@ -44,6 +44,11 @@ uses
 
 type
   TControlWheelAccess = class(TControl);
+  {$IFDEF LAZ_FEAT_GRIDS}
+  TCustomDrawGridAccess = class(TCustomDrawGrid);
+  {$ENDIF}
+  TCustomTreeViewAccess = class(TCustomTreeView);
+  TCustomListViewAccess = class(TCustomListView);
 
   PDispatchFrame = ^TDispatchFrame;
   TDispatchFrame = record
@@ -88,6 +93,7 @@ type
     procedure HandleCloseQuery(Sender: TObject; var CanClose: Boolean);
     procedure HandleKey(Sender: TObject; var Key: Word; Shift: TShiftState);
     procedure HandleMouse(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+    procedure HandleMouseMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
     procedure HandleMouseWheel(Sender: TObject; Shift: TShiftState; WheelDelta: Integer;
       MousePos: TPoint; var Handled: Boolean);
     procedure HandleSelectCell(Sender: TObject; aCol, aRow: Integer; var CanSelect: Boolean);
@@ -101,6 +107,18 @@ type
     procedure HandleDropFiles(Sender: TObject; const FileNames: array of string);
   end;
 
+procedure SafeCallDtor(Dtor: TLazDtorCb; UserData: Pointer); inline;
+begin
+  if Assigned(Dtor) then
+  begin
+    try
+      Dtor(UserData);
+    except
+      // Never propagate destructor errors across DLL boundary
+    end;
+  end;
+end;
+
 function ShiftStateToMask(Shift: TShiftState): UInt32; inline;
 begin
   Result := 0;
@@ -113,7 +131,7 @@ begin
   if ssDouble in Shift then Result := Result or 64;
 end;
 
-procedure RemoveExistingSlot(AOwner: TComponent; const AKey: string);
+procedure RemoveExistingSlots(AOwner: TComponent; const AKey: string; KeepSlot: TLazEventSlot = nil);
 var
   I: Integer;
   Comp: TComponent;
@@ -122,10 +140,22 @@ begin
   for I := AOwner.ComponentCount - 1 downto 0 do
   begin
     Comp := AOwner.Components[I];
-    if (Comp is TLazEventSlot) and (not TLazEventSlot(Comp).FDetached) and
+    if (Comp is TLazEventSlot) and (Comp <> KeepSlot) and
+       (not TLazEventSlot(Comp).FDetached) and
        SameText(TLazEventSlot(Comp).EventKey, AKey) then
       TLazEventSlot(Comp).DetachOrFree;
   end;
+end;
+
+function IsNotifyEventProp(Info: PPropInfo): Boolean;
+var
+  TD: PTypeData;
+begin
+  Result := False;
+  if (Info = nil) or (Info^.PropType = nil) or (Info^.PropType^.Kind <> tkMethod) then Exit;
+  if SameText(string(Info^.PropType^.Name), 'TNotifyEvent') then Exit(True);
+  TD := GetTypeData(Info^.PropType);
+  Result := (TD <> nil) and (TD^.MethodKind = mkProcedure) and (TD^.ParamCount = 1);
 end;
 
 constructor TLazEventSlot.CreateSlot(AOwner: TComponent; const AKey: string;
@@ -193,14 +223,7 @@ begin
   U := FUserData;
   FDtor := nil;
   FUserData := nil;
-  if Assigned(D) then
-  begin
-    try
-      D(U);
-    except
-      // Never propagate destructor errors across DLL boundary
-    end;
-  end;
+  SafeCallDtor(D, U);
   inherited Destroy;
 end;
 
@@ -292,6 +315,23 @@ begin
   BeginDispatch(Frame);
   try
     Cb(Sender, Ord(Button), ShiftStateToMask(Shift), X, Y, U);
+  finally
+    EndDispatch(Frame);
+  end;
+end;
+
+procedure TLazEventSlot.HandleMouseMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
+var
+  Cb: TLazMouseCb;
+  U: Pointer;
+  Frame: TDispatchFrame;
+begin
+  Cb := FMouseCb;
+  U := FUserData;
+  if not Assigned(Cb) then Exit;
+  BeginDispatch(Frame);
+  try
+    Cb(Sender, -1, ShiftStateToMask(Shift), X, Y, U);
   finally
     EndDispatch(Frame);
   end;
@@ -473,15 +513,25 @@ begin
     LazSetError(LAZ_ERR_NOT_FOUND, 'Event property not found: ' + EventName);
     Exit(LAZ_ERR_NOT_FOUND);
   end;
-  if Info^.PropType^.Kind <> tkMethod then
+  if (Info^.PropType = nil) or (Info^.PropType^.Kind <> tkMethod) then
   begin
     LazSetError(LAZ_ERR_TYPE, 'Property is not an event: ' + EventName);
+    Exit(LAZ_ERR_TYPE);
+  end;
+  if Info^.SetProc = nil then
+  begin
+    LazSetError(LAZ_ERR_TYPE, 'Event property is read-only: ' + EventName);
     Exit(LAZ_ERR_TYPE);
   end;
   if TObject(Obj) is TComponent then
     OwnerComp := TComponent(Obj)
   else if Target is TComponent then
     OwnerComp := TComponent(Target);
+  if OwnerComp = nil then
+  begin
+    LazSetError(LAZ_ERR_INVALID, 'Event target must be owned by a TComponent: ' + EventName);
+    Exit(LAZ_ERR_INVALID);
+  end;
   Result := LAZ_OK;
 end;
 
@@ -504,35 +554,50 @@ var
   M: TMethod;
   Key: string;
 begin
+  LazClearError;
   if EventName = nil then
   begin
+    SafeCallDtor(Dtor, UserData);
     LazSetError(LAZ_ERR_INVALID, 'laz_on_notify: EventName is null');
     Exit(LAZ_ERR_INVALID);
   end;
-  Key := string(EventName);
-  Result := BindMethodEvent(Obj, Key, Target, Info, OwnerComp);
-  if Result <> LAZ_OK then
-  begin
-    if Assigned(Dtor) then Dtor(UserData);
-    Exit;
-  end;
+  Slot := nil;
   try
-    RemoveExistingSlot(OwnerComp, Key);
+    Key := string(EventName);
+    Result := BindMethodEvent(Obj, Key, Target, Info, OwnerComp);
+    if Result <> LAZ_OK then
+    begin
+      SafeCallDtor(Dtor, UserData);
+      Exit;
+    end;
+    if not IsNotifyEventProp(Info) then
+    begin
+      SafeCallDtor(Dtor, UserData);
+      LazSetError(LAZ_ERR_TYPE, 'Event is not TNotifyEvent-compatible: ' + Key + ' (' + string(Info^.PropType^.Name) + ')');
+      Exit(LAZ_ERR_TYPE);
+    end;
     if not Assigned(Cb) then
     begin
       ClearMethodProp(Target, Info);
-      if Assigned(Dtor) then Dtor(UserData);
+      RemoveExistingSlots(OwnerComp, Key, nil);
+      SafeCallDtor(Dtor, UserData);
       Exit(LAZ_OK);
     end;
-    Slot := TLazEventSlot.CreateSlot(OwnerComp, Key, UserData, Dtor);
+    Slot := TLazEventSlot.CreateSlot(OwnerComp, Key, nil, nil);
     Slot.FNotifyCb := Cb;
     M.Code := @TLazEventSlot.HandleNotify;
     M.Data := Slot;
     SetMethodProp(Target, Info, M);
+    Slot.FUserData := UserData;
+    Slot.FDtor := Dtor;
+    RemoveExistingSlots(OwnerComp, Key, Slot);
     Result := LAZ_OK;
   except
     on E: Exception do
     begin
+      if Slot <> nil then
+        Slot.Free;
+      SafeCallDtor(Dtor, UserData);
       LazSetError(LAZ_ERR_EXCEPTION, E.Message);
       Result := LAZ_ERR_EXCEPTION;
     end;
@@ -546,24 +611,39 @@ var
   Slot: TLazEventSlot;
 begin
   LazClearError;
-  if (FormObj = nil) or not (TObject(FormObj) is TCustomForm) then
-  begin
-    if Assigned(Dtor) then Dtor(UserData);
-    LazSetError(LAZ_ERR_INVALID, 'laz_on_close: expected TCustomForm');
-    Exit(LAZ_ERR_INVALID);
+  Slot := nil;
+  try
+    if (FormObj = nil) or not (TObject(FormObj) is TCustomForm) then
+    begin
+      SafeCallDtor(Dtor, UserData);
+      LazSetError(LAZ_ERR_INVALID, 'laz_on_close: expected TCustomForm');
+      Exit(LAZ_ERR_INVALID);
+    end;
+    F := TCustomForm(FormObj);
+    if not Assigned(Cb) then
+    begin
+      F.OnClose := nil;
+      RemoveExistingSlots(F, 'OnClose', nil);
+      SafeCallDtor(Dtor, UserData);
+      Exit(LAZ_OK);
+    end;
+    Slot := TLazEventSlot.CreateSlot(F, 'OnClose', nil, nil);
+    Slot.FCloseCb := Cb;
+    F.OnClose := @Slot.HandleClose;
+    Slot.FUserData := UserData;
+    Slot.FDtor := Dtor;
+    RemoveExistingSlots(F, 'OnClose', Slot);
+    Result := LAZ_OK;
+  except
+    on E: Exception do
+    begin
+      if Slot <> nil then
+        Slot.Free;
+      SafeCallDtor(Dtor, UserData);
+      LazSetError(LAZ_ERR_EXCEPTION, E.Message);
+      Result := LAZ_ERR_EXCEPTION;
+    end;
   end;
-  F := TCustomForm(FormObj);
-  RemoveExistingSlot(F, 'OnClose');
-  if not Assigned(Cb) then
-  begin
-    F.OnClose := nil;
-    if Assigned(Dtor) then Dtor(UserData);
-    Exit(LAZ_OK);
-  end;
-  Slot := TLazEventSlot.CreateSlot(F, 'OnClose', UserData, Dtor);
-  Slot.FCloseCb := Cb;
-  F.OnClose := @Slot.HandleClose;
-  Result := LAZ_OK;
 end;
 
 function laz_on_close_query(FormObj: TLazHandle; Cb: TLazCloseQueryCb;
@@ -573,24 +653,39 @@ var
   Slot: TLazEventSlot;
 begin
   LazClearError;
-  if (FormObj = nil) or not (TObject(FormObj) is TCustomForm) then
-  begin
-    if Assigned(Dtor) then Dtor(UserData);
-    LazSetError(LAZ_ERR_INVALID, 'laz_on_close_query: expected TCustomForm');
-    Exit(LAZ_ERR_INVALID);
+  Slot := nil;
+  try
+    if (FormObj = nil) or not (TObject(FormObj) is TCustomForm) then
+    begin
+      SafeCallDtor(Dtor, UserData);
+      LazSetError(LAZ_ERR_INVALID, 'laz_on_close_query: expected TCustomForm');
+      Exit(LAZ_ERR_INVALID);
+    end;
+    F := TCustomForm(FormObj);
+    if not Assigned(Cb) then
+    begin
+      F.OnCloseQuery := nil;
+      RemoveExistingSlots(F, 'OnCloseQuery', nil);
+      SafeCallDtor(Dtor, UserData);
+      Exit(LAZ_OK);
+    end;
+    Slot := TLazEventSlot.CreateSlot(F, 'OnCloseQuery', nil, nil);
+    Slot.FCloseQueryCb := Cb;
+    F.OnCloseQuery := @Slot.HandleCloseQuery;
+    Slot.FUserData := UserData;
+    Slot.FDtor := Dtor;
+    RemoveExistingSlots(F, 'OnCloseQuery', Slot);
+    Result := LAZ_OK;
+  except
+    on E: Exception do
+    begin
+      if Slot <> nil then
+        Slot.Free;
+      SafeCallDtor(Dtor, UserData);
+      LazSetError(LAZ_ERR_EXCEPTION, E.Message);
+      Result := LAZ_ERR_EXCEPTION;
+    end;
   end;
-  F := TCustomForm(FormObj);
-  RemoveExistingSlot(F, 'OnCloseQuery');
-  if not Assigned(Cb) then
-  begin
-    F.OnCloseQuery := nil;
-    if Assigned(Dtor) then Dtor(UserData);
-    Exit(LAZ_OK);
-  end;
-  Slot := TLazEventSlot.CreateSlot(F, 'OnCloseQuery', UserData, Dtor);
-  Slot.FCloseQueryCb := Cb;
-  F.OnCloseQuery := @Slot.HandleCloseQuery;
-  Result := LAZ_OK;
 end;
 
 function laz_on_key(CtrlObj: TLazHandle; EventName: PChar; Cb: TLazKeyCb;
@@ -603,32 +698,54 @@ var
   M: TMethod;
   Key: string;
 begin
+  LazClearError;
   if EventName = nil then
   begin
-    if Assigned(Dtor) then Dtor(UserData);
+    SafeCallDtor(Dtor, UserData);
     LazSetError(LAZ_ERR_INVALID, 'laz_on_key: EventName is null');
     Exit(LAZ_ERR_INVALID);
   end;
-  Key := string(EventName);
-  Result := BindMethodEvent(CtrlObj, Key, Target, Info, OwnerComp);
-  if Result <> LAZ_OK then
-  begin
-    if Assigned(Dtor) then Dtor(UserData);
-    Exit;
+  Slot := nil;
+  try
+    Key := string(EventName);
+    Result := BindMethodEvent(CtrlObj, Key, Target, Info, OwnerComp);
+    if Result <> LAZ_OK then
+    begin
+      SafeCallDtor(Dtor, UserData);
+      Exit;
+    end;
+    if not SameText(string(Info^.PropType^.Name), 'TKeyEvent') then
+    begin
+      SafeCallDtor(Dtor, UserData);
+      LazSetError(LAZ_ERR_TYPE, 'Event is not TKeyEvent: ' + Key + ' (' + string(Info^.PropType^.Name) + ')');
+      Exit(LAZ_ERR_TYPE);
+    end;
+    if not Assigned(Cb) then
+    begin
+      ClearMethodProp(Target, Info);
+      RemoveExistingSlots(OwnerComp, Key, nil);
+      SafeCallDtor(Dtor, UserData);
+      Exit(LAZ_OK);
+    end;
+    Slot := TLazEventSlot.CreateSlot(OwnerComp, Key, nil, nil);
+    Slot.FKeyCb := Cb;
+    M.Code := @TLazEventSlot.HandleKey;
+    M.Data := Slot;
+    SetMethodProp(Target, Info, M);
+    Slot.FUserData := UserData;
+    Slot.FDtor := Dtor;
+    RemoveExistingSlots(OwnerComp, Key, Slot);
+    Result := LAZ_OK;
+  except
+    on E: Exception do
+    begin
+      if Slot <> nil then
+        Slot.Free;
+      SafeCallDtor(Dtor, UserData);
+      LazSetError(LAZ_ERR_EXCEPTION, E.Message);
+      Result := LAZ_ERR_EXCEPTION;
+    end;
   end;
-  RemoveExistingSlot(OwnerComp, Key);
-  if not Assigned(Cb) then
-  begin
-    ClearMethodProp(Target, Info);
-    if Assigned(Dtor) then Dtor(UserData);
-    Exit(LAZ_OK);
-  end;
-  Slot := TLazEventSlot.CreateSlot(OwnerComp, Key, UserData, Dtor);
-  Slot.FKeyCb := Cb;
-  M.Code := @TLazEventSlot.HandleKey;
-  M.Data := Slot;
-  SetMethodProp(Target, Info, M);
-  Result := LAZ_OK;
 end;
 
 function laz_on_mouse(CtrlObj: TLazHandle; EventName: PChar; Cb: TLazMouseCb;
@@ -639,66 +756,112 @@ var
   OwnerComp: TComponent;
   Slot: TLazEventSlot;
   M: TMethod;
-  Key: string;
+  Key, TypeName: string;
+  IsMoveEvent: Boolean;
 begin
+  LazClearError;
   if EventName = nil then
   begin
-    if Assigned(Dtor) then Dtor(UserData);
+    SafeCallDtor(Dtor, UserData);
     LazSetError(LAZ_ERR_INVALID, 'laz_on_mouse: EventName is null');
     Exit(LAZ_ERR_INVALID);
   end;
-  Key := string(EventName);
-  Result := BindMethodEvent(CtrlObj, Key, Target, Info, OwnerComp);
-  if Result <> LAZ_OK then
-  begin
-    if Assigned(Dtor) then Dtor(UserData);
-    Exit;
+  Slot := nil;
+  try
+    Key := string(EventName);
+    Result := BindMethodEvent(CtrlObj, Key, Target, Info, OwnerComp);
+    if Result <> LAZ_OK then
+    begin
+      SafeCallDtor(Dtor, UserData);
+      Exit;
+    end;
+    TypeName := string(Info^.PropType^.Name);
+    if SameText(TypeName, 'TMouseEvent') then
+      IsMoveEvent := False
+    else if SameText(TypeName, 'TMouseMoveEvent') then
+      IsMoveEvent := True
+    else
+    begin
+      SafeCallDtor(Dtor, UserData);
+      LazSetError(LAZ_ERR_TYPE, 'Event is not TMouseEvent or TMouseMoveEvent: ' + Key + ' (' + TypeName + ')');
+      Exit(LAZ_ERR_TYPE);
+    end;
+    if not Assigned(Cb) then
+    begin
+      ClearMethodProp(Target, Info);
+      RemoveExistingSlots(OwnerComp, Key, nil);
+      SafeCallDtor(Dtor, UserData);
+      Exit(LAZ_OK);
+    end;
+    Slot := TLazEventSlot.CreateSlot(OwnerComp, Key, nil, nil);
+    Slot.FMouseCb := Cb;
+    if IsMoveEvent then
+      M.Code := @TLazEventSlot.HandleMouseMove
+    else
+      M.Code := @TLazEventSlot.HandleMouse;
+    M.Data := Slot;
+    SetMethodProp(Target, Info, M);
+    Slot.FUserData := UserData;
+    Slot.FDtor := Dtor;
+    RemoveExistingSlots(OwnerComp, Key, Slot);
+    Result := LAZ_OK;
+  except
+    on E: Exception do
+    begin
+      if Slot <> nil then
+        Slot.Free;
+      SafeCallDtor(Dtor, UserData);
+      LazSetError(LAZ_ERR_EXCEPTION, E.Message);
+      Result := LAZ_ERR_EXCEPTION;
+    end;
   end;
-  RemoveExistingSlot(OwnerComp, Key);
-  if not Assigned(Cb) then
-  begin
-    ClearMethodProp(Target, Info);
-    if Assigned(Dtor) then Dtor(UserData);
-    Exit(LAZ_OK);
-  end;
-  Slot := TLazEventSlot.CreateSlot(OwnerComp, Key, UserData, Dtor);
-  Slot.FMouseCb := Cb;
-  M.Code := @TLazEventSlot.HandleMouse;
-  M.Data := Slot;
-  SetMethodProp(Target, Info, M);
-  Result := LAZ_OK;
 end;
 
 function laz_on_select_cell(GridObj: TLazHandle; Cb: TLazSelectCellCb;
   UserData: Pointer; Dtor: TLazDtorCb): Int32; LAZ_CALL;
 {$IFDEF LAZ_FEAT_GRIDS}
 var
-  G: TStringGrid;
+  G: TCustomDrawGridAccess;
   Slot: TLazEventSlot;
 begin
   LazClearError;
-  if (GridObj = nil) or not (TObject(GridObj) is TStringGrid) then
-  begin
-    if Assigned(Dtor) then Dtor(UserData);
-    LazSetError(LAZ_ERR_INVALID, 'laz_on_select_cell: expected TStringGrid');
-    Exit(LAZ_ERR_INVALID);
+  Slot := nil;
+  try
+    if (GridObj = nil) or not (TObject(GridObj) is TCustomDrawGrid) then
+    begin
+      SafeCallDtor(Dtor, UserData);
+      LazSetError(LAZ_ERR_INVALID, 'laz_on_select_cell: expected TCustomDrawGrid');
+      Exit(LAZ_ERR_INVALID);
+    end;
+    G := TCustomDrawGridAccess(GridObj);
+    if not Assigned(Cb) then
+    begin
+      G.OnSelectCell := nil;
+      RemoveExistingSlots(G, 'OnSelectCell', nil);
+      SafeCallDtor(Dtor, UserData);
+      Exit(LAZ_OK);
+    end;
+    Slot := TLazEventSlot.CreateSlot(G, 'OnSelectCell', nil, nil);
+    Slot.FSelectCellCb := Cb;
+    G.OnSelectCell := @Slot.HandleSelectCell;
+    Slot.FUserData := UserData;
+    Slot.FDtor := Dtor;
+    RemoveExistingSlots(G, 'OnSelectCell', Slot);
+    Result := LAZ_OK;
+  except
+    on E: Exception do
+    begin
+      if Slot <> nil then
+        Slot.Free;
+      SafeCallDtor(Dtor, UserData);
+      LazSetError(LAZ_ERR_EXCEPTION, E.Message);
+      Result := LAZ_ERR_EXCEPTION;
+    end;
   end;
-  G := TStringGrid(GridObj);
-  RemoveExistingSlot(G, 'OnSelectCell');
-  if not Assigned(Cb) then
-  begin
-    G.OnSelectCell := nil;
-    if Assigned(Dtor) then Dtor(UserData);
-    Exit(LAZ_OK);
-  end;
-  Slot := TLazEventSlot.CreateSlot(G, 'OnSelectCell', UserData, Dtor);
-  Slot.FSelectCellCb := Cb;
-  G.OnSelectCell := @Slot.HandleSelectCell;
-  Result := LAZ_OK;
 end;
 {$ELSE}
 begin
-  if Assigned(Dtor) then Dtor(UserData);
+  SafeCallDtor(Dtor, UserData);
   LazSetError(LAZ_ERR_NOT_FOUND, 'LAZ_FEAT_GRIDS is disabled in this build');
   Result := LAZ_ERR_NOT_FOUND;
 end;
@@ -707,55 +870,85 @@ end;
 function laz_on_tree_change(TreeObj: TLazHandle; Cb: TLazTreeChangeCb;
   UserData: Pointer; Dtor: TLazDtorCb): Int32; LAZ_CALL;
 var
-  TV: TTreeView;
+  TV: TCustomTreeViewAccess;
   Slot: TLazEventSlot;
 begin
   LazClearError;
-  if (TreeObj = nil) or not (TObject(TreeObj) is TTreeView) then
-  begin
-    if Assigned(Dtor) then Dtor(UserData);
-    LazSetError(LAZ_ERR_INVALID, 'laz_on_tree_change: expected TTreeView');
-    Exit(LAZ_ERR_INVALID);
+  Slot := nil;
+  try
+    if (TreeObj = nil) or not (TObject(TreeObj) is TCustomTreeView) then
+    begin
+      SafeCallDtor(Dtor, UserData);
+      LazSetError(LAZ_ERR_INVALID, 'laz_on_tree_change: expected TCustomTreeView');
+      Exit(LAZ_ERR_INVALID);
+    end;
+    TV := TCustomTreeViewAccess(TreeObj);
+    if not Assigned(Cb) then
+    begin
+      TV.OnChange := nil;
+      RemoveExistingSlots(TV, 'OnChange', nil);
+      SafeCallDtor(Dtor, UserData);
+      Exit(LAZ_OK);
+    end;
+    Slot := TLazEventSlot.CreateSlot(TV, 'OnChange', nil, nil);
+    Slot.FTreeChangeCb := Cb;
+    TV.OnChange := @Slot.HandleTreeChange;
+    Slot.FUserData := UserData;
+    Slot.FDtor := Dtor;
+    RemoveExistingSlots(TV, 'OnChange', Slot);
+    Result := LAZ_OK;
+  except
+    on E: Exception do
+    begin
+      if Slot <> nil then
+        Slot.Free;
+      SafeCallDtor(Dtor, UserData);
+      LazSetError(LAZ_ERR_EXCEPTION, E.Message);
+      Result := LAZ_ERR_EXCEPTION;
+    end;
   end;
-  TV := TTreeView(TreeObj);
-  RemoveExistingSlot(TV, 'OnChange');
-  if not Assigned(Cb) then
-  begin
-    TV.OnChange := nil;
-    if Assigned(Dtor) then Dtor(UserData);
-    Exit(LAZ_OK);
-  end;
-  Slot := TLazEventSlot.CreateSlot(TV, 'OnChange', UserData, Dtor);
-  Slot.FTreeChangeCb := Cb;
-  TV.OnChange := @Slot.HandleTreeChange;
-  Result := LAZ_OK;
 end;
 
 function laz_on_list_select(LvObj: TLazHandle; Cb: TLazListSelectCb;
   UserData: Pointer; Dtor: TLazDtorCb): Int32; LAZ_CALL;
 var
-  LV: TListView;
+  LV: TCustomListViewAccess;
   Slot: TLazEventSlot;
 begin
   LazClearError;
-  if (LvObj = nil) or not (TObject(LvObj) is TListView) then
-  begin
-    if Assigned(Dtor) then Dtor(UserData);
-    LazSetError(LAZ_ERR_INVALID, 'laz_on_list_select: expected TListView');
-    Exit(LAZ_ERR_INVALID);
+  Slot := nil;
+  try
+    if (LvObj = nil) or not (TObject(LvObj) is TCustomListView) then
+    begin
+      SafeCallDtor(Dtor, UserData);
+      LazSetError(LAZ_ERR_INVALID, 'laz_on_list_select: expected TCustomListView');
+      Exit(LAZ_ERR_INVALID);
+    end;
+    LV := TCustomListViewAccess(LvObj);
+    if not Assigned(Cb) then
+    begin
+      LV.OnSelectItem := nil;
+      RemoveExistingSlots(LV, 'OnSelectItem', nil);
+      SafeCallDtor(Dtor, UserData);
+      Exit(LAZ_OK);
+    end;
+    Slot := TLazEventSlot.CreateSlot(LV, 'OnSelectItem', nil, nil);
+    Slot.FListSelectCb := Cb;
+    LV.OnSelectItem := @Slot.HandleListSelect;
+    Slot.FUserData := UserData;
+    Slot.FDtor := Dtor;
+    RemoveExistingSlots(LV, 'OnSelectItem', Slot);
+    Result := LAZ_OK;
+  except
+    on E: Exception do
+    begin
+      if Slot <> nil then
+        Slot.Free;
+      SafeCallDtor(Dtor, UserData);
+      LazSetError(LAZ_ERR_EXCEPTION, E.Message);
+      Result := LAZ_ERR_EXCEPTION;
+    end;
   end;
-  LV := TListView(LvObj);
-  RemoveExistingSlot(LV, 'OnSelectItem');
-  if not Assigned(Cb) then
-  begin
-    LV.OnSelectItem := nil;
-    if Assigned(Dtor) then Dtor(UserData);
-    Exit(LAZ_OK);
-  end;
-  Slot := TLazEventSlot.CreateSlot(LV, 'OnSelectItem', UserData, Dtor);
-  Slot.FListSelectCb := Cb;
-  LV.OnSelectItem := @Slot.HandleListSelect;
-  Result := LAZ_OK;
 end;
 
 function laz_on_drop_files(FormObj: TLazHandle; Cb: TLazDropFilesCb;
@@ -765,24 +958,39 @@ var
   Slot: TLazEventSlot;
 begin
   LazClearError;
-  if (FormObj = nil) or not (TObject(FormObj) is TCustomForm) then
-  begin
-    if Assigned(Dtor) then Dtor(UserData);
-    LazSetError(LAZ_ERR_INVALID, 'laz_on_drop_files: expected TCustomForm');
-    Exit(LAZ_ERR_INVALID);
+  Slot := nil;
+  try
+    if (FormObj = nil) or not (TObject(FormObj) is TCustomForm) then
+    begin
+      SafeCallDtor(Dtor, UserData);
+      LazSetError(LAZ_ERR_INVALID, 'laz_on_drop_files: expected TCustomForm');
+      Exit(LAZ_ERR_INVALID);
+    end;
+    F := TCustomForm(FormObj);
+    if not Assigned(Cb) then
+    begin
+      F.OnDropFiles := nil;
+      RemoveExistingSlots(F, 'OnDropFiles', nil);
+      SafeCallDtor(Dtor, UserData);
+      Exit(LAZ_OK);
+    end;
+    Slot := TLazEventSlot.CreateSlot(F, 'OnDropFiles', nil, nil);
+    Slot.FDropFilesCb := Cb;
+    F.OnDropFiles := @Slot.HandleDropFiles;
+    Slot.FUserData := UserData;
+    Slot.FDtor := Dtor;
+    RemoveExistingSlots(F, 'OnDropFiles', Slot);
+    Result := LAZ_OK;
+  except
+    on E: Exception do
+    begin
+      if Slot <> nil then
+        Slot.Free;
+      SafeCallDtor(Dtor, UserData);
+      LazSetError(LAZ_ERR_EXCEPTION, E.Message);
+      Result := LAZ_ERR_EXCEPTION;
+    end;
   end;
-  F := TCustomForm(FormObj);
-  RemoveExistingSlot(F, 'OnDropFiles');
-  if not Assigned(Cb) then
-  begin
-    F.OnDropFiles := nil;
-    if Assigned(Dtor) then Dtor(UserData);
-    Exit(LAZ_OK);
-  end;
-  Slot := TLazEventSlot.CreateSlot(F, 'OnDropFiles', UserData, Dtor);
-  Slot.FDropFilesCb := Cb;
-  F.OnDropFiles := @Slot.HandleDropFiles;
-  Result := LAZ_OK;
 end;
 
 function laz_on_mouse_wheel(CtrlObj: TLazHandle; Cb: TLazMouseWheelCb;
@@ -792,56 +1000,86 @@ var
   Slot: TLazEventSlot;
 begin
   LazClearError;
-  if (CtrlObj = nil) or not (TObject(CtrlObj) is TControl) then
-  begin
-    if Assigned(Dtor) then Dtor(UserData);
-    LazSetError(LAZ_ERR_INVALID, 'laz_on_mouse_wheel: expected TControl');
-    Exit(LAZ_ERR_INVALID);
+  Slot := nil;
+  try
+    if (CtrlObj = nil) or not (TObject(CtrlObj) is TControl) then
+    begin
+      SafeCallDtor(Dtor, UserData);
+      LazSetError(LAZ_ERR_INVALID, 'laz_on_mouse_wheel: expected TControl');
+      Exit(LAZ_ERR_INVALID);
+    end;
+    C := TControl(CtrlObj);
+    if not Assigned(Cb) then
+    begin
+      TControlWheelAccess(C).OnMouseWheel := nil;
+      RemoveExistingSlots(C, 'OnMouseWheel', nil);
+      SafeCallDtor(Dtor, UserData);
+      Exit(LAZ_OK);
+    end;
+    Slot := TLazEventSlot.CreateSlot(C, 'OnMouseWheel', nil, nil);
+    Slot.FMouseWheelCb := Cb;
+    TControlWheelAccess(C).OnMouseWheel := @Slot.HandleMouseWheel;
+    Slot.FUserData := UserData;
+    Slot.FDtor := Dtor;
+    RemoveExistingSlots(C, 'OnMouseWheel', Slot);
+    Result := LAZ_OK;
+  except
+    on E: Exception do
+    begin
+      if Slot <> nil then
+        Slot.Free;
+      SafeCallDtor(Dtor, UserData);
+      LazSetError(LAZ_ERR_EXCEPTION, E.Message);
+      Result := LAZ_ERR_EXCEPTION;
+    end;
   end;
-  C := TControl(CtrlObj);
-  RemoveExistingSlot(C, 'OnMouseWheel');
-  if not Assigned(Cb) then
-  begin
-    TControlWheelAccess(C).OnMouseWheel := nil;
-    if Assigned(Dtor) then Dtor(UserData);
-    Exit(LAZ_OK);
-  end;
-  Slot := TLazEventSlot.CreateSlot(C, 'OnMouseWheel', UserData, Dtor);
-  Slot.FMouseWheelCb := Cb;
-  TControlWheelAccess(C).OnMouseWheel := @Slot.HandleMouseWheel;
-  Result := LAZ_OK;
 end;
 
 function laz_on_draw_cell(GridObj: TLazHandle; Cb: TLazDrawCellCb;
   UserData: Pointer; Dtor: TLazDtorCb): Int32; LAZ_CALL;
 {$IFDEF LAZ_FEAT_GRIDS}
 var
-  G: TStringGrid;
+  G: TCustomDrawGridAccess;
   Slot: TLazEventSlot;
 begin
   LazClearError;
-  if (GridObj = nil) or not (TObject(GridObj) is TStringGrid) then
-  begin
-    if Assigned(Dtor) then Dtor(UserData);
-    LazSetError(LAZ_ERR_INVALID, 'laz_on_draw_cell: expected TStringGrid');
-    Exit(LAZ_ERR_INVALID);
+  Slot := nil;
+  try
+    if (GridObj = nil) or not (TObject(GridObj) is TCustomDrawGrid) then
+    begin
+      SafeCallDtor(Dtor, UserData);
+      LazSetError(LAZ_ERR_INVALID, 'laz_on_draw_cell: expected TCustomDrawGrid');
+      Exit(LAZ_ERR_INVALID);
+    end;
+    G := TCustomDrawGridAccess(GridObj);
+    if not Assigned(Cb) then
+    begin
+      G.OnDrawCell := nil;
+      RemoveExistingSlots(G, 'OnDrawCell', nil);
+      SafeCallDtor(Dtor, UserData);
+      Exit(LAZ_OK);
+    end;
+    Slot := TLazEventSlot.CreateSlot(G, 'OnDrawCell', nil, nil);
+    Slot.FDrawCellCb := Cb;
+    G.OnDrawCell := @Slot.HandleDrawCell;
+    Slot.FUserData := UserData;
+    Slot.FDtor := Dtor;
+    RemoveExistingSlots(G, 'OnDrawCell', Slot);
+    Result := LAZ_OK;
+  except
+    on E: Exception do
+    begin
+      if Slot <> nil then
+        Slot.Free;
+      SafeCallDtor(Dtor, UserData);
+      LazSetError(LAZ_ERR_EXCEPTION, E.Message);
+      Result := LAZ_ERR_EXCEPTION;
+    end;
   end;
-  G := TStringGrid(GridObj);
-  RemoveExistingSlot(G, 'OnDrawCell');
-  if not Assigned(Cb) then
-  begin
-    G.OnDrawCell := nil;
-    if Assigned(Dtor) then Dtor(UserData);
-    Exit(LAZ_OK);
-  end;
-  Slot := TLazEventSlot.CreateSlot(G, 'OnDrawCell', UserData, Dtor);
-  Slot.FDrawCellCb := Cb;
-  G.OnDrawCell := @Slot.HandleDrawCell;
-  Result := LAZ_OK;
 end;
 {$ELSE}
 begin
-  if Assigned(Dtor) then Dtor(UserData);
+  SafeCallDtor(Dtor, UserData);
   LazSetError(LAZ_ERR_NOT_FOUND, 'LAZ_FEAT_GRIDS is disabled in this build');
   Result := LAZ_ERR_NOT_FOUND;
 end;
@@ -850,42 +1088,65 @@ end;
 function laz_on_list_data(LvObj: TLazHandle; Cb: TLazListDataCb;
   UserData: Pointer; Dtor: TLazDtorCb): Int32; LAZ_CALL;
 var
-  LV: TListView;
+  LV: TCustomListViewAccess;
   Slot: TLazEventSlot;
 begin
   LazClearError;
-  if (LvObj = nil) or not (TObject(LvObj) is TListView) then
-  begin
-    if Assigned(Dtor) then Dtor(UserData);
-    LazSetError(LAZ_ERR_INVALID, 'laz_on_list_data: expected TListView');
-    Exit(LAZ_ERR_INVALID);
+  Slot := nil;
+  try
+    if (LvObj = nil) or not (TObject(LvObj) is TCustomListView) then
+    begin
+      SafeCallDtor(Dtor, UserData);
+      LazSetError(LAZ_ERR_INVALID, 'laz_on_list_data: expected TCustomListView');
+      Exit(LAZ_ERR_INVALID);
+    end;
+    LV := TCustomListViewAccess(LvObj);
+    if not Assigned(Cb) then
+    begin
+      LV.OnData := nil;
+      RemoveExistingSlots(LV, 'OnData', nil);
+      SafeCallDtor(Dtor, UserData);
+      Exit(LAZ_OK);
+    end;
+    Slot := TLazEventSlot.CreateSlot(LV, 'OnData', nil, nil);
+    Slot.FListDataCb := Cb;
+    LV.OnData := @Slot.HandleListData;
+    Slot.FUserData := UserData;
+    Slot.FDtor := Dtor;
+    RemoveExistingSlots(LV, 'OnData', Slot);
+    Result := LAZ_OK;
+  except
+    on E: Exception do
+    begin
+      if Slot <> nil then
+        Slot.Free;
+      SafeCallDtor(Dtor, UserData);
+      LazSetError(LAZ_ERR_EXCEPTION, E.Message);
+      Result := LAZ_ERR_EXCEPTION;
+    end;
   end;
-  LV := TListView(LvObj);
-  RemoveExistingSlot(LV, 'OnData');
-  if not Assigned(Cb) then
-  begin
-    LV.OnData := nil;
-    if Assigned(Dtor) then Dtor(UserData);
-    Exit(LAZ_OK);
-  end;
-  Slot := TLazEventSlot.CreateSlot(LV, 'OnData', UserData, Dtor);
-  Slot.FListDataCb := Cb;
-  LV.OnData := @Slot.HandleListData;
-  Result := LAZ_OK;
 end;
 
 function laz_watch_destroy(CompObj: TLazHandle; OnDestroyCb: TLazDtorCb;
   UserData: Pointer): Int32; LAZ_CALL;
 begin
   LazClearError;
-  if (CompObj = nil) or (not Assigned(OnDestroyCb)) or not (TObject(CompObj) is TComponent) then
-  begin
-    LazSetError(LAZ_ERR_INVALID, 'laz_watch_destroy: expected TComponent and valid callback');
-    Exit(LAZ_ERR_INVALID);
+  try
+    if (CompObj = nil) or (not Assigned(OnDestroyCb)) or not (TObject(CompObj) is TComponent) then
+    begin
+      LazSetError(LAZ_ERR_INVALID, 'laz_watch_destroy: expected TComponent and valid callback');
+      Exit(LAZ_ERR_INVALID);
+    end;
+    // Empty EventKey so RemoveExistingSlots never touches destroy watchers.
+    TLazEventSlot.CreateSlot(TComponent(CompObj), '', UserData, OnDestroyCb);
+    Result := LAZ_OK;
+  except
+    on E: Exception do
+    begin
+      LazSetError(LAZ_ERR_EXCEPTION, E.Message);
+      Result := LAZ_ERR_EXCEPTION;
+    end;
   end;
-  // Empty EventKey so RemoveExistingSlot never touches destroy watchers.
-  TLazEventSlot.CreateSlot(TComponent(CompObj), '', UserData, OnDestroyCb);
-  Result := LAZ_OK;
 end;
 
 end.

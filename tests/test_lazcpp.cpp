@@ -194,18 +194,111 @@ int main(int argc, char **argv) {
             CHECK(rt.lastErrorCode() == LAZ_ERR_NOT_FOUND, "laz_call_method reports LAZ_ERR_NOT_FOUND on unknown method");
             rt.clearError();
 
-            // 6) Verify zero-leak lifecycle across all typed event families (key, mouse, dropFiles, selectCell, selectItem)
+            // 6) Verify zero-leak lifecycle across all typed event families (key, mouse, move, dropFiles, selectCell, selectItem)
             CHECK(laz::Runtime::activeCallbackCount() == 0, "0 callbacks before typed event checks");
             wf->onDropFiles([](const std::vector<std::string> &) {});
             wf->onKeyDown([](uint16_t &, uint32_t) {});
             wf->onMouseDown([](int32_t, uint32_t, int32_t, int32_t) {});
+            wf->onMouseMove([](uint32_t, int32_t, int32_t) {});
+            wf->onMouseMove(nullptr);
+            wf->onMouseMove([](int32_t, uint32_t, int32_t, int32_t) {});
             auto sgCore = wf->add<laz::StringGrid>(2, 2).bounds(0, 0, 40, 40);
             sgCore.onSelectCell([](int32_t, int32_t, bool &) {});
             auto lvCore = wf->add<laz::ListView>().bounds(0, 0, 40, 40);
             lvCore.onSelectItem([](laz::ListItem, bool) {});
-            CHECK(laz::Runtime::activeCallbackCount() == 5, "5 typed event slots active");
+            CHECK(laz::Runtime::activeCallbackCount() == 6, "6 typed event slots active");
+
+            // 7) Regression tests (v1.0.1): OnMouseMove 4-arg dispatch, RTTI event signature guards,
+            //    NULL out-params, laz_prop_set_obj type check, Strings::insert bounds, Font::bold preserving style
+            {
+                auto mvPanel = wf->add<laz::Panel>().bounds(10, 10, 200, 160);
+                int32_t mvX = -1, mvY = -1, mvBtn = 99;
+                uint32_t mvShift = 0;
+                mvPanel.onMouseMove([&](uint32_t shift, int32_t x, int32_t y) {
+                    mvShift = shift;
+                    mvX = x;
+                    mvY = y;
+                });
+                wf->show();
+                app.processMessages();
+#ifdef _WIN32
+                SendMessageW(mvPanel.hwnd(), WM_MOUSEMOVE, MK_SHIFT | MK_LBUTTON, MAKELPARAM(123, 45));
+                CHECK(mvX == 123 && mvY == 45 && (mvShift & LAZ_SHIFT_SHIFT) != 0 && (mvShift & LAZ_SHIFT_LEFT) != 0,
+                      "3-arg onMouseMove delivered exact coordinates & shift mask");
+                mvPanel.onMouseMove([&](int32_t btn, uint32_t shift, int32_t x, int32_t y) {
+                    mvBtn = btn;
+                    mvShift = shift;
+                    mvX = x;
+                    mvY = y;
+                });
+                SendMessageW(mvPanel.hwnd(), WM_MOUSEMOVE, MK_CONTROL, MAKELPARAM(77, 88));
+                CHECK(mvBtn == -1 && mvX == 77 && mvY == 88 && (mvShift & LAZ_SHIFT_CTRL) != 0,
+                      "4-arg onMouseMove delivered button=-1 & exact coordinates");
+#else
+                (void)mvX; (void)mvY; (void)mvBtn; (void)mvShift;
+#endif
+                mvPanel.onMouseMove(nullptr);
+                wf->hide();
+
+                // Event signature mismatch guards must reject with LAZ_ERR_TYPE instead of corrupting stack
+                struct DummyCbs {
+                    static void LAZ_CALL notify(LazHandle, void *) {}
+                    static void LAZ_CALL key(LazHandle, uint16_t *, uint32_t, void *) {}
+                    static void LAZ_CALL mouse(LazHandle, int32_t, uint32_t, int32_t, int32_t, void *) {}
+                    static void LAZ_CALL draw(LazHandle, LazHandle, int32_t, int32_t, int32_t, int32_t, int32_t, int32_t, uint32_t, void *) {}
+                    static void LAZ_CALL tree(LazHandle, LazHandle, void *) {}
+                };
+                CHECK(LAZ_INVOKE(laz_on_notify, wf->raw(), "OnClose", &DummyCbs::notify, nullptr, nullptr) == LAZ_ERR_TYPE,
+                      "laz_on_notify rejects non-TNotifyEvent OnClose");
+                CHECK(LAZ_INVOKE(laz_on_notify, mvPanel.raw(), "OnMouseDown", &DummyCbs::notify, nullptr, nullptr) == LAZ_ERR_TYPE,
+                      "laz_on_notify rejects non-TNotifyEvent OnMouseDown");
+                CHECK(LAZ_INVOKE(laz_on_key, wf->raw(), "OnKeyPress", &DummyCbs::key, nullptr, nullptr) == LAZ_ERR_TYPE,
+                      "laz_on_key rejects TKeyPressEvent OnKeyPress");
+                CHECK(LAZ_INVOKE(laz_on_mouse, mvPanel.raw(), "OnMouseEnter", &DummyCbs::mouse, nullptr, nullptr) == LAZ_ERR_TYPE,
+                      "laz_on_mouse rejects TNotifyEvent OnMouseEnter");
+
+                // NULL out-parameter safety & object property class check
+                int32_t onlyW = 0;
+                LAZ_INVOKE(laz_get_bounds, mvPanel.raw(), nullptr, nullptr, &onlyW, nullptr);
+                CHECK(onlyW == 200, "laz_get_bounds tolerates NULL pointers");
+                int32_t onlyCW = 0;
+                LAZ_INVOKE(laz_get_client_size, mvPanel.raw(), &onlyCW, nullptr);
+                CHECK(onlyCW > 0, "laz_get_client_size tolerates NULL pointers");
+                CHECK(LAZ_INVOKE(laz_prop_get_int, mvPanel.raw(), "Width", nullptr) == LAZ_ERR_INVALID,
+                      "laz_prop_get_int rejects NULL out pointer");
+                CHECK(LAZ_INVOKE(laz_prop_set_obj, mvPanel.raw(), "Font", sgCore.raw()) == LAZ_ERR_TYPE,
+                      "laz_prop_set_obj rejects incompatible class (TStringGrid -> TFont)");
+
+                // Strings::insert bounds safety
+                laz::StringList slGuard;
+                slGuard.add("a");
+                slGuard.insert(-1, "bad");
+                slGuard.insert(99, "bad");
+                CHECK(slGuard.count() == 1, "Strings::insert rejects out-of-range indices safely");
+
+                // FontProxy::bold preserves existing fsItalic style
+                mvPanel.font().style("[fsItalic]").bold(true);
+                std::string stBold = mvPanel.font().style();
+                CHECK(stBold.find("fsItalic") != std::string::npos && stBold.find("fsBold") != std::string::npos,
+                      "FontProxy::bold(true) preserves fsItalic");
+                mvPanel.font().bold(false);
+                std::string stNoBold = mvPanel.font().style();
+                CHECK(stNoBold.find("fsItalic") != std::string::npos && stNoBold.find("fsBold") == std::string::npos,
+                      "FontProxy::bold(false) preserves fsItalic");
+
+                // Splitter inherits from WinControlBase & DrawGrid/ShellTreeView widened event checks
+                auto spCtrl = wf->add<laz::Splitter>(LAZ_AL_LEFT);
+                spCtrl.doubleBuffered(true);
+                CHECK(spCtrl.inheritsFrom("TWinControl"), "Splitter is a WinControlBase");
+                auto dg = wf->add<laz::widgets::DrawGrid>().bounds(0, 0, 40, 40);
+                CHECK(LAZ_INVOKE(laz_on_draw_cell, dg.raw(), &DummyCbs::draw, nullptr, nullptr) == LAZ_OK,
+                      "laz_on_draw_cell accepts TDrawGrid");
+                CHECK(LAZ_INVOKE(laz_on_tree_change, stv.raw(), &DummyCbs::tree, nullptr, nullptr) == LAZ_OK,
+                      "laz_on_tree_change accepts TShellTreeView");
+                rt.clearError();
+            }
         }
-        CHECK(laz::Runtime::activeCallbackCount() == 0, "all 5 typed event families auto-freed on form destroy");
+        CHECK(laz::Runtime::activeCallbackCount() == 0, "all 6 typed event families auto-freed on form destroy");
 
         // 3rd-party plugin example: TLazLedGauge (auto-discovered from 3rd-party/laz_gauge/)
         {
@@ -225,6 +318,7 @@ int main(int argc, char **argv) {
             CHECK(gauge.peakValue() == 88, "3rd-party TLazLedGauge retains peak");
             gauge.resetPeak();
             CHECK(gauge.peakValue() == 35, "3rd-party TLazLedGauge declarative resetPeak()");
+            CHECK(gauge.callMethodStr("PeakValue").empty(), "callMethodStr safely ignores int return kind");
 
             // Also verify loading TLazLedGauge directly from pure-text .lfm in memory!
             const std::string lfmText =
@@ -265,7 +359,7 @@ int main(int argc, char **argv) {
                    << "    Top = 16\n"
                    << "    Width = 220\n"
                    << "    Height = 24\n"
-                   << "    Text = 'CleanRoom'\n"
+                   << "    Text = 'HelloLfm'\n"
                    << "  end\n"
                    << "  object BtnGo: TButton\n"
                    << "    Left = 16\n"
@@ -282,7 +376,7 @@ int main(int argc, char **argv) {
             CHECK(lfForm->caption() == "Native LFM Test", "LFM form caption");
             auto ed = lfForm->find<laz::Edit>("EdName");
             auto btn = lfForm->find<laz::Button>("BtnGo");
-            CHECK(ed && ed.text() == "CleanRoom", "LFM Edit text");
+            CHECK(ed && ed.text() == "HelloLfm", "LFM Edit text");
             CHECK(btn && btn.caption() == "Go", "LFM Button caption");
             auto comps = laz::inspect::listComponents(*lfForm);
             CHECK(comps.size() == 2, "listComponents returned exact 2 LFM components");

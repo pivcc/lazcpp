@@ -41,7 +41,11 @@ var
 
   function ArgI(Idx: Int32): Int64;
   begin
-    if (ArgArr <> nil) and (Idx >= 0) and (Idx < ArgCount) then Result := ArgArr[Idx].I else Result := 0;
+    if (ArgArr <> nil) and (Idx >= 0) and (Idx < ArgCount) and
+       ((ArgArr[Idx].Kind = LAZ_ARG_INT) or (ArgArr[Idx].Kind = LAZ_ARG_BOOL)) then
+      Result := ArgArr[Idx].I
+    else
+      Result := 0;
   end;
 
   function ArgB(Idx: Int32): Boolean;
@@ -51,12 +55,23 @@ var
 
   function ArgF(Idx: Int32): Double;
   begin
-    if (ArgArr <> nil) and (Idx >= 0) and (Idx < ArgCount) then Result := ArgArr[Idx].F else Result := 0.0;
+    if (ArgArr <> nil) and (Idx >= 0) and (Idx < ArgCount) then
+    begin
+      if ArgArr[Idx].Kind = LAZ_ARG_FLOAT then
+        Result := ArgArr[Idx].F
+      else if (ArgArr[Idx].Kind = LAZ_ARG_INT) or (ArgArr[Idx].Kind = LAZ_ARG_BOOL) then
+        Result := Double(ArgArr[Idx].I)
+      else
+        Result := 0.0;
+    end
+    else
+      Result := 0.0;
   end;
 
   function ArgS(Idx: Int32): string;
   begin
-    if (ArgArr <> nil) and (Idx >= 0) and (Idx < ArgCount) and (ArgArr[Idx].S <> nil) then
+    if (ArgArr <> nil) and (Idx >= 0) and (Idx < ArgCount) and
+       (ArgArr[Idx].Kind = LAZ_ARG_STR) and (ArgArr[Idx].S <> nil) then
       Result := string(ArgArr[Idx].S)
     else
       Result := '';
@@ -64,7 +79,11 @@ var
 
   function ArgObj(Idx: Int32): TLazHandle;
   begin
-    if (ArgArr <> nil) and (Idx >= 0) and (Idx < ArgCount) then Result := ArgArr[Idx].Obj else Result := nil;
+    if (ArgArr <> nil) and (Idx >= 0) and (Idx < ArgCount) and
+       (ArgArr[Idx].Kind = LAZ_ARG_OBJ) then
+      Result := ArgArr[Idx].Obj
+    else
+      Result := nil;
   end;
 
 begin
@@ -178,7 +197,7 @@ begin
       end
       else if SameText(MName, 'SetItemCount') then
       begin
-        TCustomListView(Obj).Items.Count := ArgI(0);
+        if ArgI(0) >= 0 then TCustomListView(Obj).Items.Count := ArgI(0);
         Matched := True;
       end;
     end;

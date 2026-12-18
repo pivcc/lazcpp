@@ -13,9 +13,9 @@ function ResolvePropPath(Root: TObject; const Path: string;
   out Target: TObject; out PropInfo: PPropInfo): Boolean;
 
 function laz_prop_exists(Obj: TLazHandle; PropPath: PChar): Int32; LAZ_CALL;
-function laz_prop_get_int(Obj: TLazHandle; PropPath: PChar; out OutVal: Int64): Int32; LAZ_CALL;
+function laz_prop_get_int(Obj: TLazHandle; PropPath: PChar; OutVal: PInt64): Int32; LAZ_CALL;
 function laz_prop_set_int(Obj: TLazHandle; PropPath: PChar; Value: Int64): Int32; LAZ_CALL;
-function laz_prop_get_float(Obj: TLazHandle; PropPath: PChar; out OutVal: Double): Int32; LAZ_CALL;
+function laz_prop_get_float(Obj: TLazHandle; PropPath: PChar; OutVal: PDouble): Int32; LAZ_CALL;
 function laz_prop_set_float(Obj: TLazHandle; PropPath: PChar; Value: Double): Int32; LAZ_CALL;
 function laz_prop_get_str(Obj: TLazHandle; PropPath: PChar): PChar; LAZ_CALL;
 function laz_prop_set_str(Obj: TLazHandle; PropPath: PChar; Value: PChar): Int32; LAZ_CALL;
@@ -108,14 +108,16 @@ begin
   end;
 end;
 
-function laz_prop_get_int(Obj: TLazHandle; PropPath: PChar; out OutVal: Int64): Int32; LAZ_CALL;
+function laz_prop_get_int(Obj: TLazHandle; PropPath: PChar; OutVal: PInt64): Int32; LAZ_CALL;
 var
   Target: TObject;
   Info: PPropInfo;
+  TD: PTypeData;
 begin
-  OutVal := 0;
   LazClearError;
-  if (Obj = nil) or (PropPath = nil) then
+  if OutVal <> nil then
+    OutVal^ := 0;
+  if (Obj = nil) or (PropPath = nil) or (OutVal = nil) then
   begin
     LazSetError(LAZ_ERR_INVALID, 'laz_prop_get_int: null argument');
     Exit(LAZ_ERR_INVALID);
@@ -127,10 +129,18 @@ begin
       Exit(LAZ_ERR_NOT_FOUND);
     end;
     case Info^.PropType^.Kind of
-      tkInteger, tkChar, tkEnumeration, tkSet, tkWChar, tkBool:
-        OutVal := GetOrdProp(Target, Info);
+      tkInteger:
+        begin
+          TD := GetTypeData(Info^.PropType);
+          if (TD <> nil) and (TD^.OrdType = otULong) then
+            OutVal^ := Int64(UInt32(GetOrdProp(Target, Info)))
+          else
+            OutVal^ := GetOrdProp(Target, Info);
+        end;
+      tkChar, tkEnumeration, tkSet, tkWChar, tkBool:
+        OutVal^ := GetOrdProp(Target, Info);
       tkInt64, tkQWord:
-        OutVal := GetInt64Prop(Target, Info);
+        OutVal^ := GetInt64Prop(Target, Info);
     else
       LazSetError(LAZ_ERR_TYPE, 'Property is not ordinal: ' + string(PropPath));
       Exit(LAZ_ERR_TYPE);
@@ -181,14 +191,15 @@ begin
   end;
 end;
 
-function laz_prop_get_float(Obj: TLazHandle; PropPath: PChar; out OutVal: Double): Int32; LAZ_CALL;
+function laz_prop_get_float(Obj: TLazHandle; PropPath: PChar; OutVal: PDouble): Int32; LAZ_CALL;
 var
   Target: TObject;
   Info: PPropInfo;
 begin
-  OutVal := 0.0;
   LazClearError;
-  if (Obj = nil) or (PropPath = nil) then
+  if OutVal <> nil then
+    OutVal^ := 0.0;
+  if (Obj = nil) or (PropPath = nil) or (OutVal = nil) then
   begin
     LazSetError(LAZ_ERR_INVALID, 'laz_prop_get_float: null argument');
     Exit(LAZ_ERR_INVALID);
@@ -204,7 +215,7 @@ begin
       LazSetError(LAZ_ERR_TYPE, 'Property is not float: ' + string(PropPath));
       Exit(LAZ_ERR_TYPE);
     end;
-    OutVal := GetFloatProp(Target, Info);
+    OutVal^ := GetFloatProp(Target, Info);
     Result := LAZ_OK;
   except
     on E: Exception do
@@ -286,8 +297,12 @@ begin
         Result := LazRetStr(GetSetProp(Target, Info, True));
       tkInteger, tkBool, tkChar:
         Result := LazRetStr(IntToStr(GetOrdProp(Target, Info)));
-      tkInt64, tkQWord:
+      tkWChar:
+        Result := LazRetStr(UTF8Encode(WideString(WideChar(GetOrdProp(Target, Info)))));
+      tkInt64:
         Result := LazRetStr(IntToStr(GetInt64Prop(Target, Info)));
+      tkQWord:
+        Result := LazRetStr(UIntToStr(QWord(GetInt64Prop(Target, Info))));
       tkFloat:
         Result := LazRetStr(FloatToStr(GetFloatProp(Target, Info)));
     else
@@ -355,6 +370,11 @@ begin
           SetOrdProp(Target, Info, Ord(S[1]))
         else
           SetOrdProp(Target, Info, 0);
+      tkWChar:
+        if Length(S) > 0 then
+          SetOrdProp(Target, Info, Ord(UTF8Decode(S)[1]))
+        else
+          SetOrdProp(Target, Info, 0);
     else
       LazSetError(LAZ_ERR_TYPE, 'Property cannot be written as string: ' + string(PropPath));
       Exit(LAZ_ERR_TYPE);
@@ -409,6 +429,8 @@ function laz_prop_set_obj(Obj: TLazHandle; PropPath: PChar; Value: TLazHandle): 
 var
   Target: TObject;
   Info: PPropInfo;
+  ExpectedCls: TClass;
+  TD: PTypeData;
 begin
   LazClearError;
   if (Obj = nil) or (PropPath = nil) then
@@ -426,6 +448,20 @@ begin
     begin
       LazSetError(LAZ_ERR_TYPE, 'Property is not object: ' + string(PropPath));
       Exit(LAZ_ERR_TYPE);
+    end;
+    if Value <> nil then
+    begin
+      TD := GetTypeData(Info^.PropType);
+      if TD <> nil then
+        ExpectedCls := TD^.ClassType
+      else
+        ExpectedCls := nil;
+      if (ExpectedCls <> nil) and (not (TObject(Value) is ExpectedCls)) then
+      begin
+        LazSetError(LAZ_ERR_TYPE, 'Incompatible object class ' + TObject(Value).ClassName +
+          ' for property ' + string(PropPath) + ' (expected ' + ExpectedCls.ClassName + ')');
+        Exit(LAZ_ERR_TYPE);
+      end;
     end;
     SetObjectProp(Target, Info, TObject(Value));
     Result := LAZ_OK;

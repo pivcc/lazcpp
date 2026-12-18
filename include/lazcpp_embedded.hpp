@@ -5,8 +5,10 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <cwchar>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
 #ifdef _WIN32
@@ -222,7 +224,7 @@ inline bool inflateRaw(const uint8_t *src, size_t srcLen,
             uint16_t len = readU16(hdr);
             uint16_t nlen = readU16(hdr + 2);
             if (static_cast<uint16_t>(len ^ 0xFFFFu) != nlen) return false;
-            if (out.size() + len > expectedSize) return false;
+            if (len > expectedSize - out.size()) return false;
             size_t oldSz = out.size();
             out.resize(oldSz + len);
             if (len > 0 && !br.readBytesRaw(out.data() + oldSz, len)) return false;
@@ -320,7 +322,7 @@ inline bool inflateRaw(const uint8_t *src, size_t srcLen,
                     if (!br.readBits(kDistExtra[dsym], distExtra)) return false;
                     size_t dist = static_cast<size_t>(kDistBase[dsym]) + distExtra;
 
-                    if (dist == 0 || dist > out.size() || out.size() + matchLen > expectedSize) return false;
+                    if (dist == 0 || dist > out.size() || matchLen > expectedSize - out.size()) return false;
                     size_t srcPos = out.size() - dist;
                     for (size_t k = 0; k < matchLen; ++k) {
                         out.push_back(out[srcPos + k]);
@@ -380,7 +382,7 @@ inline Container parseContainer() {
         e.crc32 = readU32(begin + off + 12);
         off += 16;
 
-        if (nameLen == 0 || off + nameLen + e.compSize > totalSize) {
+        if (nameLen == 0 || nameLen > totalSize - off || e.compSize > totalSize - off - nameLen) {
             throw std::runtime_error("lazcpp_embedded: truncated entry data");
         }
         e.name.assign(reinterpret_cast<const char *>(begin + off), nameLen);
@@ -493,18 +495,18 @@ inline bool writeAtomicFileWin(const std::wstring &dst, const std::vector<uint8_
 inline std::vector<std::wstring> candidateCacheDirsWin(const std::string &tagHex) {
     std::vector<std::wstring> dirs;
     std::wstring wTag = utf8ToWide(tagHex);
-    wchar_t envBuf[32768];
-    DWORD n = GetEnvironmentVariableW(L"LAZCPP_EMBED_CACHE_DIR", envBuf, 32768);
-    if (n > 0 && n < 32768) {
-        dirs.push_back(std::wstring(envBuf, n) + L"\\" + wTag);
+    std::vector<wchar_t> envBuf(32768);
+    DWORD n = GetEnvironmentVariableW(L"LAZCPP_EMBED_CACHE_DIR", envBuf.data(), static_cast<DWORD>(envBuf.size()));
+    if (n > 0 && n < envBuf.size()) {
+        dirs.push_back(std::wstring(envBuf.data(), n) + L"\\" + wTag);
     }
-    n = GetEnvironmentVariableW(L"LOCALAPPDATA", envBuf, 32768);
-    if (n > 0 && n < 32768) {
-        dirs.push_back(std::wstring(envBuf, n) + L"\\lazcpp-cache\\" + wTag);
+    n = GetEnvironmentVariableW(L"LOCALAPPDATA", envBuf.data(), static_cast<DWORD>(envBuf.size()));
+    if (n > 0 && n < envBuf.size()) {
+        dirs.push_back(std::wstring(envBuf.data(), n) + L"\\lazcpp-cache\\" + wTag);
     }
-    n = GetTempPathW(32768, envBuf);
-    if (n > 0 && n < 32768) {
-        std::wstring t(envBuf, n);
+    n = GetTempPathW(static_cast<DWORD>(envBuf.size()), envBuf.data());
+    if (n > 0 && n < envBuf.size()) {
+        std::wstring t(envBuf.data(), n);
         while (!t.empty() && (t.back() == L'\\' || t.back() == L'/')) t.pop_back();
         dirs.push_back(t + L"\\lazcpp-cache\\" + wTag);
     }
@@ -572,6 +574,7 @@ inline bool verifyDiskFilePosix(const std::string &path, uint32_t expectedSize, 
     size_t done = 0;
     while (done < expectedSize) {
         ssize_t r = read(fd, buf.data() + done, expectedSize - done);
+        if (r < 0 && errno == EINTR) continue;
         if (r <= 0) break;
         done += static_cast<size_t>(r);
     }
@@ -580,13 +583,16 @@ inline bool verifyDiskFilePosix(const std::string &path, uint32_t expectedSize, 
 }
 
 inline bool writeAtomicFilePosix(const std::string &dst, const std::vector<uint8_t> &bytes, uint32_t expectedCrc) {
-    std::string tmp = dst + "." + std::to_string(static_cast<long>(getpid())) + ".tmp";
+    size_t tidHash = std::hash<std::thread::id>{}(std::this_thread::get_id());
+    std::string tmp = dst + "." + std::to_string(static_cast<long>(getpid())) + "." +
+                      std::to_string(tidHash) + ".tmp";
     int fd = open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0755);
     if (fd < 0) return false;
     size_t done = 0;
     bool ok = true;
     while (done < bytes.size()) {
         ssize_t w = write(fd, bytes.data() + done, bytes.size() - done);
+        if (w < 0 && errno == EINTR) continue;
         if (w <= 0) { ok = false; break; }
         done += static_cast<size_t>(w);
     }
@@ -613,22 +619,24 @@ inline void *tryLoadViaMemfd(const Container &c) {
     dlFlags |= RTLD_NODELETE;
 #  endif
 
-    std::vector<int> openFds;
-    auto closeAllFds = [&]() {
-        for (int fd : openFds) {
-            if (fd >= 0) close(fd);
+    struct FdGuard {
+        std::vector<int> fds;
+        ~FdGuard() {
+            for (int fd : fds) {
+                if (fd >= 0) close(fd);
+            }
         }
-        openFds.clear();
-    };
+    } guard;
 
     auto openMemEntry = [&](const Entry &e) -> void * {
         auto raw = decodeEntry(e);
         int fd = static_cast<int>(syscall(SYS_memfd_create, e.name.c_str(), 1u /* MFD_CLOEXEC */));
         if (fd < 0) return nullptr;
-        openFds.push_back(fd);
+        guard.fds.push_back(fd);
         size_t done = 0;
         while (done < raw.size()) {
             ssize_t w = write(fd, raw.data() + done, raw.size() - done);
+            if (w < 0 && errno == EINTR) continue;
             if (w <= 0) return nullptr;
             done += static_cast<size_t>(w);
         }
@@ -640,7 +648,7 @@ inline void *tryLoadViaMemfd(const Container &c) {
     // Keep all memfds open until all dlopen calls complete so fd numbers (and /proc/self/fd/N paths) are unique!
     for (const auto &e : c.entries) {
         if (e.flags & kFlagPreload) {
-            if (!openMemEntry(e)) { closeAllFds(); return nullptr; }
+            if (!openMemEntry(e)) return nullptr;
         }
     }
     void *primary = nullptr;
@@ -650,7 +658,6 @@ inline void *tryLoadViaMemfd(const Container &c) {
             break;
         }
     }
-    closeAllFds();
     return primary;
 #else
     (void)c;

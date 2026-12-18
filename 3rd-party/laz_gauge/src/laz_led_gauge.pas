@@ -189,7 +189,8 @@ end;
 
 procedure TLazLedGauge.Paint;
 var
-  Span, InnerW, InnerH, FillW, PeakX, SegCount, SegW, Gap, I, SegX: Integer;
+  Span: Int64;
+  InnerW, InnerH, FillW, PeakX, SegCount, SegW, Gap, I, SegX: Integer;
   Ratio, PeakRatio: Double;
   ActiveCol: TColor;
   PctText: string;
@@ -205,9 +206,9 @@ begin
   else
     Canvas.Rectangle(0, 0, Width, Height);
 
-  Span := FMaxValue - FMinValue;
+  Span := Int64(FMaxValue) - Int64(FMinValue);
   if Span <= 0 then Span := 1;
-  Ratio := (FPosition - FMinValue) / Span;
+  Ratio := (Int64(FPosition) - Int64(FMinValue)) / Span;
   if Ratio < 0.0 then Ratio := 0.0;
   if Ratio > 1.0 then Ratio := 1.0;
 

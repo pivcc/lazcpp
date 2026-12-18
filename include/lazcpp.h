@@ -94,6 +94,8 @@ typedef void (LAZ_CALL *LazDtorCb)(void *userdata);
 typedef void (LAZ_CALL *LazCloseCb)(LazHandle sender, int32_t *action, void *userdata);
 typedef void (LAZ_CALL *LazCloseQueryCb)(LazHandle sender, int32_t *can_close, void *userdata);
 typedef void (LAZ_CALL *LazKeyCb)(LazHandle sender, uint16_t *key, uint32_t shift, void *userdata);
+/* Mouse callback: button is 0=mbLeft, 1=mbRight, 2=mbMiddle, 3=mbExtra1, 4=mbExtra2 for
+ * OnMouseDown/OnMouseUp, and -1 (no trigger button; inspect shift mask) for OnMouseMove. */
 typedef void (LAZ_CALL *LazMouseCb)(LazHandle sender, int32_t button, uint32_t shift, int32_t x, int32_t y, void *userdata);
 typedef void (LAZ_CALL *LazMouseWheelCb)(LazHandle sender, int32_t wheel_delta, uint32_t shift, int32_t x, int32_t y, int32_t *handled, void *userdata);
 typedef void (LAZ_CALL *LazSelectCellCb)(LazHandle sender, int32_t col, int32_t row, int32_t *can_select, void *userdata);

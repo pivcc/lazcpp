@@ -3,7 +3,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WS="${1:-qt5}"
-DEFAULT_VER="1.0.0"
+DEFAULT_VER="1.0.1"
 [[ -f "$ROOT/VERSION" ]] && DEFAULT_VER="$(tr -d ' \r\n' < "$ROOT/VERSION")"
 VERSION="${2:-$DEFAULT_VER}"
 HOST_ARCH="$(uname -m)"

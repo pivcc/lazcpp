@@ -270,7 +270,7 @@
       "id": "SetItemCount",
       "args": [{"name": "count", "type": "int64"}],
       "ret": "void",
-      "pascal": "TCustomListView(Obj).Items.Count := ArgI(0);"
+      "pascal": "if ArgI(0) >= 0 then TCustomListView(Obj).Items.Count := ArgI(0);"
     },
     {
       "class": "TShellTreeView",
