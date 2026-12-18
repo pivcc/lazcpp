@@ -323,9 +323,9 @@ begin
   LazClearError;
   if (Obj = nil) and (PropPath <> nil) and (string(PropPath) = '__laz_teardown') then
   begin
-    {$IFDEF LCLQT6}
-    // Tear down Qt6 Application/Screen/WidgetSet before main() returns to exit(),
-    // while libQt6Core QThreadStorage is still alive (glibc destroys TLS before _dl_fini).
+    {$IF DEFINED(LCLQT5) OR DEFINED(LCLQT6)}
+    // Tear down Qt5/Qt6 Application/Screen/WidgetSet before main() returns to exit(),
+    // while QtCore/QtGui/QtDBus statics and TLS are still alive (glibc runs __run_exit_handlers before _dl_fini).
     try
       if WidgetSet <> nil then
         Forms.FreeWidgetSet;
