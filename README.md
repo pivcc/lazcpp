@@ -6,17 +6,21 @@ A lightweight, native **C++17 + `.lfm` desktop GUI framework** built directly on
 
 Instead of generating tens of thousands of duplicated C exports per widget property, `lazcpp` freezes the entire runtime behind **140 orthogonal C ABI v1 symbols** backed by a **universal FPC `TypInfo` RTTI reflection engine**, a **single-entry declarative method dispatcher**, **re-entrant-safe zero-leak event slots**, **thread-safe `AliveToken` async UI dispatch**, and **native pure-text `.lfm` loading**.
 
-## Real-Device Screenshots (Same C++17 / `.lfm` Code Across Windows 11 & Linux Qt6)
+## Real-Device Screenshots (Same C++17 / `.lfm` Code Across Windows, macOS & Linux)
 
-| Windows 11 · SCADA Studio (Pure-Text `.lfm`, 145 Widgets / 5 Tabs) | Linux Qt6 · SCADA Studio (Exact Same `.lfm`) |
-|---|---|
-| ![Windows 11 SCADA Studio](doc/images/win11-scada.png) | ![Linux Qt6 SCADA Studio](doc/images/linux-qt6-scada.png) |
+### Pure-Text `.lfm` SCADA Studio (145 Widgets / 5 Tabs — Exact Same `.lfm`)
 
-| Windows 11 · Native Dark Mode Workbench (`applyDarkTheme`) | Linux Qt6 · `sdk_embedded` Standalone Single Binary (2.7 MB, Zero `.so`) |
-|---|---|
-| ![Windows 11 Dark Workbench](doc/images/win11-workbench-dark.png) | ![Linux Qt6 Single-Binary](doc/images/linux-qt6-single-exe.png) |
+| Windows 11 (Win32) | macOS 15 (Native Cocoa) | Linux (Qt6) |
+|---|---|---|
+| ![Windows 11 SCADA Studio](doc/images/win11-scada.png) | ![macOS Cocoa SCADA Studio](doc/images/macos-cocoa-scada.png) | ![Linux Qt6 SCADA Studio](doc/images/linux-qt6-scada.png) |
 
-> See side-by-side **Linux Qt6 vs Qt5 vs GTK2** rendering of the exact same `ScadaStudio.lfm` in [Linux Backends Guide](doc/en/linux-backends.md#same-lfm-multi-backend-rendering-comparison-qt6--qt5--gtk2).
+### Native Cross-Platform Dark Mode (`Form::applyDarkTheme`)
+
+| Windows 11 (Win32 Native Dark) | macOS 15 (Apple Dark Aqua) | Linux Qt6 (Native Qt Palette + QSS) |
+|---|---|---|
+| ![Windows 11 Dark Workbench](doc/images/win11-workbench-dark.png) | ![macOS Cocoa Dark Workbench](doc/images/macos-cocoa-workbench-dark.png) | ![Linux Qt6 Dark Workbench](doc/images/linux-qt6-workbench-dark.png) |
+
+> Linux **Qt5** and **GTK2** (`gtk_rc_parse_string`) also ship with full native dark mode out of the box. See side-by-side **Linux Qt6 vs Qt5 vs GTK2** rendering and the `sdk_embedded` single-binary preview in [Linux Backends Guide](doc/en/linux-backends.md#same-lfm-multi-backend-rendering-comparison-qt6--qt5--gtk2).
 
 ## Key Highlights
 

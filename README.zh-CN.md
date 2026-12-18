@@ -6,17 +6,21 @@
 
 `lazcpp` 摒弃了传统“为每个类的每个属性在 DLL 中生成上万个重复导出函数”的笨重思路，改用 **FPC `TypInfo` 通用 RTTI 反射引擎 + 单入口声明式方法分发 + 重入安全的类型化零泄漏事件桥 + `AliveToken` 跨线程安全投递 + 原生纯文本 `.lfm` 内存直载**，将整个动态库核心冻结在 **140 个正交 C ABI 符号**；支持 **三层无损 ABI 裁剪**（Windows `minimal` 3.09 MB / `-ScanDir` 3.83 MB / `lcl-all` 104 类 4.74 MB / `full` 119 类 7.11 MB；Linux Qt5/Qt6 x64 4.13~6.90 MB / ARM64 4.52~7.40 MB；macOS Cocoa ARM64 3.71~5.16 MB / Intel 3.45~4.88 MB）；同时向上提供 **手写核心头 `lazcpp.hpp`** + **自动生成的全量强类型头 `lazcpp_widgets.hpp`（104 类、100 个 `enum class`、3,365 个 RTTI 属性/事件、52 个声明式 `public` 方法与子对象代理）**、**全平台单文件静态嵌入库 `lazcpp::sdk_embedded`**（Win64 1.57 MB / Linux Qt5·Qt6 2.39~2.54 MB / macOS 1.48~1.59 MB）、4 行 CMake 接入与 AI 自动化视觉验收闭环。
 
-## 实机渲染预览（同一份 C++17 / `.lfm` 代码，零改动跨 Windows 11 与 Linux Qt6）
+## 实机渲染预览（同一份 C++17 / `.lfm` 代码，零改动跨 Windows / macOS / Linux）
 
-| Windows 11 · SCADA Studio（纯文本 `.lfm` 145 组件 / 5 页） | Linux Qt6 · SCADA Studio（同一份 `.lfm` 直载） |
-|---|---|
-| ![Windows 11 SCADA Studio](doc/images/win11-scada.png) | ![Linux Qt6 SCADA Studio](doc/images/linux-qt6-scada.png) |
+### 纯文本 `.lfm` SCADA Studio（145 组件 / 5 页，同一份 `.lfm` 原生直载）
 
-| Windows 11 · 原生暗黑模式工作台（`applyDarkTheme`） | Linux Qt6 · `sdk_embedded` 单文件便携应用（2.7 MB / 零 `.so`） |
-|---|---|
-| ![Windows 11 Dark Workbench](doc/images/win11-workbench-dark.png) | ![Linux Qt6 Single-Binary](doc/images/linux-qt6-single-exe.png) |
+| Windows 11（Win32） | macOS 15（原生 Cocoa） | Linux（Qt6） |
+|---|---|---|
+| ![Windows 11 SCADA Studio](doc/images/win11-scada.png) | ![macOS Cocoa SCADA Studio](doc/images/macos-cocoa-scada.png) | ![Linux Qt6 SCADA Studio](doc/images/linux-qt6-scada.png) |
 
-> 更多 **Linux Qt6 / Qt5 / GTK2** 同一份 `.lfm` 三后端横向渲染对比图见 [Linux 跨平台实测与后端指南](doc/Linux跨平台实测与后端指南.md#同-lfm-三后端横向渲染对比qt6--qt5--gtk2)。
+### 全平台原生暗黑模式（`Form::applyDarkTheme`）
+
+| Windows 11（Win32 原生暗黑） | macOS 15（原生 Dark Aqua） | Linux Qt6（原生 Qt 调色板 + 样式表） |
+|---|---|---|
+| ![Windows 11 Dark Workbench](doc/images/win11-workbench-dark.png) | ![macOS Cocoa Dark Workbench](doc/images/macos-cocoa-workbench-dark.png) | ![Linux Qt6 Dark Workbench](doc/images/linux-qt6-workbench-dark.png) |
+
+> Linux **Qt5** 与 **GTK2**（`gtk_rc_parse_string`）同样开箱支持原生暗黑模式。更多 **Linux Qt6 / Qt5 / GTK2** 同 `.lfm` 三后端横向对比与 `sdk_embedded` 单文件实机图见 [Linux 跨平台实测与后端指南](doc/Linux跨平台实测与后端指南.md#同-lfm-三后端横向渲染对比qt6--qt5--gtk2)。
 
 ## 文档导航（先看文档再动手）
 
