@@ -29,6 +29,7 @@ uses
   Controls, Forms, ExtCtrls, InterfaceBase, LCLIntf
   {$IFDEF LCLQT5}, qt5{$ENDIF}
   {$IFDEF LCLQT6}, qt6{$ENDIF}
+  {$IFDEF LCLGTK2}, Gtk2{$ENDIF}
   {$IFDEF LCLCocoa}, CocoaAll, cocoa_extra{$ENDIF}
   {$IFDEF LCLGTK3}{$IFDEF LAZ_FEAT_EXT}, Spin{$ENDIF}{$ENDIF};
 
@@ -465,6 +466,74 @@ begin
         WS := WideString(S);
         QApplication_setStyleSheet(QApplicationH(QCoreApplication_instance()), @WS);
       end;
+    except
+    end;
+    {$ENDIF}
+    {$IFDEF LCLGTK2}
+    try
+      if (Value <> nil) and (string(Value) = '1') then
+        S :=
+          'style "lazcpp_dark" {' + LineEnding +
+          '  bg[NORMAL]      = "#1E2026"' + LineEnding +
+          '  bg[PRELIGHT]    = "#343844"' + LineEnding +
+          '  bg[ACTIVE]      = "#262931"' + LineEnding +
+          '  bg[SELECTED]    = "#2D5C9C"' + LineEnding +
+          '  bg[INSENSITIVE] = "#1E2026"' + LineEnding +
+          '  base[NORMAL]    = "#181A20"' + LineEnding +
+          '  base[ACTIVE]    = "#262931"' + LineEnding +
+          '  base[SELECTED]  = "#2D5C9C"' + LineEnding +
+          '  base[INSENSITIVE] = "#1E2026"' + LineEnding +
+          '  fg[NORMAL]      = "#E4E7EE"' + LineEnding +
+          '  fg[PRELIGHT]    = "#FFFFFF"' + LineEnding +
+          '  fg[ACTIVE]      = "#E4E7EE"' + LineEnding +
+          '  fg[SELECTED]    = "#FFFFFF"' + LineEnding +
+          '  fg[INSENSITIVE] = "#7A8294"' + LineEnding +
+          '  text[NORMAL]    = "#E4E7EE"' + LineEnding +
+          '  text[PRELIGHT]  = "#FFFFFF"' + LineEnding +
+          '  text[ACTIVE]    = "#E4E7EE"' + LineEnding +
+          '  text[SELECTED]  = "#FFFFFF"' + LineEnding +
+          '  text[INSENSITIVE] = "#7A8294"' + LineEnding +
+          '}' + LineEnding +
+          'style "lazcpp_dark_scroll" = "lazcpp_dark" {' + LineEnding +
+          '  bg[NORMAL]      = "#3A3F4C"' + LineEnding +
+          '  bg[PRELIGHT]    = "#505768"' + LineEnding +
+          '  bg[ACTIVE]      = "#181A20"' + LineEnding +
+          '}' + LineEnding +
+          'style "lazcpp_dark_tab" = "lazcpp_dark" {' + LineEnding +
+          '  bg[NORMAL]      = "#262931"' + LineEnding +
+          '  bg[ACTIVE]      = "#1E2026"' + LineEnding +
+          '}' + LineEnding +
+          'class "GtkWidget" style : highest "lazcpp_dark"' + LineEnding +
+          'class "GtkScrollbar" style : highest "lazcpp_dark_scroll"' + LineEnding +
+          'class "GtkNotebook" style : highest "lazcpp_dark_tab"' + LineEnding
+      else
+        S :=
+          'style "lazcpp_light" {' + LineEnding +
+          '  bg[NORMAL]      = "#EDEDED"' + LineEnding +
+          '  bg[PRELIGHT]    = "#F5F5F5"' + LineEnding +
+          '  bg[ACTIVE]      = "#DCDCDC"' + LineEnding +
+          '  bg[SELECTED]    = "#4A90D9"' + LineEnding +
+          '  bg[INSENSITIVE] = "#EDEDED"' + LineEnding +
+          '  base[NORMAL]    = "#FFFFFF"' + LineEnding +
+          '  base[ACTIVE]    = "#DCDCDC"' + LineEnding +
+          '  base[SELECTED]  = "#4A90D9"' + LineEnding +
+          '  base[INSENSITIVE] = "#EDEDED"' + LineEnding +
+          '  fg[NORMAL]      = "#1F1F1F"' + LineEnding +
+          '  fg[PRELIGHT]    = "#000000"' + LineEnding +
+          '  fg[ACTIVE]      = "#1F1F1F"' + LineEnding +
+          '  fg[SELECTED]    = "#FFFFFF"' + LineEnding +
+          '  fg[INSENSITIVE] = "#8C8C8C"' + LineEnding +
+          '  text[NORMAL]    = "#1F1F1F"' + LineEnding +
+          '  text[PRELIGHT]  = "#000000"' + LineEnding +
+          '  text[ACTIVE]    = "#1F1F1F"' + LineEnding +
+          '  text[SELECTED]  = "#FFFFFF"' + LineEnding +
+          '  text[INSENSITIVE] = "#8C8C8C"' + LineEnding +
+          '}' + LineEnding +
+          'class "GtkWidget" style : highest "lazcpp_light"' + LineEnding +
+          'class "GtkScrollbar" style : highest "lazcpp_light"' + LineEnding +
+          'class "GtkNotebook" style : highest "lazcpp_light"' + LineEnding;
+      gtk_rc_parse_string(PAnsiChar(S));
+      gtk_rc_reset_styles(gtk_settings_get_default());
     except
     end;
     {$ENDIF}

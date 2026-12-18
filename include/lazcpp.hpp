@@ -2095,7 +2095,7 @@ public:
         styleCocoa(styleCocoa, h_);
         invalidate();
         return *this;
-#endif
+#else
         const uint32_t bgWindow  = enable ? colorRgb(30, 32, 38)    : 0x20000000u /* clDefault */;
         const uint32_t bgSurface = enable ? colorRgb(38, 41, 49)    : 0x20000000u /* clDefault */;
         const uint32_t bgInput   = enable ? colorRgb(24, 26, 32)    : 0x20000000u /* clDefault */;
@@ -2200,6 +2200,7 @@ public:
 #endif
         invalidate();
         return *this;
+#endif
     }
 
     // Natively loads BOTH pure text Lazarus .lfm files AND binary TPF0 form streams.
