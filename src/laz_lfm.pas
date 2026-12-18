@@ -235,6 +235,7 @@ var
   BinStream: TMemoryStream;
   ReadSrc: TStream;
   Reader: TReader;
+  Frm: TCustomForm;
 begin
   LazClearError;
   if (AStream = nil) or (ARoot = nil) then
@@ -289,6 +290,17 @@ begin
       Reader.OnFindMethod := @HandleFindMethod;
       Reader.OnError := @HandleError;
 
+      if (ARoot is TCustomForm) and Application.Scaled and TCustomForm(ARoot).Scaled then
+      begin
+        Frm := TCustomForm(ARoot);
+        // Reset empty form created via TForm.CreateNew (whose AfterConstruction already
+        // ran AutoScale and stamped Font.Height for Monitor.PixelsPerInch) back to a clean
+        // design-time state before streaming the LFM, matching TCustomForm.Create.
+        Frm.PixelsPerInch := Frm.DesignTimePPI;
+        Frm.Font.PixelsPerInch := Frm.DesignTimePPI;
+        Frm.Font.Height := 0;
+      end;
+
       BeginGlobalLoading;
       try
         Reader.ReadRootComponent(ARoot);
@@ -301,6 +313,13 @@ begin
         NotifyGlobalLoading;
       finally
         EndGlobalLoading;
+      end;
+      if (ARoot is TCustomForm) and Application.Scaled and TCustomForm(ARoot).Scaled then
+      begin
+        Frm := TCustomForm(ARoot);
+        if (Frm.DesignTimePPI > 0) and (Frm.PixelsPerInch <> Frm.DesignTimePPI) then
+          Frm.PixelsPerInch := Frm.DesignTimePPI;
+        Frm.AutoScale;
       end;
     finally
       Reader.Free;

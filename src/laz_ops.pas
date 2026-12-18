@@ -1539,6 +1539,7 @@ function laz_canvas_blit_rgba(CanvasObj: TLazHandle; X, Y, Width, Height: Int32;
 var
   C: TCanvas;
   Bmp: TBitmap;
+  RawImg: TRawImage;
   Desc: TRawImageDescription;
   Bpp, DstStride, SrcStride: SizeInt;
   RShift, GShift, BShift, AShift, PadShift: Integer;
@@ -1559,13 +1560,22 @@ begin
   else
     SrcStride := SizeInt(StrideBytes);
   Bmp := TBitmap.Create;
+  RawImg.Init;
   try
-    Bmp.PixelFormat := pf32bit;
-    Bmp.SetSize(Width, Height);
-    Desc := Bmp.RawImage.Description;
+    // Query the widgetset's native 32-bit RGBA description WITHOUT riqfMask.
+    // On GTK2, attaching an empty 1-bit mask to a 32-bit RGBA RawImage causes
+    // TGtk2WidgetSet.RawImage_CreateBitmaps to set CreateWithAlpha=False and
+    // feed 4-bpp data to gdk_pixbuf as 3-bpp RGB (4:3 stretch + color stripes).
+    if not WidgetSet.RawImage_QueryDescription([riqfRGB, riqfAlpha], RawImg.Description) then
+      RawImg.Description.Init_BPP32_B8G8R8A8_BIO_TTB(Width, Height);
+    RawImg.Description.Width := Cardinal(Width);
+    RawImg.Description.Height := Cardinal(Height);
+    RawImg.Description.MaskBitsPerPixel := 0;
+    RawImg.Description.MaskShift := 0;
+    Desc := RawImg.Description;
     Bpp := Desc.BitsPerPixel div 8;
     FastPathOk := ((Bpp = 3) or (Bpp = 4)) and (Desc.RedPrec = 8) and (Desc.GreenPrec = 8) and
-                  (Desc.BluePrec = 8) and (Bmp.RawImage.Data <> nil) and
+                  (Desc.BluePrec = 8) and
                   ((Desc.RedShift and 7) = 0) and ((Desc.GreenShift and 7) = 0) and ((Desc.BlueShift and 7) = 0);
     if FastPathOk then
     begin
@@ -1589,16 +1599,17 @@ begin
     end;
     if FastPathOk then
     begin
-      DstStride := Desc.BytesPerLine;
-      PadShift := 6 - RShift - GShift - BShift;
-      BottomUp := Desc.LineOrder = riloBottomToTop;
-      Bmp.BeginUpdate(False);
-      try
+      RawImg.CreateData(False);
+      if RawImg.Data <> nil then
+      begin
+        DstStride := Desc.BytesPerLine;
+        PadShift := 6 - RShift - GShift - BShift;
+        BottomUp := Desc.LineOrder = riloBottomToTop;
         for Row := 0 to Height - 1 do
         begin
           if BottomUp then DstY := Height - 1 - Row else DstY := Row;
           SrcRow := Rgba + SizeInt(Row) * SrcStride;
-          DstRow := Bmp.RawImage.Data + SizeInt(DstY) * DstStride;
+          DstRow := RawImg.Data + SizeInt(DstY) * DstStride;
           for Col := 0 to Width - 1 do
           begin
             SrcPx := SrcRow + SizeInt(Col) * 4;
@@ -1612,12 +1623,18 @@ begin
               DstPx[PadShift] := 255;
           end;
         end;
-      finally
-        Bmp.EndUpdate(False);
-      end;
-    end
-    else
+        Bmp.LoadFromRawImage(RawImg, True);
+        RawImg.Data := nil;
+        RawImg.DataSize := 0;
+      end
+      else
+        FastPathOk := False;
+    end;
+    if not FastPathOk then
     begin
+      RawImg.FreeData;
+      Bmp.PixelFormat := pf24bit;
+      Bmp.SetSize(Width, Height);
       for Row := 0 to Height - 1 do
       begin
         SrcRow := Rgba + SizeInt(Row) * SrcStride;
@@ -1638,6 +1655,7 @@ begin
       Result := LAZ_ERR_EXCEPTION;
     end;
   end;
+  RawImg.FreeData;
   Bmp.Free;
 end;
 
