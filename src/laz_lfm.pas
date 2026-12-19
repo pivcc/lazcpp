@@ -449,7 +449,9 @@ begin
     WC := TWinControl(Obj);
     ClsLen := Windows.GetClassNameW(WC.Handle, @ClsBuf[0], Length(ClsBuf));
     SetString(ClsName, PWideChar(@ClsBuf[0]), ClsLen);
-    if (ClsName = 'LCLComboBox') or (ClsName = 'COMBOBOX') or (ClsName = 'ComboBox') then
+    // LAB-03: LCL registers DLL combobox classes as 'LCLComboBox<HInstanceHex>' (e.g. 'LCLComboBox0000000110000000'),
+    // so prefix-match 'LCLComboBox' as well as standard 'ComboBox'.
+    if SameText(Copy(string(ClsName), 1, 11), 'LCLComboBox') or SameText(string(ClsName), 'ComboBox') then
     begin
       if not Assigned(GRealComboWndProc) then
       begin

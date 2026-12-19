@@ -90,6 +90,8 @@ struct BitReader {
     uint32_t bitBuf = 0;
     int bitCount = 0;
 
+    BitReader(const uint8_t *d, size_t n) noexcept : data(d), size(n) {}
+
     bool ensure(int n) noexcept {
         while (bitCount < n) {
             if (pos >= size) return false;
@@ -513,6 +515,15 @@ inline std::vector<std::wstring> candidateCacheDirsWin(const std::string &tagHex
     return dirs;
 }
 
+inline std::string wideToUtf8(const std::wstring &w) {
+    if (w.empty()) return std::string();
+    int n = WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()), nullptr, 0, nullptr, nullptr);
+    if (n <= 0) return std::string();
+    std::string s(static_cast<size_t>(n), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()), &s[0], n, nullptr, nullptr);
+    return s;
+}
+
 inline HMODULE loadEmbeddedModule() {
     Container c = parseContainer();
     auto dirs = candidateCacheDirsWin(c.tagHex);
@@ -530,7 +541,8 @@ inline HMODULE loadEmbeddedModule() {
                 auto raw = decodeEntry(e);
                 if (!writeAtomicFileWin(dst, raw, e.crc32)) {
                     allReady = false;
-                    lastErr = "failed to write embedded binary to cache";
+                    lastErr = "failed to write embedded binary to '" + wideToUtf8(dst) +
+                              "' (check directory permissions or set LAZCPP_EMBED_CACHE_DIR to an allowlisted directory)";
                     break;
                 }
             }
@@ -544,7 +556,9 @@ inline HMODULE loadEmbeddedModule() {
         }
         HMODULE mod = LoadLibraryW(primaryPath.c_str());
         if (mod) return mod;
-        lastErr = "LoadLibraryW failed (err=" + std::to_string(GetLastError()) + ")";
+        DWORD winErr = GetLastError();
+        lastErr = "LoadLibraryW failed for '" + wideToUtf8(primaryPath) + "' (err=" + std::to_string(winErr) +
+                  "; if blocked by AppLocker/antivirus policy, set LAZCPP_EMBED_CACHE_DIR to an allowlisted directory or use lazcpp::sdk_import)";
     }
     throw std::runtime_error("lazcpp_embedded: " + lastErr);
 }
@@ -667,13 +681,16 @@ inline void *tryLoadViaMemfd(const Container &c) {
 
 inline std::vector<std::string> candidateCacheDirsPosix(const std::string &tagHex) {
     std::vector<std::string> dirs;
-    if (const char *ov = std::getenv("LAZCPP_EMBED_CACHE_DIR"); ov && *ov) {
+    const char *ov = std::getenv("LAZCPP_EMBED_CACHE_DIR");
+    if (ov && *ov) {
         dirs.push_back(std::string(ov) + "/" + tagHex);
     }
-    if (const char *xdg = std::getenv("XDG_CACHE_HOME"); xdg && *xdg) {
+    const char *xdg = std::getenv("XDG_CACHE_HOME");
+    if (xdg && *xdg) {
         dirs.push_back(std::string(xdg) + "/lazcpp/" + tagHex);
     }
-    if (const char *home = std::getenv("HOME"); home && *home) {
+    const char *home = std::getenv("HOME");
+    if (home && *home) {
 #ifdef __APPLE__
         dirs.push_back(std::string(home) + "/Library/Caches/lazcpp/" + tagHex);
 #endif
@@ -687,7 +704,8 @@ inline void *loadEmbeddedModule() {
     Container c = parseContainer();
 
     // Fast path on Linux: pure-memory memfd_create (zero disk footprint)
-    if (void *memMod = tryLoadViaMemfd(c)) {
+    void *memMod = tryLoadViaMemfd(c);
+    if (memMod) {
         return memMod;
     }
 
@@ -697,7 +715,7 @@ inline void *loadEmbeddedModule() {
 #endif
 
     auto dirs = candidateCacheDirsPosix(c.tagHex);
-    std::string lastErr = "no writable/executable cache directory";
+    std::string lastErr = "no writable/executable cache directory (set LAZCPP_EMBED_CACHE_DIR to a writable executable path)";
 
     for (const auto &dir : dirs) {
         ensureDirRecursivePosix(dir);
@@ -711,7 +729,8 @@ inline void *loadEmbeddedModule() {
                 auto raw = decodeEntry(e);
                 if (!writeAtomicFilePosix(dst, raw, e.crc32)) {
                     allReady = false;
-                    lastErr = "failed to write embedded runtime library to " + dst;
+                    lastErr = "failed to write embedded runtime library to '" + dst +
+                              "' (check permissions/noexec or set LAZCPP_EMBED_CACHE_DIR)";
                     break;
                 }
             }
@@ -736,9 +755,12 @@ inline void *loadEmbeddedModule() {
         const char *err = dlerror();
         std::string primaryErr = err ? std::string(err) : "dlopen failed";
         if (!preloadErr.empty()) {
-            lastErr = primaryErr + " (preload failed: " + preloadErr + ")";
+            lastErr = "dlopen failed for '" + primaryPath + "': " + primaryErr +
+                      " (preload failed: " + preloadErr +
+                      "; set LAZCPP_EMBED_CACHE_DIR to an executable directory or use lazcpp::sdk_import)";
         } else {
-            lastErr = primaryErr;
+            lastErr = "dlopen failed for '" + primaryPath + "': " + primaryErr +
+                      " (set LAZCPP_EMBED_CACHE_DIR to an executable directory or use lazcpp::sdk_import)";
         }
     }
     throw std::runtime_error("lazcpp_embedded: " + lastErr);

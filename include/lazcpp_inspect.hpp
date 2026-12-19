@@ -35,6 +35,11 @@ struct NodeInfo {
     Rect rect;
     bool visible = true;
     int32_t depth = 0;
+
+    NodeInfo() = default;
+    NodeInfo(std::string p, std::string cls, std::string nm, Rect r, bool vis, int32_t d)
+        : path(std::move(p)), className(std::move(cls)), name(std::move(nm)),
+          rect(r), visible(vis), depth(d) {}
 };
 
 struct LayoutIssue {
@@ -334,6 +339,11 @@ inline bool capturePng(HWND hwnd, const std::string &outputPngPath) {
         return false;
     }
 
+    // LAB-09: Ensure first-frame child controls (e.g. TTabSheet) have completed painting
+    // before PrintWindow snapshots the window surface.
+    RedrawWindow(hwnd, nullptr, nullptr,
+                 RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW);
+
     HGDIOBJ oldObj = SelectObject(memDc, bmp);
     RECT fillRc{0, 0, w, h};
     FillRect(memDc, &fillRc, reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1));
@@ -421,7 +431,7 @@ inline bool capturePng(LazHandle widget, const std::string &outputPngPath) {
         }
     }
     for (int i = 0; i < 6; ++i) {
-        LAZ_INVOKE(laz_app_process_messages);
+        LAZ_INVOKE0(laz_app_process_messages);
         usleep(20000);
     }
     int32_t l = 0, t = 0, w = 0, h = 0;

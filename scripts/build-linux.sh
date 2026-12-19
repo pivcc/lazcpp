@@ -247,7 +247,8 @@ if [[ "$LAZBUILD_HELP" == *"--opt="* ]]; then
 else
   # Compatibility path for Lazarus 3.0 lazbuild (e.g., Ubuntu 24.04 ARM64) which lacks --opt.
   TMP_LPI="$ROOT/src/.lazcpp_build_tmp.lpi"
-  trap 'rm -f "$TMP_LPI"' EXIT
+  TMP_RES="$ROOT/src/.lazcpp_build_tmp.res"
+  trap 'rm -f "$TMP_LPI" "$TMP_RES"' EXIT
   python3 - "$ROOT/$LPI_REL" "$TMP_LPI" "$BM" "${EXTRA_OPTS[@]}" <<'PY'
 import sys, xml.etree.ElementTree as ET
 src_lpi, dst_lpi, bm, opts = sys.argv[1], sys.argv[2], sys.argv[3], " ".join(sys.argv[4:])

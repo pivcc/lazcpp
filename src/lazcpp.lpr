@@ -1,6 +1,7 @@
 library lazcpp;
 
 {$mode objfpc}{$H+}
+{$IFDEF MSWINDOWS}{$R *.res}{$ENDIF}
 
 uses
   {$IFDEF UNIX}cthreads,{$ENDIF}

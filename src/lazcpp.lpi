@@ -17,10 +17,10 @@
     <VersionInfo>
       <UseVersionInfo Value="True"/>
       <MajorVersionNr Value="1"/>
-      <MinorVersionNr Value="2"/>
+      <MinorVersionNr Value="3"/>
       <RevisionNr Value="0"/>
       <BuildNr Value="0"/>
-      <StringTable FileDescription="Modern C++17 &amp; LFM bridge for Lazarus LCL" ProductName="lazcpp" ProductVersion="1.2.0.0"/>
+      <StringTable CompanyName="pivcc" FileDescription="Modern C++ &amp; LFM bridge for Lazarus LCL" InternalName="lazcpp" LegalCopyright="Copyright (c) 2026 pivcc" OriginalFilename="lazcpp.dll" ProductName="lazcpp" ProductVersion="1.3.0.0"/>
     </VersionInfo>
     <BuildModes>
       <Item Name="Win64" Default="True"/>

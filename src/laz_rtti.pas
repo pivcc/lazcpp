@@ -29,15 +29,18 @@ procedure LazGtk3InstallCompactCss;
 implementation
 
 uses
-  Controls, Forms, ExtCtrls, InterfaceBase, LCLIntf, laz_ops
-  {$IFDEF LCLQT5}, qt5, qtwidgets{$ENDIF}
+  Controls, Forms, ExtCtrls, ComCtrls, InterfaceBase, LCLIntf, laz_ops
+  {$IFDEF LCLQT5}, LCLVersion, qt5, qtwidgets{$ENDIF}
   {$IFDEF LCLQT6}, qt6, qtwidgets{$ENDIF}
   {$IFDEF LCLGTK2}, BaseUnix, Gtk2, GLib2{$ENDIF}
   {$IFDEF LCLCocoa}, CocoaAll, cocoa_extra{$ENDIF}
-  {$IFDEF LCLGTK3}, LCLVersion, LazGtk3, LazGdk3, LazGObject2{$IFDEF LAZ_FEAT_EXT}, Spin{$ENDIF}{$ENDIF};
+  {$IFDEF LCLGTK3}, LCLVersion, LazGtk3, LazGdk3, LazGObject2, gtk3widgets{$IFDEF LAZ_FEAT_EXT}, Spin{$ENDIF}{$ENDIF};
 
 type
   TGraphicControlAccess = class(TGraphicControl);
+  {$IF DEFINED(LCLQT5) OR DEFINED(LCLQT6)}
+  TCustomListViewAccess = class(TCustomListView);
+  {$ENDIF}
 
 {$IFDEF LCLGTK2}
 var
@@ -397,7 +400,27 @@ begin
     end;
     case Info^.PropType^.Kind of
       tkInteger, tkChar, tkEnumeration, tkSet, tkWChar, tkBool:
-        SetOrdProp(Target, Info, PtrInt(Value));
+        begin
+          {$IF DEFINED(LCLQT5) OR DEFINED(LCLQT6)}
+          // LAB-12: Work around upstream Lazarus Qt5/Qt6 QHeaderView::sectionSize NULL deref
+          // when switching TCustomListView.ViewStyle on an allocated handle with columns.
+          if (Info^.PropType^.Kind = tkEnumeration) and (Target is TCustomListView) and
+             SameText(string(Info^.Name), 'ViewStyle') and TWinControl(Target).HandleAllocated then
+          begin
+            if GetOrdProp(Target, Info) <> PtrInt(Value) then
+            begin
+              TCustomListViewAccess(Target).DestroyHandle;
+              try
+                SetOrdProp(Target, Info, PtrInt(Value));
+              finally
+                TWinControl(Target).HandleNeeded;
+              end;
+            end;
+          end
+          else
+          {$ENDIF}
+            SetOrdProp(Target, Info, PtrInt(Value));
+        end;
       tkInt64, tkQWord:
         SetInt64Prop(Target, Info, Value);
     else
@@ -496,6 +519,19 @@ var
   Target: TObject;
   Info: PPropInfo;
   WR: TRect;
+  {$IFDEF LINUX}
+  Scale: Double;
+  {$IF DEFINED(LCLQT5) OR DEFINED(LCLQT6)}
+  QtW: TQtWidget;
+  {$ENDIF}
+  {$IFDEF LCLQT5}
+  {$IF lcl_major < 3}
+  EnvScaleStr: string;
+  EnvScaleVal: Double;
+  EnvScaleCode: Integer;
+  {$ENDIF}
+  {$ENDIF}
+  {$ENDIF}
 begin
   Result := PChar('');
   LazClearError;
@@ -509,7 +545,49 @@ begin
     try
       if (TObject(Obj) is TWinControl) and TWinControl(Obj).HandleAllocated and
          (LCLIntf.GetWindowRect(TWinControl(Obj).Handle, WR) <> 0) then
-        Result := LazRetStr(Format('%d,%d,%d,%d', [WR.Left, WR.Top, WR.Right - WR.Left, WR.Bottom - WR.Top]));
+      begin
+        {$IFDEF LINUX}
+        // LAB-13: On Linux X11 HiDPI (QT_SCALE_FACTOR / GDK_SCALE), LCL GetWindowRect returns
+        // logical coordinates while root-window capture tools (import/scrot) crop physical pixels.
+        // Query fractional devicePixelRatioF on Qt6 / Qt5 (Lazarus >= 3), with QT_SCALE_FACTOR +
+        // integer devicePixelRatio fallback on Lazarus 2.2 Qt5, and gtk_widget_get_scale_factor on GTK3.
+        Scale := TWinControl(Obj).GetCanvasScaleFactor;
+        {$IF DEFINED(LCLQT6)}
+        QtW := TQtWidget(TWinControl(Obj).Handle);
+        if (QtW <> nil) and (QtW.Widget <> nil) then
+          Scale := QPaintDevice_devicePixelRatioF(QWidget_to_QPaintDevice(QtW.Widget));
+        {$ELSEIF DEFINED(LCLQT5)}
+        QtW := TQtWidget(TWinControl(Obj).Handle);
+        if (QtW <> nil) and (QtW.Widget <> nil) then
+        begin
+          {$IF lcl_major >= 3}
+          Scale := QPaintDevice_devicePixelRatioF(QWidget_to_QPaintDevice(QtW.Widget));
+          {$ELSE}
+          Scale := QPaintDevice_devicePixelRatio(QWidget_to_QPaintDevice(QtW.Widget));
+          EnvScaleStr := Trim(GetEnvironmentVariable('QT_SCALE_FACTOR'));
+          if EnvScaleStr <> '' then
+          begin
+            Val(EnvScaleStr, EnvScaleVal, EnvScaleCode);
+            if (EnvScaleCode = 0) and (EnvScaleVal > 0.5) and (EnvScaleVal <= 8.0) then
+              Scale := EnvScaleVal;
+          end;
+          {$ENDIF}
+        end;
+        {$ELSEIF DEFINED(LCLGTK3)}
+        if (TWinControl(Obj).Handle <> 0) and (TGtk3Widget(TWinControl(Obj).Handle).Widget <> nil) then
+          Scale := gtk_widget_get_scale_factor(TGtk3Widget(TWinControl(Obj).Handle).Widget);
+        {$ENDIF}
+        if Scale > 1.001 then
+          Result := LazRetStr(Format('%d,%d,%d,%d', [
+            Round(WR.Left * Scale),
+            Round(WR.Top * Scale),
+            Round((WR.Right - WR.Left) * Scale),
+            Round((WR.Bottom - WR.Top) * Scale)
+          ]))
+        else
+        {$ENDIF}
+          Result := LazRetStr(Format('%d,%d,%d,%d', [WR.Left, WR.Top, WR.Right - WR.Left, WR.Bottom - WR.Top]));
+      end;
     except
     end;
     Exit;
@@ -558,6 +636,7 @@ var
   {$IF DEFINED(LCLQT5) OR DEFINED(LCLQT6)}
   WS: WideString;
   I: Integer;
+  NewEnumVal: LongInt;
   {$ENDIF}
   {$IFDEF LCLGTK3}
   DarkVal: TGValue;
@@ -641,7 +720,7 @@ begin
             'QPushButton:pressed { background-color: #404654; }' +
             'QLineEdit, QPlainTextEdit, QTextEdit, QSpinBox, QDoubleSpinBox, QComboBox, QAbstractItemView { background-color: #181A20; color: #E4E7EE; border: 1px solid #3A3F4C; selection-background-color: #2D5C9C; selection-color: #FFFFFF; }' +
             'QHeaderView::section { background-color: #262931; color: #E4E7EE; border: none; border-right: 1px solid #3A3F4C; border-bottom: 1px solid #3A3F4C; padding: 4px 8px; }' +
-            'QGroupBox { border: 1px solid #3A3F4C; border-radius: 4px; margin-top: 10px; padding-top: 8px; color: #E4E7EE; }' +
+            'QGroupBox { border: 1px solid #3A3F4C; border-radius: 4px; color: #E4E7EE; }' +
             'QGroupBox::title { subcontrol-origin: margin; left: 10px; padding: 0 4px; color: #E4E7EE; }' +
             'QProgressBar { background-color: #262931; border: 1px solid #3A3F4C; border-radius: 4px; text-align: center; color: #E4E7EE; }' +
             'QProgressBar::chunk { background-color: #4C9AFF; border-radius: 3px; }' +
@@ -656,6 +735,9 @@ begin
             'QScrollBar::corner { background: #181A20; }';
           WS := WideString(S);
           QApplication_setStyleSheet(QApplicationH(QCoreApplication_instance()), @WS);
+          if Screen <> nil then
+            for I := 0 to Screen.FormCount - 1 do
+              Screen.Forms[I].Realign;
         end
         else
         begin
@@ -664,7 +746,10 @@ begin
           ApplyQtDarkPalette(False);
           if (GOrigQtPalette <> nil) and (Screen <> nil) then
             for I := 0 to Screen.FormCount - 1 do
+            begin
               ResetQtChildPalettes(Screen.Forms[I], GOrigQtPalette);
+              Screen.Forms[I].Realign;
+            end;
         end;
       end;
     except
@@ -766,7 +851,30 @@ begin
       tkUString:
         SetUnicodeStrProp(Target, Info, UTF8Decode(S));
       tkEnumeration:
-        SetEnumProp(Target, Info, S);
+        begin
+          {$IF DEFINED(LCLQT5) OR DEFINED(LCLQT6)}
+          // LAB-12: Work around upstream Lazarus Qt5/Qt6 QHeaderView::sectionSize NULL deref
+          // when switching TCustomListView.ViewStyle on an allocated handle with columns.
+          if (Target is TCustomListView) and SameText(string(Info^.Name), 'ViewStyle') and
+             TWinControl(Target).HandleAllocated then
+          begin
+            NewEnumVal := GetEnumValue(Info^.PropType, S);
+            if NewEnumVal < 0 then
+              SetEnumProp(Target, Info, S) // raises standard invalid enum exception without destroying handle
+            else if GetOrdProp(Target, Info) <> NewEnumVal then
+            begin
+              TCustomListViewAccess(Target).DestroyHandle;
+              try
+                SetOrdProp(Target, Info, NewEnumVal);
+              finally
+                TWinControl(Target).HandleNeeded;
+              end;
+            end;
+          end
+          else
+          {$ENDIF}
+            SetEnumProp(Target, Info, S);
+        end;
       tkSet:
         SetSetProp(Target, Info, S);
       tkChar:

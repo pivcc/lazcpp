@@ -66,7 +66,7 @@ if(NOT TARGET lazcpp::sdk)
     add_library(lazcpp::sdk INTERFACE IMPORTED)
     set_target_properties(lazcpp::sdk PROPERTIES
         INTERFACE_INCLUDE_DIRECTORIES "${LAZCPP_INCLUDE_DIR}"
-        INTERFACE_COMPILE_FEATURES "cxx_std_17"
+        INTERFACE_COMPILE_FEATURES "cxx_std_11"
     )
     if(MSVC)
         target_compile_options(lazcpp::sdk INTERFACE /utf-8 /EHsc)

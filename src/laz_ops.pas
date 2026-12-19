@@ -1,6 +1,7 @@
 unit laz_ops;
 
 {$mode objfpc}{$H+}
+{$IFDEF LCLCocoa}{$modeswitch objectivec1}{$ENDIF}
 {$I laz_abi.inc}
 {$IFDEF LAZ_USE_GENERATED_FEATURES}{$I laz_active_features.inc}{$ELSE}{$I laz_features.inc}{$ENDIF}
 
@@ -8,7 +9,11 @@ interface
 
 uses
   {$IFDEF MSWINDOWS}Windows,{$ENDIF}
-  {$IF DEFINED(LCLQT5) OR DEFINED(LCLQT6)}qtobjects,{$ENDIF}
+  {$IFDEF UNIX}ctypes,{$ENDIF}
+  {$IFDEF LCLQT5}qt5, qtobjects,{$ENDIF}
+  {$IFDEF LCLQT6}qt6, qtobjects,{$ENDIF}
+  {$IFDEF LCLCocoa}CocoaAll,{$ENDIF}
+  {$IFDEF LCLGTK3}LazGdk3,{$ENDIF}
   Classes, SysUtils, Types, SyncObjs, DateUtils, Clipbrd, Graphics, GraphType, Controls, Forms,
   ExtCtrls, ComCtrls, Dialogs, Menus
   {$IFDEF LAZ_FEAT_GRIDS}, Grids, ValEdit{$ENDIF}
@@ -148,6 +153,27 @@ implementation
 {$IFDEF LCLGTK3}
 uses
   laz_rtti;
+{$ENDIF}
+
+{$IFDEF UNIX}
+const
+  {$IFDEF DARWIN}
+  LAZ_LC_NUMERIC = 4; // macOS <locale.h> LC_NUMERIC
+  {$ELSE}
+  LAZ_LC_NUMERIC = 1; // Linux glibc <locale.h> LC_NUMERIC
+  {$ENDIF}
+
+function laz_c_setlocale(Category: cint; Locale: PAnsiChar): PAnsiChar; cdecl; external 'c' name 'setlocale';
+
+procedure LazRestoreNumericLocale;
+begin
+  // LAB-10: Keep host C/C++ LC_NUMERIC at "C" so loading liblazcpp or initializing
+  // Cocoa/GTK/Qt never silently flips snprintf("%.2f", 3.14) to "3,14".
+  try
+    laz_c_setlocale(LAZ_LC_NUMERIC, 'C');
+  except
+  end;
+end;
 {$ENDIF}
 
 type
@@ -300,6 +326,9 @@ begin
     {$ENDIF}
     Application.Scaled := True;
     Application.Initialize;
+    {$IFDEF UNIX}
+    LazRestoreNumericLocale;
+    {$ENDIF}
     {$IF DEFINED(LCLQT5) OR DEFINED(LCLQT6)}
     // Pre-initialize lazy Qt5/Qt6 device contexts while QApplication is live so
     // TQtWidgetSet.Destroy does not construct a QPixmap/QPainter during .so teardown.
@@ -343,17 +372,40 @@ begin
   end;
 end;
 
+{$IF DEFINED(LCLQT5) OR DEFINED(LCLQT6)}
+var
+  GProcessMsgDepth: Integer = 0;
+{$ENDIF}
+
 procedure laz_app_process_messages; LAZ_CALL;
 begin
   LazClearError;
+  {$IF DEFINED(LCLQT5) OR DEFINED(LCLQT6)}
+  Inc(GProcessMsgDepth);
+  try
+  {$ENDIF}
   try
     if Application <> nil then
       Application.ProcessMessages;
     CheckSynchronize(0);
+    {$IF DEFINED(LCLQT5) OR DEFINED(LCLQT6)}
+    // LAB-15: LCL Qt5/Qt6 destroys QWidgets via QObject_deleteLater(), which Qt's
+    // QAbstractEventDispatcher::processEvents does not flush outside QEventLoop::exec().
+    // Flush DeferredDelete only at top-level (non-reentrant, non-modal) to avoid UAF on
+    // widgets currently on the active event/modal call stack.
+    if (GProcessMsgDepth = 1) and ((Application = nil) or (Application.ModalLevel = 0)) and
+       (QCoreApplication_instance() <> nil) then
+      QCoreApplication_sendPostedEvents(nil, Integer(QEventDeferredDelete));
+    {$ENDIF}
   except
     on E: Exception do
       LazSetError(LAZ_ERR_EXCEPTION, E.Message);
   end;
+  {$IF DEFINED(LCLQT5) OR DEFINED(LCLQT6)}
+  finally
+    Dec(GProcessMsgDepth);
+  end;
+  {$ENDIF}
 end;
 
 procedure laz_app_set_title(Title: PChar); LAZ_CALL;
@@ -1565,9 +1617,30 @@ begin
 end;
 
 procedure laz_menu_popup(PopupMenu: TLazHandle; X, Y: Int32); LAZ_CALL;
+{$IFDEF LCLGTK3}
+var
+  Dpy: PGdkDisplay;
+{$ENDIF}
 begin
+  LazClearError;
   if (PopupMenu <> nil) and (TObject(PopupMenu) is TPopupMenu) then
-    TPopupMenu(PopupMenu).PopUp(X, Y);
+  begin
+    try
+      // LAB-17: Empty popup menu has nothing to display and triggers a GTK3 Wayland crash
+      // when no GdkSeat/input device is attached (e.g., headless Weston compositor).
+      if TPopupMenu(PopupMenu).Items.Count = 0 then
+        Exit;
+      {$IFDEF LCLGTK3}
+      Dpy := gdk_display_get_default();
+      if (Dpy = nil) or (gdk_display_get_default_seat(Dpy) = nil) then
+        Exit;
+      {$ENDIF}
+      TPopupMenu(PopupMenu).PopUp(X, Y);
+    except
+      on E: Exception do
+        LazSetError(LAZ_ERR_EXCEPTION, E.Message);
+    end;
+  end;
 end;
 
 function laz_toolbar_add_button(Bar: TLazHandle; Caption: PChar; Style: Int32): TLazHandle; LAZ_CALL;
@@ -1838,12 +1911,24 @@ begin
 end;
 
 function laz_image_load_file(ImgObj: TLazHandle; FilePath: PChar): Int32; LAZ_CALL;
+var
+  Pic: TPicture;
 begin
   LazClearError;
   if (ImgObj = nil) or (FilePath = nil) or not (TObject(ImgObj) is TImage) then
+  begin
+    LazSetError(LAZ_ERR_INVALID, 'laz_image_load_file: invalid arguments');
     Exit(LAZ_ERR_INVALID);
+  end;
   try
-    TImage(ImgObj).Picture.LoadFromFile(string(FilePath));
+    Pic := TImage(ImgObj).Picture;
+    Pic.LoadFromFile(string(FilePath));
+    // LAB-11: TPicture.LoadFromFile clears Picture.Graphic without raising on 0-byte files.
+    if (Pic.Graphic = nil) or (Pic.Width <= 0) or (Pic.Height <= 0) then
+    begin
+      LazSetError(LAZ_ERR_INVALID, 'laz_image_load_file: empty or invalid image file');
+      Exit(LAZ_ERR_INVALID);
+    end;
     Result := LAZ_OK;
   except
     on E: Exception do
@@ -1886,10 +1971,27 @@ begin end;
 {$ENDIF}
 
 procedure laz_tray_show_balloon(TrayObj: TLazHandle); LAZ_CALL;
+{$IFDEF LCLCocoa}
+var
+  Bun: NSBundle;
+{$ENDIF}
 begin
   try
     if (TrayObj <> nil) and (TObject(TrayObj) is TCustomTrayIcon) then
+    begin
+      {$IFDEF LCLCocoa}
+      // LAB-16: On macOS 11+, UNUserNotificationCenter.currentNotificationCenter throws an
+      // uncaught NSInternalInconsistencyException (SIGABRT) when launched outside a .app bundle.
+      Bun := NSBundle.mainBundle;
+      if (Bun = nil) or (Bun.bundleIdentifier = nil) or (Bun.bundleIdentifier.length = 0) then
+        Exit;
+      {$ENDIF}
+      {$IFDEF LCLGTK3}
+      if gdk_display_get_default() = nil then
+        Exit;
+      {$ENDIF}
       TCustomTrayIcon(TrayObj).ShowBalloonHint;
+    end;
   except
     on E: Exception do
       LazSetError(LAZ_ERR_EXCEPTION, E.Message);
@@ -1970,6 +2072,9 @@ begin
 end;
 
 initialization
+  {$IFDEF UNIX}
+  LazRestoreNumericLocale;
+  {$ENDIF}
   GAsyncLock := SyncObjs.TCriticalSection.Create;
   GAsyncPending := TFPList.Create;
   GSyncPending := TFPList.Create;
