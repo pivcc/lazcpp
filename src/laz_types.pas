@@ -89,7 +89,7 @@ threadvar
 
 var
   GAbiInfo: TLazAbiInfo;
-  GVersionStr: array[0..15] of AnsiChar = 'lazcpp 1.0.2'#0;
+  GVersionStr: array[0..15] of AnsiChar = 'lazcpp 1.1.0'#0;
 
 function LazRetStr(const S: string): PChar;
 var

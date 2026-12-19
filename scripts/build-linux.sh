@@ -38,6 +38,7 @@ case "${ARCH}-${WS}" in
   x64-qt5)    BM="Linux64Qt5" ;;
   x64-qt6)    BM="Linux64Qt6" ;;
   arm64-gtk2) BM="LinuxArm64Gtk2" ;;
+  arm64-gtk3) BM="LinuxArm64Gtk3" ;;
   arm64-qt5)  BM="LinuxArm64Qt5" ;;
   arm64-qt6)  BM="LinuxArm64Qt6" ;;
   *) echo "Unsupported target '${ARCH}-${WS}'" >&2; exit 2 ;;
@@ -226,14 +227,23 @@ if [[ ${#PLUGIN_FU_ARGS[@]} -gt 0 ]]; then
   done
 fi
 
-LAZBUILD_HELP="$(lazbuild --help 2>&1 || true)"
+LAZBUILD_BIN="lazbuild"
+if [[ -n "${LAZARUS_DIR:-}" && -x "$LAZARUS_DIR/lazbuild" ]]; then
+  LAZBUILD_BIN="$LAZARUS_DIR/lazbuild"
+fi
+LAZ_DIR_ARGS=()
+if [[ -n "${LAZARUS_DIR:-}" && -d "$LAZARUS_DIR" ]]; then
+  LAZ_DIR_ARGS+=("--lazarusdir=$LAZARUS_DIR")
+fi
+
+LAZBUILD_HELP="$("$LAZBUILD_BIN" --help 2>&1 || true)"
 if [[ "$LAZBUILD_HELP" == *"--opt="* ]]; then
-  LAZ_ARGS=("--bm=$BM" "--ws=$WS")
+  LAZ_ARGS=("${LAZ_DIR_ARGS[@]}" "--bm=$BM" "--ws=$WS")
   for opt in "${EXTRA_OPTS[@]}"; do
     LAZ_ARGS+=("--opt=$opt")
   done
   LAZ_ARGS+=("-B" "$ROOT/$LPI_REL")
-  lazbuild "${LAZ_ARGS[@]}"
+  "$LAZBUILD_BIN" "${LAZ_ARGS[@]}"
 else
   # Compatibility path for Lazarus 3.0 lazbuild (e.g., Ubuntu 24.04 ARM64) which lacks --opt.
   TMP_LPI="$ROOT/src/.lazcpp_build_tmp.lpi"
@@ -259,7 +269,7 @@ for item in root.findall(".//BuildModes/Item"):
         break
 tree.write(dst_lpi, encoding="utf-8", xml_declaration=True)
 PY
-  lazbuild "--bm=$BM" "--ws=$WS" -B "$TMP_LPI"
+  "$LAZBUILD_BIN" "${LAZ_DIR_ARGS[@]}" "--bm=$BM" "--ws=$WS" -B "$TMP_LPI"
   rm -f "$TMP_LPI"
 fi
 

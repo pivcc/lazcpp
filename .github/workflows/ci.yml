@@ -184,12 +184,15 @@ jobs:
       matrix:
         include:
           - arch: x64
-            runner: ubuntu-latest
+            runner: ubuntu-24.04
           - arch: arm64
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
     container:
       image: ubuntu:22.04
+    defaults:
+      run:
+        shell: bash
 
     steps:
       - name: Install Lazarus, FPC, Qt5/GTK2 deps on low-glibc Ubuntu 22.04 (${{ matrix.arch }})
@@ -200,8 +203,8 @@ jobs:
             git ca-certificates g++ cmake ninja-build python3 pkg-config binutils \
             lazarus lazarus-src fpc lcl-gtk2 lcl-qt5 \
             libgtk2.0-dev libqt5pas-dev \
-            xvfb imagemagick scrot x11-utils fonts-wqy-zenhei
-          ldd --version | head -n 1
+            xvfb xauth imagemagick scrot x11-utils fonts-wqy-zenhei
+          ldd --version | sed -n '1p'
 
       - uses: actions/checkout@v4
 
@@ -251,7 +254,7 @@ jobs:
       matrix:
         include:
           - arch: x64
-            runner: ubuntu-latest
+            runner: ubuntu-24.04
           - arch: arm64
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
@@ -273,13 +276,13 @@ jobs:
             build-essential g++ cmake ninja-build python3 pkg-config gdb \
             lazarus lazarus-src fpc \
             qt6-base-dev libqt6opengl6-dev qmake6 \
-            xvfb imagemagick scrot x11-utils fonts-wqy-zenhei
+            xvfb xauth imagemagick scrot x11-utils fonts-wqy-zenhei
           # Allow non-root runner to compile LCL/LazControls/DateTimeCtrls qt6 units into /usr/lib/lazarus
           sudo chown -R "$(id -u):$(id -g)" /usr/lib/lazarus
           if apt-cache show libqt6pas-dev >/dev/null 2>&1; then
             sudo apt-get install -y libqt6pas-dev
           else
-            # Ubuntu 24.04 ARM64: build libQt6Pas.so.6 once from lazarus-src and cache it
+            # Ubuntu 24.04 (x64 & arm64): build libQt6Pas.so.6 once from lazarus-src and cache it
             CACHE_DIR="$HOME/.cache/lazcpp-qt6pas"
             mkdir -p "$CACHE_DIR"
             if [[ ! -f "$CACHE_DIR/libQt6Pas.so.6" ]]; then
@@ -327,22 +330,116 @@ jobs:
             build/linux-single-exe-qt6/preview.png
           if-no-files-found: error
 
-  linux-openeuler-smoke:
-    needs: [linux-qt5-gtk2-compat]
+  linux-gtk3:
     strategy:
       fail-fast: false
       matrix:
         include:
           - arch: x64
-            runner: ubuntu-latest
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    container:
+      image: ubuntu:22.04
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Install FPC, GTK3 dev libs & build tools on low-glibc Ubuntu 22.04 (${{ matrix.arch }})
+        run: |
+          set -euo pipefail
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update
+          apt-get install -y \
+            git curl ca-certificates build-essential g++ cmake ninja-build python3 pkg-config binutils \
+            fpc libgtk-3-dev \
+            xvfb xauth imagemagick scrot x11-utils fonts-wqy-zenhei
+          ldd --version | sed -n '1p'
+          fpc -iV
+
+      - uses: actions/checkout@v4
+
+      - name: Cache Lazarus 5.0 RC1 (lazbuild + GTK3 LCL units, ${{ matrix.arch }})
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/lazarus-5.0rc1
+          key: lazarus-5.0RC1-fpc-3.2.2-ubuntu2204-gtk3-${{ matrix.arch }}-v1
+
+      - name: Prepare Lazarus 5.0 RC1 for GTK3 (${{ matrix.arch }})
+        run: |
+          set -euo pipefail
+          LAZ5_DIR="$HOME/.cache/lazarus-5.0rc1"
+          if [[ ! -x "$LAZ5_DIR/lazbuild" ]]; then
+            mkdir -p "$HOME/.cache"
+            curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 \
+              "https://gitlab.com/freepascal.org/lazarus/lazarus/-/archive/lazarus_5_0_RC1/lazarus-lazarus_5_0_RC1.tar.gz" \
+              -o /tmp/lazarus-5.0rc1.tar.gz
+            rm -rf "$LAZ5_DIR"
+            mkdir -p "$LAZ5_DIR"
+            tar -xzf /tmp/lazarus-5.0rc1.tar.gz --strip-components=1 -C "$LAZ5_DIR"
+            rm -f /tmp/lazarus-5.0rc1.tar.gz
+            make -C "$LAZ5_DIR" -j"$(nproc)" lazbuild
+          fi
+          echo "LAZARUS_DIR=$LAZ5_DIR" >> "$GITHUB_ENV"
+          echo "$LAZ5_DIR" >> "$GITHUB_PATH"
+          "$LAZ5_DIR/lazbuild" --version
+
+      - name: Verify Linux GTK3 pruning (--preset minimal & --scan-dir)
+        run: |
+          bash scripts/build-linux.sh --ws gtk3 --preset minimal
+          bash scripts/build-linux.sh --ws gtk3 --scan-dir examples/scada-studio
+
+      - name: Build, test, stress-check & inspect Linux GTK3 (${{ matrix.arch }}, glibc 2.35 baseline)
+        run: |
+          bash scripts/test-linux.sh gtk3
+          echo "=== Max GLIBC symbol in liblazcpp.so (gtk3) ==="
+          objdump -T build/bin/linux-${{ matrix.arch }}-gtk3/liblazcpp.so | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -n 5 || true
+          cmake -S examples/single-exe -B build/linux-single-exe-gtk3 -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/linux-single-exe-gtk3
+          test ! -e build/linux-single-exe-gtk3/liblazcpp.so
+          env -u WAYLAND_DISPLAY GDK_BACKEND=x11 xvfb-run -a -s "-screen 0 1920x1080x24" \
+            ./build/linux-single-exe-gtk3/lazcpp_single_exe --inspect build/linux-single-exe-gtk3/preview.png
+
+      - name: Package Linux GTK3 release archive (${{ matrix.arch }})
+        run: |
+          PKG_VER=""
+          if [[ "${GITHUB_REF_TYPE:-}" == "tag" && "${GITHUB_REF_NAME:-}" == v* ]]; then PKG_VER="${GITHUB_REF_NAME#v}"; fi
+          bash scripts/package-linux.sh gtk3 ${PKG_VER:+"$PKG_VER"}
+
+      - name: Upload Linux GTK3 artifacts (${{ matrix.arch }})
+        uses: actions/upload-artifact@v4
+        with:
+          name: lazcpp-linux-gtk3-${{ matrix.arch }}-artifacts
+          path: |
+            build/artifacts/*.tar.gz
+            build/artifacts/*.tar.gz.sha256
+            build/linux-test/gtk3/workbench.png
+            build/linux-test/gtk3/workbench_dark.png
+            build/linux-test/gtk3/scada/*.png
+            build/linux-single-exe-gtk3/preview.png
+          if-no-files-found: error
+
+  linux-openeuler-smoke:
+    needs: [linux-qt5-gtk2-compat, linux-gtk3]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: ubuntu-24.04
           - arch: arm64
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
     container:
       image: openeuler/openeuler:24.03-lts
+    defaults:
+      run:
+        shell: bash
 
     steps:
-      - name: Install minimal C++ & X11/Qt5/GTK2 runtime (NO Lazarus, NO FPC, NO libQt5Pas)
+      - name: Install minimal C++ & X11/Qt5/GTK2/GTK3 runtime (NO Lazarus, NO FPC, NO libQt5Pas)
         run: |
           set -euo pipefail
           echo "max_parallel_downloads=10" >> /etc/dnf/dnf.conf
@@ -352,7 +449,7 @@ jobs:
           dnf install -y --disablerepo=update,EPOL,source,debuginfo \
             --setopt=install_weak_deps=False --setopt=tsflags=nodocs \
             git tar gzip gcc-c++ cmake ninja-build \
-            xorg-x11-server-Xvfb qt5-qtbase-gui qt5-qtx11extras gtk2 ImageMagick wqy-zenhei-fonts
+            xorg-x11-server-Xvfb qt5-qtbase-gui qt5-qtx11extras gtk2 gtk3 ImageMagick wqy-zenhei-fonts
           head -n 4 /etc/os-release
           ldd --version | sed -n '1p'
 
@@ -364,7 +461,13 @@ jobs:
           name: lazcpp-linux-compat-${{ matrix.arch }}-artifacts
           path: dist-in
 
-      - name: Verify prebuilt Qt5 & GTK2 SDKs out-of-the-box on openEuler 24.03 LTS (${{ matrix.arch }})
+      - name: Download prebuilt Linux GTK3 SDK archive (${{ matrix.arch }})
+        uses: actions/download-artifact@v4
+        with:
+          name: lazcpp-linux-gtk3-${{ matrix.arch }}-artifacts
+          path: dist-in
+
+      - name: Verify prebuilt Qt5, GTK2 & GTK3 SDKs out-of-the-box on openEuler 24.03 LTS (${{ matrix.arch }})
         run: |
           set -euo pipefail
           Xvfb :99 -screen 0 1920x1080x24 &
@@ -376,7 +479,7 @@ jobs:
           export GDK_BACKEND=x11
           export QT_QPA_PLATFORM=xcb
 
-          for ws in qt5 gtk2; do
+          for ws in qt5 gtk2 gtk3; do
             echo "=== openEuler 24.03 LTS smoke test ($ws / ${{ matrix.arch }}) ==="
             TAR="$(find dist-in -maxdepth 2 -name "lazcpp-*-linux-${{ matrix.arch }}-${ws}.tar.gz" | sed -n '1p')"
             test -f "$TAR"
@@ -509,7 +612,7 @@ jobs:
 
   publish-release:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    needs: [windows-x64-x86, linux-qt5-gtk2-compat, linux-qt6, linux-openeuler-smoke, macos-cocoa]
+    needs: [windows-x64-x86, linux-qt5-gtk2-compat, linux-qt6, linux-gtk3, linux-openeuler-smoke, macos-cocoa]
     runs-on: ubuntu-latest
     permissions:
       contents: write

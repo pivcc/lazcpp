@@ -22,6 +22,9 @@ function laz_prop_get_str(Obj: TLazHandle; PropPath: PChar): PChar; LAZ_CALL;
 function laz_prop_set_str(Obj: TLazHandle; PropPath: PChar; Value: PChar): Int32; LAZ_CALL;
 function laz_prop_get_obj(Obj: TLazHandle; PropPath: PChar): TLazHandle; LAZ_CALL;
 function laz_prop_set_obj(Obj: TLazHandle; PropPath: PChar; Value: TLazHandle): Int32; LAZ_CALL;
+{$IFDEF LCLGTK3}
+procedure LazGtk3InstallCompactCss;
+{$ENDIF}
 
 implementation
 
@@ -31,10 +34,36 @@ uses
   {$IFDEF LCLQT6}, qt6{$ENDIF}
   {$IFDEF LCLGTK2}, Gtk2{$ENDIF}
   {$IFDEF LCLCocoa}, CocoaAll, cocoa_extra{$ENDIF}
-  {$IFDEF LCLGTK3}{$IFDEF LAZ_FEAT_EXT}, Spin{$ENDIF}{$ENDIF};
+  {$IFDEF LCLGTK3}, LCLVersion, LazGtk3, LazGdk3, LazGObject2{$IFDEF LAZ_FEAT_EXT}, Spin{$ENDIF}{$ENDIF};
 
 type
   TGraphicControlAccess = class(TGraphicControl);
+
+{$IFDEF LCLGTK3}
+var
+  GGtk3CompactProvider: PGtkCssProvider = nil;
+  GGtk3DarkProvider: PGtkCssProvider = nil;
+
+procedure LazGtk3InstallCompactCss;
+var
+  S: string;
+begin
+  try
+    if (GGtk3CompactProvider = nil) and (gdk_screen_get_default() <> nil) then
+    begin
+      GGtk3CompactProvider := gtk_css_provider_new();
+      S :=
+        'entry, spinbutton, combobox button, button { min-height: 0; min-width: 0; padding-top: 1px; padding-bottom: 1px; }' + LineEnding +
+        'spinbutton > entry, spinbutton > button { min-height: 0; min-width: 0; padding-top: 0; padding-bottom: 0; }' + LineEnding +
+        'notebook > header tab { min-height: 0; padding: 4px 10px; }';
+      gtk_css_provider_load_from_data(GGtk3CompactProvider, PAnsiChar(S), Length(S), nil);
+      gtk_style_context_add_provider_for_screen(
+        gdk_screen_get_default(), PGtkStyleProvider(GGtk3CompactProvider), 600);
+    end;
+  except
+  end;
+end;
+{$ENDIF}
 
 {$IF DEFINED(LCLQT5) OR DEFINED(LCLQT6)}
 var
@@ -308,11 +337,13 @@ begin
       Exit(LAZ_ERR_TYPE);
     end;
     {$IFDEF LCLGTK3}{$IFDEF LAZ_FEAT_EXT}
-    // Workaround for Lazarus 4.4 GTK3 TGtk3SpinEdit.CreateWidget casting
+    {$IF lcl_major < 5}
+    // Workaround for Lazarus 4.x GTK3 TGtk3SpinEdit.CreateWidget casting
     // TCustomFloatSpinEdit to TCustomSpinEdit (Round(Increment) = 0 -> GTK3 segfault).
     if (Target is TCustomFloatSpinEdit) and SameText(string(Info^.Name), 'Increment') and
        (Abs(Value) < 1.0) then
       Value := 1.0;
+    {$ENDIF}
     {$ENDIF}{$ENDIF}
     SetFloatProp(Target, Info, Value);
     Result := LAZ_OK;
@@ -392,6 +423,9 @@ var
   {$IF DEFINED(LCLQT5) OR DEFINED(LCLQT6)}
   WS: WideString;
   {$ENDIF}
+  {$IFDEF LCLGTK3}
+  DarkVal: TGValue;
+  {$ENDIF}
 begin
   LazClearError;
   if (Obj = nil) and (PropPath <> nil) and (string(PropPath) = '__laz_teardown') then
@@ -411,6 +445,27 @@ begin
       begin
         Screen.Free;
         Screen := nil;
+      end;
+    except
+    end;
+    {$ENDIF}
+    {$IFDEF LCLGTK3}
+    try
+      if GGtk3DarkProvider <> nil then
+      begin
+        if gdk_screen_get_default() <> nil then
+          gtk_style_context_remove_provider_for_screen(
+            gdk_screen_get_default(), PGtkStyleProvider(GGtk3DarkProvider));
+        g_object_unref(GGtk3DarkProvider);
+        GGtk3DarkProvider := nil;
+      end;
+      if GGtk3CompactProvider <> nil then
+      begin
+        if gdk_screen_get_default() <> nil then
+          gtk_style_context_remove_provider_for_screen(
+            gdk_screen_get_default(), PGtkStyleProvider(GGtk3CompactProvider));
+        g_object_unref(GGtk3CompactProvider);
+        GGtk3CompactProvider := nil;
       end;
     except
     end;
@@ -534,6 +589,59 @@ begin
           'class "GtkNotebook" style : highest "lazcpp_light"' + LineEnding;
       gtk_rc_parse_string(PAnsiChar(S));
       gtk_rc_reset_styles(gtk_settings_get_default());
+    except
+    end;
+    {$ENDIF}
+    {$IFDEF LCLGTK3}
+    try
+      if gtk_settings_get_default <> nil then
+      begin
+        DarkVal.clear;
+        DarkVal.init(5 shl G_TYPE_FUNDAMENTAL_SHIFT); // G_TYPE_BOOLEAN
+        DarkVal.set_boolean((Value <> nil) and (string(Value) = '1'));
+        g_object_set_property(gtk_settings_get_default, 'gtk-application-prefer-dark-theme', @DarkVal);
+        DarkVal.unset;
+      end;
+      if gdk_screen_get_default <> nil then
+      begin
+        if GGtk3DarkProvider = nil then
+        begin
+          GGtk3DarkProvider := gtk_css_provider_new();
+          gtk_style_context_add_provider_for_screen(
+            gdk_screen_get_default(), PGtkStyleProvider(GGtk3DarkProvider), 800);
+        end;
+        if (Value <> nil) and (string(Value) = '1') then
+          S :=
+            'window, dialog, .background { background-color: #1E2026; color: #E4E7EE; }' + LineEnding +
+            'menubar { background-color: #1E2026; color: #E4E7EE; border-bottom: 1px solid #3A3F4C; }' + LineEnding +
+            'menubar > menuitem:hover { background-color: #343844; color: #FFFFFF; }' + LineEnding +
+            'menu { background-color: #262931; color: #E4E7EE; border: 1px solid #3A3F4C; }' + LineEnding +
+            'menu > menuitem:hover { background-color: #2D5C9C; color: #FFFFFF; }' + LineEnding +
+            'toolbar { background-image: none; background-color: #1E2026; color: #E4E7EE; border-bottom: 1px solid #3A3F4C; }' + LineEnding +
+            'statusbar { background-color: #1E2026; color: #9EA5B4; border-top: 1px solid #3A3F4C; }' + LineEnding +
+            'button { background-image: none; background-color: #2C303A; color: #E4E7EE; border: 1px solid #3A3F4C; box-shadow: none; text-shadow: none; }' + LineEnding +
+            'button:hover { background-color: #343844; border-color: #4C9AFF; }' + LineEnding +
+            'button:active, button:checked { background-color: #404654; }' + LineEnding +
+            'button:disabled { background-color: #23262E; color: #7A8294; border-color: #2F333E; }' + LineEnding +
+            'entry, spinbutton, combobox button, textview, textview text, treeview.view { background-image: none; background-color: #181A20; color: #E4E7EE; border-color: #3A3F4C; caret-color: #E4E7EE; }' + LineEnding +
+            'entry selection, textview text selection, treeview.view:selected { background-color: #2D5C9C; color: #FFFFFF; }' + LineEnding +
+            'notebook > header { background-color: #1E2026; border-color: #3A3F4C; }' + LineEnding +
+            'notebook > header tab { background-color: #1E2026; color: #9EA5B4; }' + LineEnding +
+            'notebook > header tab:checked { background-color: #262931; color: #E4E7EE; box-shadow: inset 0 -2px #4C9AFF; }' + LineEnding +
+            'notebook > stack { background-color: #262931; color: #E4E7EE; }' + LineEnding +
+            'treeview header button { background-image: none; background-color: #262931; color: #E4E7EE; border-color: #3A3F4C; }' + LineEnding +
+            'frame > border { border-color: #3A3F4C; }' + LineEnding +
+            'separator { background-color: #3A3F4C; }' + LineEnding +
+            'checkbutton check, radiobutton radio { background-image: none; background-color: #181A20; border-color: #4A5060; }' + LineEnding +
+            'checkbutton check:checked, radiobutton radio:checked { background-color: #2D5C9C; border-color: #4C9AFF; color: #FFFFFF; }' + LineEnding +
+            'progressbar trough { background-color: #262931; border-color: #3A3F4C; }' + LineEnding +
+            'progressbar progress { background-color: #4C9AFF; border-color: #4C9AFF; }' + LineEnding +
+            'scrollbar slider { background-color: #3A3F4C; }' + LineEnding +
+            'scrollbar trough { background-color: #181A20; }'
+        else
+          S := '';
+        gtk_css_provider_load_from_data(GGtk3DarkProvider, PAnsiChar(S), Length(S), nil);
+      end;
     except
     end;
     {$ENDIF}

@@ -11,7 +11,7 @@ if [[ -z "$ARCH" ]]; then
   esac
 fi
 
-DEFAULT_VER="1.0.1"
+DEFAULT_VER="1.1.0"
 [[ -f "$ROOT/VERSION" ]] && DEFAULT_VER="$(tr -d ' \r\n' < "$ROOT/VERSION")"
 VERSION="${2:-$DEFAULT_VER}"
 
