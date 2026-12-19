@@ -570,18 +570,18 @@ begin
       SafeCallDtor(Dtor, UserData);
       Exit;
     end;
-    if not IsNotifyEventProp(Info) then
-    begin
-      SafeCallDtor(Dtor, UserData);
-      LazSetError(LAZ_ERR_TYPE, 'Event is not TNotifyEvent-compatible: ' + Key + ' (' + string(Info^.PropType^.Name) + ')');
-      Exit(LAZ_ERR_TYPE);
-    end;
     if not Assigned(Cb) then
     begin
       ClearMethodProp(Target, Info);
       RemoveExistingSlots(OwnerComp, Key, nil);
       SafeCallDtor(Dtor, UserData);
       Exit(LAZ_OK);
+    end;
+    if not IsNotifyEventProp(Info) then
+    begin
+      SafeCallDtor(Dtor, UserData);
+      LazSetError(LAZ_ERR_TYPE, 'Event is not TNotifyEvent-compatible: ' + Key + ' (' + string(Info^.PropType^.Name) + ')');
+      Exit(LAZ_ERR_TYPE);
     end;
     Slot := TLazEventSlot.CreateSlot(OwnerComp, Key, nil, nil);
     Slot.FNotifyCb := Cb;

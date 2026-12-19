@@ -203,13 +203,9 @@ inline void bindNotifyVoid(LazHandle obj, const char *eventName, std::function<v
             }
         }
     };
-    auto *box = new Box(std::move(fn));
-    try {
-        LAZ_INVOKE(laz_on_notify, obj, eventName, &Thunk::invoke, box, &Box::destroy);
-    } catch (...) {
-        delete box;
-        throw;
-    }
+    auto box = std::make_unique<Box>(std::move(fn));
+    LAZ_INVOKE(laz_on_notify, obj, eventName, &Thunk::invoke, box.get(), &Box::destroy);
+    box.release();
 }
 
 inline void bindNotifySender(LazHandle obj, const char *eventName, std::function<void(LazHandle)> fn) {
@@ -231,13 +227,9 @@ inline void bindNotifySender(LazHandle obj, const char *eventName, std::function
             }
         }
     };
-    auto *box = new Box(std::move(fn));
-    try {
-        LAZ_INVOKE(laz_on_notify, obj, eventName, &Thunk::invoke, box, &Box::destroy);
-    } catch (...) {
-        delete box;
-        throw;
-    }
+    auto box = std::make_unique<Box>(std::move(fn));
+    LAZ_INVOKE(laz_on_notify, obj, eventName, &Thunk::invoke, box.get(), &Box::destroy);
+    box.release();
 }
 
 inline void setFontBoldProp(LazHandle obj, const char *stylePath, bool enable) {
@@ -453,13 +445,10 @@ public:
                 }
             }
         };
-        auto *box = new Box(std::move(fn));
-        try {
-            return LAZ_INVOKE(laz_post_to_ui, &Thunk::invoke, box, &Box::destroy) == LAZ_OK;
-        } catch (...) {
-            delete box;
-            throw;
-        }
+        auto box = std::make_unique<Box>(std::move(fn));
+        bool ok = (LAZ_INVOKE(laz_post_to_ui, &Thunk::invoke, box.get(), &Box::destroy) == LAZ_OK);
+        box.release();
+        return ok;
     }
 
     // Safe overload: skips execution on the UI thread if target component was destroyed while queued.
@@ -728,7 +717,7 @@ public:
     AliveToken aliveToken() const {
         if (!h_) return AliveToken();
         auto flag = std::make_shared<std::atomic<bool>>(true);
-        auto *holder = new std::shared_ptr<std::atomic<bool>>(flag);
+        auto holder = std::make_unique<std::shared_ptr<std::atomic<bool>>>(flag);
         struct Watcher {
             static void LAZ_CALL onDestroy(void *ud) {
                 auto *sp = static_cast<std::shared_ptr<std::atomic<bool>> *>(ud);
@@ -736,17 +725,10 @@ public:
                 delete sp;
             }
         };
-        int32_t rc = LAZ_ERR_INVALID;
-        try {
-            rc = LAZ_INVOKE(laz_watch_destroy, h_, &Watcher::onDestroy, holder);
-        } catch (...) {
-            delete holder;
-            throw;
-        }
-        if (rc != LAZ_OK) {
-            delete holder;
+        if (LAZ_INVOKE(laz_watch_destroy, h_, &Watcher::onDestroy, holder.get()) != LAZ_OK) {
             return AliveToken();
         }
+        holder.release();
         return AliveToken(std::move(flag));
     }
 
@@ -932,13 +914,9 @@ public:
                 catch (...) { detail::RuntimeState::get().reportException(std::runtime_error("unknown C++ exception in mouse callback")); }
             }
         };
-        auto *box = new Box(std::move(fn));
-        try {
-            LAZ_INVOKE(laz_on_mouse, h_, evName, &Thunk::invoke, box, &Box::destroy);
-        } catch (...) {
-            delete box;
-            throw;
-        }
+        auto box = std::make_unique<Box>(std::move(fn));
+        LAZ_INVOKE(laz_on_mouse, h_, evName, &Thunk::invoke, box.get(), &Box::destroy);
+        box.release();
         return self();
     }
     Derived &onMouseDown(std::function<void(int32_t, uint32_t, int32_t, int32_t)> fn) { return onMouseEvent("OnMouseDown", std::move(fn)); }
@@ -965,13 +943,9 @@ public:
                 if (handled) *handled = hFlag ? 1 : 0;
             }
         };
-        auto *box = new Box(std::move(fn));
-        try {
-            LAZ_INVOKE(laz_on_mouse_wheel, h_, &Thunk::invoke, box, &Box::destroy);
-        } catch (...) {
-            delete box;
-            throw;
-        }
+        auto box = std::make_unique<Box>(std::move(fn));
+        LAZ_INVOKE(laz_on_mouse_wheel, h_, &Thunk::invoke, box.get(), &Box::destroy);
+        box.release();
         return self();
     }
 };
@@ -1028,13 +1002,9 @@ public:
                 if (key) *key = localKey;
             }
         };
-        auto *box = new Box(std::move(fn));
-        try {
-            LAZ_INVOKE(laz_on_key, h_, evName, &Thunk::invoke, box, &Box::destroy);
-        } catch (...) {
-            delete box;
-            throw;
-        }
+        auto box = std::make_unique<Box>(std::move(fn));
+        LAZ_INVOKE(laz_on_key, h_, evName, &Thunk::invoke, box.get(), &Box::destroy);
+        box.release();
         return self();
     }
     Derived &onKeyDown(std::function<void(uint16_t &, uint32_t)> fn) { return onKeyEvent("OnKeyDown", std::move(fn)); }
@@ -2016,6 +1986,9 @@ public:
     Form &clientSize(int32_t w, int32_t h) { LAZ_INVOKE(laz_set_client_size, h_, w, h); return *this; }
     int32_t clientWidth() const { int32_t w = 0, h = 0; LAZ_INVOKE(laz_get_client_size, h_, &w, &h); return w; }
     int32_t clientHeight() const { int32_t w = 0, h = 0; LAZ_INVOKE(laz_get_client_size, h_, &w, &h); return h; }
+    int32_t pixelsPerInch() const {
+        return hasProp("PixelsPerInch") ? static_cast<int32_t>(getInt("PixelsPerInch")) : 96;
+    }
     Form &center() { return setStr("Position", "poScreenCenter"); }
     Form &borderStyle(const std::string &bs) { return setStr("BorderStyle", bs); }
     Form &menu(LazHandle mainMenu) { return setObj("Menu", mainMenu); }
@@ -2227,13 +2200,9 @@ public:
                 if (act) *act = localAct;
             }
         };
-        auto *box = new Box(std::move(fn));
-        try {
-            LAZ_INVOKE(laz_on_close, h_, &Thunk::invoke, box, &Box::destroy);
-        } catch (...) {
-            delete box;
-            throw;
-        }
+        auto box = std::make_unique<Box>(std::move(fn));
+        LAZ_INVOKE(laz_on_close, h_, &Thunk::invoke, box.get(), &Box::destroy);
+        box.release();
         return *this;
     }
     Form &onCloseQuery(std::function<void(LazHandle, bool &)> fn) {
@@ -2250,13 +2219,9 @@ public:
                 if (canClose) *canClose = flag ? 1 : 0;
             }
         };
-        auto *box = new Box(std::move(fn));
-        try {
-            LAZ_INVOKE(laz_on_close_query, h_, &Thunk::invoke, box, &Box::destroy);
-        } catch (...) {
-            delete box;
-            throw;
-        }
+        auto box = std::make_unique<Box>(std::move(fn));
+        LAZ_INVOKE(laz_on_close_query, h_, &Thunk::invoke, box.get(), &Box::destroy);
+        box.release();
         return *this;
     }
     Form &onDropFiles(std::function<void(const std::vector<std::string> &)> fn) {
@@ -2276,13 +2241,9 @@ public:
                 catch (...) { detail::RuntimeState::get().reportException(std::runtime_error("unknown C++ exception in onDropFiles callback")); }
             }
         };
-        auto *box = new Box(std::move(fn));
-        try {
-            LAZ_INVOKE(laz_on_drop_files, h_, &Thunk::invoke, box, &Box::destroy);
-        } catch (...) {
-            delete box;
-            throw;
-        }
+        auto box = std::make_unique<Box>(std::move(fn));
+        LAZ_INVOKE(laz_on_drop_files, h_, &Thunk::invoke, box.get(), &Box::destroy);
+        box.release();
         return *this;
     }
 };
@@ -2403,6 +2364,8 @@ public:
     int32_t pageCount() const { return LAZ_INVOKE(laz_pc_page_count, h_); }
     int32_t activePageIndex() const { return LAZ_INVOKE(laz_pc_get_active_index, h_); }
     PageControl &activePageIndex(int32_t i) { LAZ_INVOKE(laz_pc_set_active_index, h_, i); return *this; }
+    int32_t tabIndex() const { return activePageIndex(); }
+    PageControl &tabIndex(int32_t i) { return activePageIndex(i); }
     PageControl &onChange(std::function<void()> fn) { return onEvent("OnChange", std::move(fn)); }
 };
 
@@ -2669,6 +2632,17 @@ public:
     LazHandle addPanel(const std::string &text, int32_t widthPx = 120) {
         return LAZ_INVOKE(laz_statusbar_add_panel, h_, text.c_str(), widthPx);
     }
+    StatusBar &setPanelText(LazHandle panel, const std::string &text) {
+        if (panel) LAZ_INVOKE(laz_prop_set_str, panel, "Text", text.c_str());
+        return *this;
+    }
+    std::string panelText(LazHandle panel) const {
+        return panel ? detail::copyStr(LAZ_INVOKE(laz_prop_get_str, panel, "Text")) : std::string();
+    }
+    StatusBar &setPanelWidth(LazHandle panel, int32_t widthPx) {
+        if (panel) LAZ_INVOKE(laz_prop_set_int, panel, "Width", widthPx);
+        return *this;
+    }
 };
 
 class StringGrid : public WinControlBase<StringGrid> {
@@ -2704,13 +2678,9 @@ public:
                 if (canSel) *canSel = ok ? 1 : 0;
             }
         };
-        auto *box = new Box(std::move(fn));
-        try {
-            LAZ_INVOKE(laz_on_select_cell, h_, &Thunk::invoke, box, &Box::destroy);
-        } catch (...) {
-            delete box;
-            throw;
-        }
+        auto box = std::make_unique<Box>(std::move(fn));
+        LAZ_INVOKE(laz_on_select_cell, h_, &Thunk::invoke, box.get(), &Box::destroy);
+        box.release();
         return *this;
     }
     StringGrid &onDrawCell(std::function<void(Canvas, int32_t, int32_t, int32_t, int32_t, int32_t, int32_t, uint32_t)> fn) {
@@ -2726,13 +2696,9 @@ public:
                 catch (...) { detail::RuntimeState::get().reportException(std::runtime_error("unknown C++ exception in onDrawCell callback")); }
             }
         };
-        auto *box = new Box(std::move(fn));
-        try {
-            LAZ_INVOKE(laz_on_draw_cell, h_, &Thunk::invoke, box, &Box::destroy);
-        } catch (...) {
-            delete box;
-            throw;
-        }
+        auto box = std::make_unique<Box>(std::move(fn));
+        LAZ_INVOKE(laz_on_draw_cell, h_, &Thunk::invoke, box.get(), &Box::destroy);
+        box.release();
         return *this;
     }
 };
@@ -2795,13 +2761,9 @@ public:
                 catch (...) { detail::RuntimeState::get().reportException(std::runtime_error("unknown C++ exception in TreeView::onChange callback")); }
             }
         };
-        auto *box = new Box(std::move(fn));
-        try {
-            LAZ_INVOKE(laz_on_tree_change, h_, &Thunk::invoke, box, &Box::destroy);
-        } catch (...) {
-            delete box;
-            throw;
-        }
+        auto box = std::make_unique<Box>(std::move(fn));
+        LAZ_INVOKE(laz_on_tree_change, h_, &Thunk::invoke, box.get(), &Box::destroy);
+        box.release();
         return *this;
     }
 };
@@ -2839,6 +2801,17 @@ public:
         return *this;
     }
     LazHandle addColumn(const std::string &cap, int32_t w = 120) { return LAZ_INVOKE(laz_lv_add_column, h_, cap.c_str(), w); }
+    ListView &setColumnCaption(LazHandle col, const std::string &cap) {
+        if (col) LAZ_INVOKE(laz_prop_set_str, col, "Caption", cap.c_str());
+        return *this;
+    }
+    std::string columnCaption(LazHandle col) const {
+        return col ? detail::copyStr(LAZ_INVOKE(laz_prop_get_str, col, "Caption")) : std::string();
+    }
+    ListView &setColumnWidth(LazHandle col, int32_t widthPx) {
+        if (col) LAZ_INVOKE(laz_prop_set_int, col, "Width", widthPx);
+        return *this;
+    }
     ListItem addItem(const std::string &cap, const std::vector<std::string> &subs = {}) {
         ListItem it(LAZ_INVOKE(laz_lv_add_item, h_, cap.c_str()));
         for (const auto &s : subs) it.addSubItem(s);
@@ -2858,13 +2831,9 @@ public:
                 catch (...) { detail::RuntimeState::get().reportException(std::runtime_error("unknown C++ exception in onSelectItem callback")); }
             }
         };
-        auto *box = new Box(std::move(fn));
-        try {
-            LAZ_INVOKE(laz_on_list_select, h_, &Thunk::invoke, box, &Box::destroy);
-        } catch (...) {
-            delete box;
-            throw;
-        }
+        auto box = std::make_unique<Box>(std::move(fn));
+        LAZ_INVOKE(laz_on_list_select, h_, &Thunk::invoke, box.get(), &Box::destroy);
+        box.release();
         return *this;
     }
     ListView &onData(std::function<void(ListItem, int32_t)> fn) {
@@ -2879,13 +2848,9 @@ public:
                 catch (...) { detail::RuntimeState::get().reportException(std::runtime_error("unknown C++ exception in onData callback")); }
             }
         };
-        auto *box = new Box(std::move(fn));
-        try {
-            LAZ_INVOKE(laz_on_list_data, h_, &Thunk::invoke, box, &Box::destroy);
-        } catch (...) {
-            delete box;
-            throw;
-        }
+        auto box = std::make_unique<Box>(std::move(fn));
+        LAZ_INVOKE(laz_on_list_data, h_, &Thunk::invoke, box.get(), &Box::destroy);
+        box.release();
         return *this;
     }
 };
@@ -2909,6 +2874,45 @@ public:
     }
     Canvas canvas() const { return Canvas(getObj("Canvas")); }
     PaintBox &onPaint(std::function<void()> fn) { return onEvent("OnPaint", std::move(fn)); }
+};
+
+template <typename Derived>
+class FileDialogBase : public ComponentBase<Derived> {
+public:
+    using ComponentBase<Derived>::ComponentBase;
+    Derived &title(const std::string &v) { return this->setStr("Title", v); }
+    std::string title() const { return this->getStr("Title"); }
+    Derived &filter(const std::string &v) { return this->setStr("Filter", v); }
+    std::string filter() const { return this->getStr("Filter"); }
+    Derived &defaultExt(const std::string &v) { return this->setStr("DefaultExt", v); }
+    std::string defaultExt() const { return this->getStr("DefaultExt"); }
+    Derived &initialDir(const std::string &v) { return this->setStr("InitialDir", v); }
+    std::string initialDir() const { return this->getStr("InitialDir"); }
+    Derived &fileName(const std::string &v) { return this->setStr("FileName", v); }
+    std::string fileName() const { return this->getStr("FileName"); }
+    [[nodiscard]] bool execute() { return LAZ_INVOKE(laz_dialog_execute, this->h_) != 0; }
+};
+
+class OpenDialog : public FileDialogBase<OpenDialog> {
+public:
+    using FileDialogBase::FileDialogBase;
+    static OpenDialog create(LazHandle owner) {
+        return OpenDialog(LAZ_INVOKE(laz_create, "TOpenDialog", owner));
+    }
+    static Owned<OpenDialog> createStandalone() {
+        return Owned<OpenDialog>(LAZ_INVOKE(laz_create, "TOpenDialog", nullptr));
+    }
+};
+
+class SaveDialog : public FileDialogBase<SaveDialog> {
+public:
+    using FileDialogBase::FileDialogBase;
+    static SaveDialog create(LazHandle owner) {
+        return SaveDialog(LAZ_INVOKE(laz_create, "TSaveDialog", owner));
+    }
+    static Owned<SaveDialog> createStandalone() {
+        return Owned<SaveDialog>(LAZ_INVOKE(laz_create, "TSaveDialog", nullptr));
+    }
 };
 
 // ============================================================================
