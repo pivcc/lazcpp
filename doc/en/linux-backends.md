@@ -13,7 +13,7 @@
 | **Linux Qt6** | **4.31 MB** (`x64`) / **4.67 MB** (`ARM64`) | **6.90 MB** (`x64`) / **7.40 MB** (`ARM64`) | **2.54 MB** (`x64`, incl. `libQt6Pas.so.6`) | **PASS** (`dlopen`, link, `memfd`, `disk`, 27/27 stress) | **5/5 Tabs `issues=0`**, crisp Qt6 Fusion & HiDPI rendering | **★★★★★ Top Modern Linux Choice (Ubuntu 24.04+ / Fedora / Arch)** |
 | **Linux Qt5** | **4.13 MB** (`x64`) / **4.52 MB** (`ARM64`) | **6.78 MB** (`x64`) / **7.28 MB** (`ARM64`) | **2.44 MB** (`x64`, incl. `libQt5Pas.so.1`) | **PASS** (incl. `openEuler 24.03 LTS` smoke, 27/27 stress) | **5/5 Tabs `issues=0`**, widest `GLIBC_2.34` distro reach | **★★★★★ Top Enterprise / Broad-Compat Choice** |
 | **Linux GTK2** | **4.39 MB** | **6.78 MB** | **1.89 MB** | **PASS** (`dlopen`, link, `memfd`, `disk`, 27/27 stress) | **5/5 Tabs `issues=0`**, zero Qt deps & zero console warnings | **★★★★★ Ultra-Light Fallback (No-Qt / Legacy Hosts)** |
-| **Linux GTK3** | **4.13 MB** | **6.59 MB** | — | **PASS** (upstream `TFloatSpinEdit` crash guarded) | Renders without crash; upstream Lazarus GTK3 layout caveats | **★★★☆☆ Experimental (Upstream Beta)** |
+| **Linux GTK3** *(Lazarus 5.0 RC1)* | **4.39 MB** (`x64`) / **4.82 MB** (`ARM64`) | **7.05 MB** (`x64`) / **7.60 MB** (`ARM64`) | **1.94 MB** (`x64` & `ARM64`, zero QtPas) | **PASS** (`dlopen`, link, `memfd`, `disk`, `openEuler` smoke, 26/26 stress) | **5/5 Tabs `issues=0`**, compact CSS + `GtkCssProvider` dark mode | **★★★★★ Modern GTK3 Choice (Zero QtPas, Wayland & X11 via GDK)** |
 | *(Ref)* Windows Win64 | 3.09 MB | 4.74 MB | 1.57 MB | **PASS** (Win64 + Win32 + MinGW-w64, 27/27 stress) | **5/5 Tabs `issues=0`** | **★★★★★ Production** |
 
 ### Same-LFM Multi-Backend Rendering Comparison (Qt6 / Qt5 / GTK2)
@@ -23,6 +23,12 @@ All three screenshots render the **exact same pure-text `examples/scada-studio/f
 | Linux Qt6 (`libQt6Pas` · Fusion) | Linux Qt5 (`libQt5Pas` · `GLIBC_2.34`) | Linux GTK2 (Zero Qt Dependencies) |
 |---|---|---|
 | ![Linux Qt6 SCADA](../images/linux-qt6-scada.png) | ![Linux Qt5 SCADA](../images/linux-qt5-scada.png) | ![Linux GTK2 SCADA](../images/linux-gtk2-scada.png) |
+
+#### `lazcpp::sdk_embedded` Self-Contained Single-Binary Preview
+
+| Linux Qt6 (`sdk_embedded`, `memfd_create`) | Linux Qt5 (`sdk_embedded`, `memfd_create`) |
+|---|---|
+| ![Linux Qt6 Single-Binary](../images/linux-qt6-single-exe.png) | ![Linux Qt5 Single-Binary](../images/linux-qt5-single-exe.png) |
 
 ### 1.1 Measured Stress, Concurrency & Resource-Leak Benchmarks (`tests/test_stress.cpp`)
 
@@ -101,12 +107,10 @@ bash scripts/package-linux.sh gtk2
 
 ---
 
-## 4. Upstream Lazarus 4.4 GTK3 Caveats & Cross-Platform `.lfm` Tips
+## 4. GTK3 Version Notes & Cross-Platform `.lfm` Tips
 
-Observed upstream LCL GTK3 beta limitations (Qt5 and GTK2 are unaffected): `TMainMenu` not rendered, `TStatusBar` panel text missing, Adwaita minimum control height (~34 px) larger than Win32/GTK2, and `TPageControl` tab `&&` not unescaped.
-
+- **Use Lazarus 5.0 RC1+ for GTK3**: Starting in `lazcpp v1.1.0`, Linux GTK3 (`x64` & `ARM64`) is built and CI-verified with **Lazarus 5.0 RC1** (`TMainMenu`, `TStatusBar`, `TFloatSpinEdit`, and `ScadaStudio` 5/5 tabs all pass with `issues=0`, plus built-in compact control CSS and `GtkCssProvider` dark mode). Older **Lazarus 4.4** GTK3 builds have upstream limitations (`TMainMenu` not rendered, `TStatusBar` panel text missing, `TFloatSpinEdit` workaround active).
 - Prefer `Align` + `BorderSpacing` + `ChildSizing` over hardcoded pixel coordinates;
 - Leave ~15–20% horizontal text margin on labels/combos to accommodate `Segoe UI` vs `DejaVu Sans` / CJK font metric differences;
-- If targeting GTK3 Adwaita, keep form row pitch (`rowHeight + gap`) at least **36 px** and horizontal button spacing at least **12 px**;
 - Under headless Xvfb without a window manager, set `Position = poDesigned` with explicit `Left`/`Top` (avoiding GTK2 `poScreenCenter` offset) and call `form.show()` before `laz::inspect::capturePng()`; note that Xvfb without a WM does not draw OS window title bars (though `form.caption()` and X11 `WM_NAME` still update normally from `.lfm`);
-- Ship **`qt5`** or **`gtk2`** for Linux production deployments.
+- Ship **`qt6`**, **`qt5`**, **`gtk3`** (Lazarus 5.0 RC1), or **`gtk2`** depending on target distro libraries and licensing preference.

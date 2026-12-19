@@ -17,7 +17,11 @@ exception statement from your version.
 See COPYING.LGPL for the full GNU Library General Public License text.
 
 Third-party binary note:
-- Prebuilt Linux Qt5 embedded archives (`lazcpp::sdk_embedded`) optionally bundle
-  `libQt5Pas.so.1` built from Lazarus upstream (`lcl/interfaces/qt5/cbindings`),
-  which is licensed under the GNU LGPL v3. Source code is available from the
-  official Lazarus repository (https://gitlab.com/freepascal.org/lazarus/lazarus).
+- Prebuilt Linux Qt5 / Qt6 embedded archives (`lazcpp::sdk_embedded`) bundle
+  `libQt5Pas.so.1` or `libQt6Pas.so.6` built from Lazarus upstream
+  (`lcl/interfaces/qt5|qt6/cbindings`), which are licensed under the GNU LGPL v3
+  (without a static-linking exception). Source code is available from the official
+  Lazarus repository (https://gitlab.com/freepascal.org/lazarus/lazarus).
+  Proprietary applications that do not wish to satisfy LGPL v3 §4(d) relinking
+  obligations for embedded QtPas should link dynamically (`lazcpp::sdk_import` /
+  `lazcpp::sdk`) or ship the Linux GTK3 / GTK2 backend instead.
