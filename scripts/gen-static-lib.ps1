@@ -191,8 +191,54 @@ foreach ($o in $objs) {
     $dst = Join-Path $stripDir ("{0:D3}_{1}" -f $idx, $leaf)
     $alwaysRestrip = $isSysInit -or ($leaf -like 'laz*') -or ($leaf -eq 'lazcpp.o')
     if (-not (Test-Path $dst) -or $alwaysRestrip) {
-        & $objcopy --strip-debug $src $dst
-        if ($LASTEXITCODE -ne 0) { throw "objcopy --strip-debug failed on $src" }
+        & $objcopy --strip-debug $src $dst 2>$null
+        if ($LASTEXITCODE -ne 0) {
+            # Newer GNU binutils objcopy rejects FPC's dummy type=0x0 relocations;
+            # strip type=0x0 entries in Python first (or fall back to raw copy so
+            # convert_fpc_coff.py handles it directly).
+            $tmpNoZ = "$dst.noz.tmp"
+            & $pyExe -c @"
+import struct, sys
+src, dst = sys.argv[1], sys.argv[2]
+data = bytearray(open(src, 'rb').read())
+machine, num_sec, ts, ptr_sym, num_sym, opt_size, chars = struct.unpack_from('<HHIIIHH', data, 0)
+sec_off = 20 + opt_size
+for i in range(num_sec):
+    off = sec_off + i * 40
+    ptr_rel, ptr_ln, n_rel, n_ln, schars = struct.unpack_from('<IIHHI', data, off + 24)
+    if ptr_rel == 0 or n_rel == 0:
+        continue
+    if schars & 0x01000000:
+        real_n = struct.unpack_from('<I', data, ptr_rel)[0]
+        start_r, keep = 1, [data[ptr_rel:ptr_rel + 10]]
+    else:
+        real_n, start_r, keep = n_rel, 0, []
+    removed = 0
+    for r in range(start_r, real_n):
+        ro = ptr_rel + r * 10
+        rtype = struct.unpack_from('<H', data, ro + 8)[0]
+        if rtype == 0:
+            removed += 1
+        else:
+            keep.append(data[ro:ro + 10])
+    if removed:
+        new_blob = b''.join(keep)
+        data[ptr_rel:ptr_rel + real_n * 10] = new_blob + b'\x00' * (real_n * 10 - len(new_blob))
+        if schars & 0x01000000:
+            struct.pack_into('<I', data, ptr_rel, len(keep))
+        else:
+            struct.pack_into('<H', data, off + 32, len(keep))
+open(dst, 'wb').write(data)
+"@ $src $tmpNoZ
+            if ($LASTEXITCODE -eq 0 -and (Test-Path $tmpNoZ)) {
+                & $objcopy --strip-debug $tmpNoZ $dst
+                Remove-Item -Force $tmpNoZ -ErrorAction SilentlyContinue
+                if ($LASTEXITCODE -ne 0) { Copy-Item -Force $src $dst }
+            } else {
+                Remove-Item -Force $tmpNoZ -ErrorAction SilentlyContinue
+                Copy-Item -Force $src $dst
+            }
+        }
     }
     $strippedList.Add($dst)
     $idx++

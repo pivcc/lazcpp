@@ -4,7 +4,7 @@ set -euo pipefail
 WS="${1:-qt5}"
 ARCH="${2:-}"
 LPI_REL="${3:-src/lazcpp.lpi}"
-shift 3 2>/dev/null || true
+if [[ $# -ge 3 ]]; then shift 3; else shift $#; fi
 EXTRA_OPTS=("$@")
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -24,12 +24,17 @@ esac
 
 LAZ_DIR="${LAZARUS_DIR:-}"
 if [[ -z "$LAZ_DIR" ]]; then
-  for cand in /usr/lib/lazarus/default /usr/lib/lazarus/4.4 /usr/lib/lazarus/3.0 /usr/lib/lazarus/2.2.0; do
+  for cand in /usr/lib/lazarus/default /usr/lib/lazarus/*; do
     if [[ -d "$cand/lcl/units/$LAZ_TAG" ]]; then LAZ_DIR="$cand"; break; fi
   done
 fi
 if [[ -z "$LAZ_DIR" || ! -d "$LAZ_DIR/lcl/units/$LAZ_TAG" ]]; then
-  echo "FAIL: Lazarus units for $LAZ_TAG not found (set LAZARUS_DIR)" >&2
+  LAZ_FOUND="$(find /usr/lib/lazarus -maxdepth 3 -type d -path "*/lcl/units/$LAZ_TAG" 2>/dev/null | head -n 1 || true)"
+  if [[ -n "$LAZ_FOUND" ]]; then LAZ_DIR="$(dirname "$(dirname "$(dirname "$LAZ_FOUND")")")"; fi
+fi
+if [[ -z "$LAZ_DIR" || ! -d "$LAZ_DIR/lcl/units/$LAZ_TAG" ]]; then
+  echo "FAIL: Lazarus units for $LAZ_TAG not found (set LAZARUS_DIR); checked /usr/lib/lazarus:" >&2
+  ls -la /usr/lib/lazarus 2>/dev/null || true
   exit 1
 fi
 

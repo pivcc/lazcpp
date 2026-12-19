@@ -3,7 +3,7 @@ set -euo pipefail
 
 ARCH="${1:-}"
 LPI_REL="${2:-src/lazcpp.lpi}"
-shift 2 2>/dev/null || true
+if [[ $# -ge 2 ]]; then shift 2; else shift $#; fi
 EXTRA_OPTS=("$@")
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
