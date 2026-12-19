@@ -161,11 +161,13 @@ if(NOT TARGET lazcpp::sdk_static)
                 set(_laz_probe_cxx "/usr/bin/clang++")
             endif()
             if(EXISTS "${_laz_probe_cxx}")
+                set(_laz_ldc_src "${CMAKE_BINARY_DIR}/_laz_ld_classic_probe.c")
+                file(WRITE "${_laz_ldc_src}" "int main(void){return 0;}\n")
                 execute_process(
-                    COMMAND "${_laz_probe_cxx}" -Wl,-ld_classic -x c - -o /dev/null
-                    INPUT_FILE /dev/null
+                    COMMAND "${_laz_probe_cxx}" -Wl,-ld_classic -x c "${_laz_ldc_src}" -o /dev/null
                     RESULT_VARIABLE _laz_ldc_rc
                     OUTPUT_QUIET ERROR_QUIET)
+                file(REMOVE "${_laz_ldc_src}")
                 if(_laz_ldc_rc EQUAL 0)
                     set(_laz_ld_classic_opt "-Wl,-ld_classic")
                 endif()
