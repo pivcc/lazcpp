@@ -230,9 +230,9 @@ const
   MAX_DELIM_DEPTH = 256;
   MAX_OBJ_DEPTH = 512;
 var
-  Len, I, StartI, DelimDepth, ObjDepth: SizeInt;
+  Len, I, J, StartI, DelimDepth, ObjDepth, CollDepth: SizeInt;
   DelimStack: array[0..MAX_DELIM_DEPTH - 1] of Char;
-  Ch, PrevNonWs: Char;
+  Ch, PrevNonWs, NextNonWs: Char;
   Ident: string;
   PrevKwIsObjDecl: Boolean;
 begin
@@ -242,6 +242,7 @@ begin
   I := 1;
   DelimDepth := 0;
   ObjDepth := 0;
+  CollDepth := 0;
   FillChar(DelimStack, SizeOf(DelimStack), 0);
   PrevNonWs := #0;
   PrevKwIsObjDecl := False;
@@ -336,6 +337,8 @@ begin
       end;
       DelimStack[DelimDepth] := Ch;
       Inc(DelimDepth);
+      if Ch = '<' then
+        Inc(CollDepth);
       PrevNonWs := Ch;
       Inc(I);
       Continue;
@@ -357,6 +360,8 @@ begin
         Exit(False);
       end;
       Dec(DelimDepth);
+      if (Ch = '>') and (CollDepth > 0) then
+        Dec(CollDepth);
       PrevNonWs := Ch;
       Inc(I);
       Continue;
@@ -370,27 +375,35 @@ begin
         Inc(I);
       Ident := LowerCase(Copy(AText, StartI, I - StartI));
 
-      if PrevNonWs <> '.' then
+      // Upstream LRSObjectTextToBinary bug #1: ProcessValue returns without advancing
+      // on 'end' inside a list '(' ... ')', causing an infinite 100% CPU loop.
+      // Check even after '.' because FPC TParser tokenizes '.' separately (e.g. '(.end').
+      if (DelimDepth > 0) and (DelimStack[DelimDepth - 1] = '(') then
       begin
-        // Upstream LRSObjectTextToBinary bug #1: ProcessValue returns without advancing
-        // on 'end' inside a list '(' ... ')', causing an infinite 100% CPU loop.
-        if (DelimDepth > 0) and (DelimStack[DelimDepth - 1] = '(') then
+        if (Ident = 'end') or (Ident = 'object') or (Ident = 'inherited') or (Ident = 'inline') then
         begin
-          if (Ident = 'end') or (Ident = 'object') or (Ident = 'inherited') or (Ident = 'inline') then
-          begin
-            AErrMsg := 'Unexpected keyword "' + Ident + '" inside LFM list value';
-            Exit(False);
-          end;
+          AErrMsg := 'Unexpected keyword "' + Ident + '" inside LFM list value';
+          Exit(False);
         end;
+      end;
 
-        // Upstream LRSObjectTextToBinary bug #2: 'object end' at top-level exits
-        // ProcessObject without advancing past 'end', looping repeat..until TokenString=''.
-        if PrevKwIsObjDecl and (Ident = 'end') then
+      // Upstream LRSObjectTextToBinary bug #2: 'object end' at top-level exits
+      // ProcessObject without advancing past 'end', looping repeat..until TokenString=''.
+      if PrevKwIsObjDecl and (Ident = 'end') then
+      begin
+        J := I;
+        while (J <= Len) and (AText[J] in [#9, #10, #13, ' ']) do
+          Inc(J);
+        if J <= Len then NextNonWs := AText[J] else NextNonWs := #0;
+        if NextNonWs <> ':' then
         begin
           AErrMsg := 'Malformed empty object declaration in LFM';
           Exit(False);
         end;
+      end;
 
+      if PrevNonWs <> '.' then
+      begin
         if (Ident = 'object') or (Ident = 'inherited') or (Ident = 'inline') then
         begin
           PrevKwIsObjDecl := True;
@@ -404,7 +417,7 @@ begin
         else
         begin
           PrevKwIsObjDecl := False;
-          if (Ident = 'end') and (ObjDepth > 0) then
+          if (Ident = 'end') and (CollDepth = 0) and (ObjDepth > 0) then
             Dec(ObjDepth);
         end;
       end
