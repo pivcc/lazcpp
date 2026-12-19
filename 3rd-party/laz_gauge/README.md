@@ -1,6 +1,6 @@
-# `laz_gauge` — `3rd-party/` 零胶水自定义控件示范插件
+# `laz_gauge` — `3rd-party/` 清单式自定义控件示范插件
 
-`TLazLedGauge` 是一个独立编写的轻量级工业分段 LED 仪表条控件，用来完整示范如何在 `lazcpp` 中零胶水接入第三方 Lazarus / Delphi 控件：
+`TLazLedGauge` 是一个独立编写的轻量级工业分段 LED 仪表条控件，用来示范如何在 `lazcpp` 中无需手写 C 导出包装接入第三方 Lazarus / Delphi 控件：
 
 - **自定义枚举**：`TLazLedStyle = (lsFlat, lsRounded, lsSegmented)` -> 自动生成 `laz::enums::TLazLedStyle`；
 - **Published 属性**：`MinValue`、`MaxValue`、`Position`、`WarnThreshold`、`BarColor`、`WarnColor`、`BackColor`、`BorderColor`、`ShowPercent`、`Style`；

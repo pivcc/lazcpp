@@ -2,9 +2,9 @@
 
 # Third-Party Lazarus / Delphi Control Integration (`3rd-party/` Plugin System)
 
-`lazcpp` provides a **zero-glue** plugin discovery mechanism under `3rd-party/`. Drop any Pascal LCL control into `3rd-party/<plugin>/` with a short `lazcpp_plugin.json`, rebuild (`.\build.bat` or `bash scripts/build-linux.sh`), and you automatically get:
+`lazcpp` provides a manifest-based plugin discovery mechanism under `3rd-party/`. Drop any Pascal LCL control into `3rd-party/<plugin>/` with a short `lazcpp_plugin.json`, rebuild (`.\build.bat` or `bash scripts/build-linux.sh`), and you automatically get:
 
-1. **Compiled into the runtime** (Win64, Win32, and Linux `x86_64` automatically add `-Fu` paths and `uses`);
+1. **Compiled into the runtime** (Windows Win64/Win32, Linux `x64`/`ARM64`, and macOS `arm64`/`x64` automatically add `-Fu` paths and `uses`);
 2. **Native `.lfm` instantiation** (`object MyGauge: TLazLedGauge`);
 3. **Automatic RTTI property & `TNotifyEvent` access** (zero C wrapper code needed);
 4. **Auto-generated strongly-typed C++17 classes & `enum class` types** inside `include/lazcpp_widgets.hpp` (`laz::widgets::*` & `laz::enums::*`);
@@ -21,10 +21,10 @@ The repository includes a self-contained industrial widget plugin at [3rd-party/
 3rd-party/
 ├── README.md
 └── laz_gauge/
-    ├── lazcpp_plugin.json      # 25-line manifest (paths, units, classes & 2 public methods)
+    ├── lazcpp_plugin.json      # 28-line manifest (paths, units, classes & 2 public methods)
     ├── README.md               # Plugin notes and C++ / .lfm usage examples
     └── src/
-        └── laz_led_gauge.pas   # ~170-line pure LCL custom-drawn TLazLedGauge
+        └── laz_led_gauge.pas   # ~280-line pure LCL custom-drawn TLazLedGauge
 ```
 
 It demonstrates every common third-party scenario:
@@ -78,8 +78,9 @@ Fields: `name` (unique alphanumeric identifier), `enabled` (optional, default `t
 ```
 
 ```bash
-# Linux
+# Linux / macOS
 bash scripts/build-linux.sh --ws qt5 --preset lcl-all
+bash scripts/build-macos.sh --preset lcl-all
 ```
 
 ### Step 4: Use Directly in C++17 or `.lfm`

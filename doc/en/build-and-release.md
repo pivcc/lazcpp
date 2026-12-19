@@ -5,19 +5,22 @@
 ## 1. Prerequisites
 
 - **Consuming the prebuilt SDK in C++**: Windows 10/11 + MSVC (VS 2019–2026) or **MinGW-w64 GCC**, Linux `g++`/`clang++` (`x86_64` or `ARM64`, incl. Debian/Ubuntu & RPM-based **openEuler 24.03 LTS**), or macOS Xcode `clang++` (`ARM64` Apple Silicon or `x86_64`) + CMake 3.15+. **No Lazarus or FPC installation required.**
-- **Building the runtime from source**: Lazarus 4.4 + FPC 3.2.2 (on macOS Apple Silicon, install LLVM `lld` via `brew install lld` so `scripts/build-macos.sh` bypasses Apple Xcode 15/16 `ld_prime`'s FPC `-order_file` crash; on Linux, Lazarus 2.2 / 3.0 / 4.4 are supported, and Qt6 requires `libqt6pas-dev` or building `Qt6Pas.pro` from `lazarus-src`).
+- **Building the runtime from source**: Lazarus 4.4 + FPC 3.2.2 (on macOS Apple Silicon, install LLVM `lld` via `brew install lld` so `scripts/build-macos.sh` bypasses Apple Xcode 15/16 `ld_prime`'s FPC `-order_file` crash; on Linux, Lazarus 2.2 / 3.0 / 4.4 are supported, **GTK3** uses Lazarus 5.0 RC1, and Qt6 requires `libqt6pas-dev` or building `Qt6Pas.pro` from `lazarus-src`).
 
-## 2. Windows Build & Three-Tier Pruning
+## 2. Windows Build & Pruning Tiers
 
 ```powershell
-# Default: Win64 + Win32 lcl-all (104 classes incl. 3rd-party), import libs, sdk_embedded static libs & SDK
+# Default: Win64 + Win32 lcl-all (104 classes: 103 built-in + 1 plugin), import libs, sdk_embedded & SDK
 .\build.bat -Arch all
+
+# Include native true static link libraries (lazcpp_static.lib, lazcpp_lcl.res, lazcpp_static_deps)
+.\build.bat -Arch all -Static
 
 # Pruning presets (all keep the exact 140 C ABI exports frozen!)
 .\build.bat -Arch x64 -Preset minimal   # 23 core classes (3.09 MB DLL)
-.\build.bat -Arch x64 -Preset standard  # 68 classes
-.\build.bat -Arch all -Preset lcl-all   # 104 classes (default)
-.\build.bat -Arch all -Preset full      # 119 classes (+ SynEdit, TAChart, Printers)
+.\build.bat -Arch x64 -Preset standard  # 89 built-in classes (90 incl. 3rd-party)
+.\build.bat -Arch all -Preset lcl-all   # 104 classes (103 built-in + 1 plugin, default)
+.\build.bat -Arch all -Preset full      # 119 built-in / 120 incl. plugin (+ SynEdit, TAChart, Printers)
 
 # Custom feature mix
 .\build.bat -Arch x64 -Features core,grids,dialogs,shell
@@ -43,12 +46,12 @@ pwsh -NoProfile -File scripts\build.ps1 -Arch all -SignCommand 'signtool sign /f
 | `full` (`SynEdit`/`TAChart`/`Printers`) | 119–120 | **7.11 MB** / — | — | **9.80 MB** / — | — | — |
 
 ### Generated SDK Layout (`build/sdk/`)
-- `include/`: `lazcpp.h`, `lazcpp.hpp`, `lazcpp_embedded.hpp` (zero-dependency RFC 1951 DEFLATE + 256-entry table CRC32 loader), `lazcpp_widgets.hpp` (auto-generated 104 classes, 100 enums, 3,365 RTTI props/events, 52 methods), `lazcpp_inspect.hpp`.
-- `x64/` & `x86/` (Windows): `lazcpp.dll`, `lazcpp.lib`, `lazcpp.def`, `lazcpp_embedded.lib` (pure `.rdata` COFF archive — zero CRT binding, compatible with MSVC `/MT`/`/MD`/`/MTd`/`/MDd` and MinGW-w64 `-static`; x86 includes SafeSEH `@feat.00`).
-- `linux-x64/` & `linux-arm64/` (Linux): `liblazcpp.so`, `liblazcpp_embedded.a` (Qt5/Qt6 automatically embed `libQt5Pas.so.1` / `libQt6Pas.so.6`).
-- `macos-arm64/` & `macos-x64/` (macOS): `liblazcpp.dylib` (`@rpath` install name, ad-hoc signed), `liblazcpp_embedded.a`.
-- `build/rtti_catalog.json`: runtime-exported RTTI metadata for all registered classes.
+- `include/`: `lazcpp.h`, `lazcpp.hpp`, `lazcpp_embedded.hpp` (zero-dependency RFC 1951 DEFLATE + 256-entry table CRC32 loader), `lazcpp_widgets.hpp` (auto-generated 104 classes, 100 enums, 3,390 RTTI props/events, 52 declarative methods + 9 split category headers and `enums.hpp` under `include/lazcpp/widgets/` = 10 files), `lazcpp_inspect.hpp`.
+- `x64/` & `x86/` (Windows): `lazcpp.dll`, `lazcpp.lib`, `lazcpp.def`, `lazcpp_embedded.lib` (pure `.rdata` COFF archive — zero CRT binding, compatible with MSVC `/MT`/`/MD`/`/MTd`/`/MDd` and MinGW-w64 `-static`; x86 includes SafeSEH `@feat.00`); with `-Static`: `lazcpp_static.lib`, `lazcpp_lcl.res` (linked by MSVC/`clang-cl`), and `lazcpp_lcl_res.obj` (linked by MinGW-w64; `RT_VERSION` stripped to avoid conflicts with the host app's `VERSIONINFO`; single x64 `.lib` works across MSVC `/MT`/`/MTd`/`/MD`/`/MDd`, `clang-cl` + `lld-link`, and MinGW-w64; x86 static lib uses `/SAFESEH:NO`).
+- `linux-x64/` & `linux-arm64/` (Linux): `liblazcpp.so`, `liblazcpp_embedded.a` (Qt5/Qt6 automatically embed `libQt5Pas.so.1` / `libQt6Pas.so.6`); with `--static`: `liblazcpp_static.a` & `lazcpp_static_deps.cmake`.
+- `macos-arm64/` & `macos-x64/` (macOS): `liblazcpp.dylib` (`@rpath` install name, ad-hoc signed), `liblazcpp_embedded.a`; with `--static`: `liblazcpp_static.a` & `lazcpp_static_deps.cmake` (CMake auto-selects `-Wl,-ld_classic`).
 - `lazcppConfig.cmake`, `lazcpp_app.manifest` (MSVC), & `lazcpp_app.rc` (MinGW `windres` PerMonitorV2 HiDPI + ComCtl32 v6).
+- *(Note: `build/rtti_catalog.json` lives at `build/` root and stores runtime-exported RTTI metadata for all registered classes.)*
 
 ## 3. Automated Testing, Stress Suite & Visual Inspection
 
@@ -64,6 +67,7 @@ pwsh -NoProfile -File scripts\lfm-inspect.ps1 examples\scada-studio\forms\ScadaS
 # Linux (x64 or ARM64): builds .so + .a, runs dlopen + link + embedded (memfd + disk) + 26/26 stress + workbench + scada under Xvfb
 bash scripts/test-linux.sh qt6
 bash scripts/test-linux.sh qt5
+bash scripts/test-linux.sh gtk3
 bash scripts/test-linux.sh gtk2
 
 # macOS (ARM64 Apple Silicon or Intel x64): builds .dylib + .a, runs dlopen + link + embedded + 26/26 stress + workbench + single-exe + scada
@@ -72,21 +76,22 @@ bash scripts/test-macos.sh
 
 ## 4. Release Packaging & CI
 
-Version is centrally controlled by the root [VERSION](../../VERSION) file (`1.0.0`, automatically overridden by the git tag on `v*` tag pushes).
+Version is centrally controlled by the root [VERSION](../../VERSION) file (currently `1.4.0`, automatically overridden by the git tag on `v*` tag pushes).
 
 ```powershell
-# Windows archive: build/artifacts/lazcpp-v1.0.0-win64-win32.zip + .sha256
+# Windows archive: build/artifacts/lazcpp-v<version>-win64-win32.zip + .sha256
 pwsh -NoProfile -File scripts\package.ps1
 ```
 
 ```bash
-# Linux archives: build/artifacts/lazcpp-v1.0.0-linux-<x64|arm64>-<ws>.tar.gz + .sha256
+# Linux archives: build/artifacts/lazcpp-v<version>-linux-<x64|arm64>-<ws>.tar.gz + .sha256
 bash scripts/package-linux.sh qt6
 bash scripts/package-linux.sh qt5
+bash scripts/package-linux.sh gtk3
 bash scripts/package-linux.sh gtk2
 
-# macOS archive: build/artifacts/lazcpp-v1.0.0-macos-<arm64|x64>-cocoa.tar.gz + .sha256
+# macOS archive: build/artifacts/lazcpp-v<version>-macos-<arm64|x64>-cocoa.tar.gz + .sha256
 bash scripts/package-macos.sh
 ```
 
-GitHub Actions ([.github/workflows/ci.yml](../../.github/workflows/ci.yml)) automatically runs all **9 CI jobs** on every push and pull request — Windows (`x64` + `x86` MSVC + **MinGW-w64**), Linux low-glibc `ubuntu:22.04` (`x64` + `arm64`, `qt5` + `gtk2`, `GLIBC_2.34`), Linux modern `qt6` (`x64` + `arm64`), **openEuler 24.03 LTS** out-of-the-box smoke (`x64` + `arm64`, zero Lazarus / zero `libQt5Pas`), and macOS (`arm64` Apple Silicon + `x64` Intel, native Cocoa). Pushing a version tag (`git tag v1.0.0 && git push origin v1.0.0`) automatically publishes all 9 platform archives and `.sha256` checksums to GitHub Releases once every job passes.
+GitHub Actions ([.github/workflows/ci.yml](../../.github/workflows/ci.yml)) automatically runs all **11 build/smoke CI jobs** (plus `publish-release` on tags = 12 total) on every push and pull request — Windows (`x64` + `x86` MSVC & **MinGW-w64**), Linux `ubuntu:22.04` (`x64` + `arm64`, `qt5` + `gtk2` + `gtk3` on Lazarus 5.0 RC1, built on glibc 2.35 with max imported symbol **`GLIBC_2.34`**), Linux modern `qt6` (`x64` + `arm64`), **openEuler 24.03 LTS** out-of-the-box smoke (`x64` + `arm64`, zero Lazarus / zero `libQt5Pas`), and macOS (`arm64` Apple Silicon + `x64` Intel, native Cocoa) — including native **`lazcpp::sdk_static`** consumer smoke checks across all 3 desktop OSes. Pushing a version tag (`git tag v<version> && git push origin v<version>`) automatically publishes all 11 platform archives and `.sha256` checksums (22 release assets) to GitHub Releases once every job passes.

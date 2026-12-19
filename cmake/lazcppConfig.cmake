@@ -1,8 +1,8 @@
 # lazcpp CMake package configuration
 # Usage:
 #   find_package(lazcpp CONFIG REQUIRED)
-#   add_executable(myapp WIN32 main.cpp)
-#   target_link_libraries(myapp PRIVATE lazcpp::sdk_import) # or lazcpp::sdk / lazcpp::sdk_embedded
+#   add_executable(myapp main.cpp) # add WIN32 + /ENTRY:mainCRTStartup (MSVC) or -mwindows (MinGW) to hide console
+#   target_link_libraries(myapp PRIVATE lazcpp::sdk_import) # or lazcpp::sdk / lazcpp::sdk_static / lazcpp::sdk_embedded
 #   lazcpp_configure_app(myapp)
 
 get_filename_component(_LAZCPP_SDK_DIR "${CMAKE_CURRENT_LIST_FILE}" DIRECTORY)

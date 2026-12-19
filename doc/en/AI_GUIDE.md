@@ -2,22 +2,22 @@
 
 # lazcpp C++17 & LFM Quick Reference (AI & Developer Cheat Sheet)
 
-> Designed for C++17 developers and AI Coding Agents building native Windows (Win64 / Win32) and Linux (`x86_64` Qt5 / GTK2) desktop UIs. Every API listed below is verified against the codebase — do not invent unlisted method names.
+> Designed for C++17 developers and AI Coding Agents building native Windows (Win64 / Win32), Linux (`x86_64`/`ARM64` Qt6 / Qt5 / GTK3 / GTK2), and macOS (`arm64`/`x64` Cocoa) desktop UIs. Every API listed below is verified against the codebase — do not invent unlisted method names.
 
 ## 1. 4-Line CMake Integration
 
-Build the SDK once (`.\build.bat -Arch all` on Windows or `bash scripts/build-linux.sh --ws qt5` on Linux) to generate `build/sdk/`, then integrate into any C++17 project (automatically configures `/utf-8`, PerMonitorV2 HiDPI + ComCtl32 v6 manifest, RPATH, and binary deployment):
+Build the SDK once (`.\build.bat -Arch all` on Windows — add `-Static` for `sdk_static`; `bash scripts/build-linux.sh --ws qt6|qt5|gtk3|gtk2 [--static]` on Linux; `bash scripts/build-macos.sh [--static]` on macOS) to generate `build/sdk/`, then integrate into any C++17 project (automatically configures `/utf-8`, PerMonitorV2 HiDPI + ComCtl32 v6 manifest, RPATH, and binary deployment):
 
 ```cmake
 cmake_minimum_required(VERSION 3.15)
 project(myapp LANGUAGES CXX)
 find_package(lazcpp CONFIG REQUIRED)              # -DCMAKE_PREFIX_PATH=<repo>/build/sdk
-add_executable(myapp WIN32 main.cpp)
-target_link_libraries(myapp PRIVATE lazcpp::sdk_import) # or lazcpp::sdk / lazcpp::sdk_embedded
+add_executable(myapp main.cpp)                    # add WIN32 + /ENTRY:mainCRTStartup (MSVC) or -mwindows (MinGW) to hide console
+target_link_libraries(myapp PRIVATE lazcpp::sdk_import) # or lazcpp::sdk / lazcpp::sdk_static / lazcpp::sdk_embedded
 lazcpp_configure_app(myapp)
 ```
 
-> With **`lazcpp::sdk_embedded`**, `lazcpp_configure_app` skips copying `lazcpp.dll`/`liblazcpp.so` and produces a **standalone single-file executable** (~1.7–2.0 MB on Windows with `/MT` or `/MD`; ~2.7 MB on Linux Qt5 with bundled `libQt5Pas.so.1` loaded via `memfd_create` in memory, falling back to disk cache if restricted; overridable via `LAZCPP_EMBED_MODE=disk` and `LAZCPP_EMBED_CACHE_DIR`).
+> With **`lazcpp::sdk_static`**, `lazcpp_static.lib` / `liblazcpp_static.a` is linked directly into your binary (**zero sidecar library, zero runtime extraction** — best for strict antivirus & macOS Hardened Runtime). With **`lazcpp::sdk_embedded`**, `lazcpp_configure_app` skips copying `lazcpp.dll`/`liblazcpp.so` and produces a **standalone single-file executable** (~1.7–2.0 MB on Windows with `/MT` or `/MD`; ~2.7 MB on Linux Qt5 with bundled `libQt5Pas.so.1` loaded via `memfd_create` in memory, falling back to disk cache if restricted; overridable via `LAZCPP_EMBED_MODE=disk` and `LAZCPP_EMBED_CACHE_DIR`).
 
 ## 2. Five Golden Rules
 
@@ -29,13 +29,13 @@ lazcpp_configure_app(myapp)
 4. **Prefer Adaptive Layouts Over Hardcoded Pixels**:
    - App shells: `align(LAZ_AL_TOP / BOTTOM / LEFT / RIGHT / CLIENT)` + `Splitter` + `margin(px)` + `padding(px)`;
    - Settings dialogs: `laz::FormLayout` (two-column aligned); sequential groups: `laz::VBox` / `laz::HBox`.
-5. **Use Pure-Text `.lfm` for Complex UIs**: `lazcpp` loads pure-text `.lfm` natively (auto-ignoring Lazarus IDE design-time event stubs). After editing `.lfm`, run `pwsh -NoProfile -File scripts\lfm-inspect.ps1 <file.lfm> build\lfm-inspect` for zero-recompile layout auditing and per-tab PNG captures.
+5. **Use Pure-Text `.lfm` for Complex UIs**: `lazcpp` loads pure-text `.lfm` natively (auto-ignoring Lazarus IDE design-time event stubs). After editing `.lfm`, run `pwsh -NoProfile -File scripts\lfm-inspect.ps1 <file.lfm> build\lfm-inspect` (Windows) or `bash scripts/lfm-inspect.sh <file.lfm> build/lfm-inspect` (Linux/macOS) for zero-recompile layout auditing and per-tab PNG captures.
 
 ## 3. Runtime, Thread Dispatch & Universal RTTI (`namespace laz`)
 
 ```cpp
 // Runtime, exception barrier & cross-thread dispatch
-laz::Runtime rt(dllPath = nullptr);               // No arg for sdk_import / sdk_embedded; pass path for dynamic
+laz::Runtime rt(dllPath = nullptr);               // No arg for sdk_import / sdk_static / sdk_embedded; pass path for dynamic
 rt.abiVersion(); rt.versionString();
 rt.lastErrorCode(); rt.lastErrorMessage(); rt.clearError();
 laz::Runtime::setExceptionHandler([](const std::exception&){});
@@ -54,7 +54,7 @@ auto form = app.createForm();
 app.run(); app.terminate(); app.processMessages();
 laz::Application::showMessage("msg");
 laz::Application::messageDlg("msg", LAZ_MT_INFORMATION, LAZ_MB_OK | LAZ_MB_CANCEL);
-bool dark = laz::Application::isSystemDarkMode();            // Detects Win10/11 or Linux dark mode
+bool dark = laz::Application::isSystemDarkMode();            // Detects Windows / macOS / Linux dark mode
 
 // Universal RTTI for ANY published property (dotted paths supported across all LCL classes)
 w.hasProp("Font.Size");
@@ -86,7 +86,7 @@ auto cb = laz::Widget::createByClass("TColorBox", form.raw(), panel.raw());
 
 | Class | Creation / `parent.add<T>(...)` | Specific Methods & Events |
 |---|---|---|
-| `Form` | `app.createForm()` / `Form::createStandalone()` | `clientSize(w,h)`, `clientWidth/Height()`, `center()`, `borderStyle("bsDialog")`, `menu(h)`, `allowDropFiles(b)`, `darkTitleBar(b)`, `applyDarkTheme(b)` (Win11 native dark title bar + dark theme), `showModal()`, `close()`, `loadFromFile(lfmPath)`, `loadFromMemory(p,n)`, `onShow`/`onResize`/`onClose`/`onCloseQuery`/`onDropFiles` |
+| `Form` | `app.createForm()` / `Form::createStandalone()` | `clientSize(w,h)`, `clientWidth/Height()`, `center()`, `borderStyle("bsDialog")`, `menu(h)`, `allowDropFiles(b)`, `darkTitleBar(b)`, `applyDarkTheme(b)` (cross-platform Windows/macOS/Linux dark theme), `showModal()`, `close()`, `loadFromFile(lfmPath)`, `loadFromMemory(p,n)`, `onShow`/`onResize`/`onClose`/`onCloseQuery`/`onDropFiles` |
 | `Panel` | `add<Panel>(cap="")` | `bevelOuter("bvNone"/"bvLowered"/"bvRaised")` |
 | `GroupBox` / `ScrollBox` | `add<GroupBox>(cap="")` / `add<ScrollBox>()` | General containers supporting `align`/`padding`/`gridLayout` |
 | `Splitter` | `add<Splitter>(LAZ_AL_LEFT).left(w+1).width(5)` | For `alLeft`, place `left()` past the left panel's right edge |
@@ -108,7 +108,7 @@ auto cb = laz::Widget::createByClass("TColorBox", form.raw(), panel.raw());
 | `StringGrid` | `add<StringGrid>(cols, rows)` | `colCount/rowCount`, `fixedCols/fixedRows`, `cell(c,r,s)`, `colWidth/rowHeight`, `clear()`, `onSelectCell`, `onDrawCell(cv, c, r, l, t, r, b, state)` |
 | `ValueListEditor` | `add<ValueListEditor>()` | `setValue(k,v)`, `value(k)`, `colWidth(c,px)` |
 | `TreeView` / `TreeNode` | `add<TreeView>()` | `addRoot(s)`, `addChild(n,s)`, `count()`, `clear()`, `selected()`, `fullExpand/Collapse()`, `onChange` |
-| `ListView` / `ListItem` | `add<ListView>()` | `viewStyle("vsReport")`, `rowSelect(b)`, `gridLines(b)`, `ownerData(b)`, `itemCount(n)`, `addColumn(s,w)`, `addItem(s, subs)`, `count()`, `clear()`, `onSelectItem`, `onData(item, idx)` (100k+ virtual rows) |
+| `ListView` / `ListItem` | `add<ListView>()` | `viewStyle("vsReport")`, `rowSelect(b)`, `gridLines(b)`, `ownerData(b)`, `itemCount(n)`, `addColumn(s,w)`, `addItem(s, subs)`, `count()`, `clear()`, `onSelectItem`, `onData(item, idx)` (tested up to 500k virtual rows) |
 | `Image` / `PaintBox` / `Canvas` | `add<Image>()` / `add<PaintBox>()` | `Image`: `loadFromFile(p)`, `stretch(b)`, `proportional(b)`; `PaintBox`: `canvas()`, `onPaint`; `Canvas`: `pen`, `brush`, `font`, `moveTo`, `lineTo`, `rectangle`, `ellipse`, `textOut`, `polyline(xyPairs)`, `polygon(xyPairs)`, `blitRgba(x, y, w, h, rgba, stride)` |
 | `Strings` / `StringList` / `Clipboard` | `StringList` / `Clipboard::text()` | `count()`, `at(i)`, `set(i,s)`, `add(s)`, `insert(i,s)`, `removeAt(i)`, `clear()`, `indexOf(s)`, `text()`, `toVector()` |
 
@@ -130,7 +130,7 @@ row.place(btnCancel, 100);
 
 ## 7. Pure-Text `.lfm` Authoring Rules (5 Essentials)
 
-1. **Use only registered LCL classes** (`lcl-all` default has 104 classes, `full` has 119; see [evaluation-and-migration.md](evaluation-and-migration.md)); do not invent unregistered classes such as `TRichEdit`/`TWebBrowser`.
+1. **Use only registered LCL classes** (`lcl-all` default has 103 built-in + 1 plugin = 104 classes; `full` has 119 built-in / 120 incl. plugin; see [evaluation-and-migration.md](evaluation-and-migration.md)); do not invent unregistered classes such as `TRichEdit`/`TWebBrowser`.
 2. **`TSplitter` initial order**: `alLeft` splitter `Left` must be `>` left panel's right edge; `alRight` `Left` `<` right panel `Left`; `alBottom` `Top` `<` bottom panel `Top`.
 3. **Strings & `&` escaping**: single quotes `'...'` (escape literal quote as `''`); literal `&` in captions must be `&&` (`'Alarms && Events'`).
 4. **Property syntax**: dotted paths (`BorderSpacing.Around = 6`, `ChildSizing.ControlsPerLine = 4`), sets in brackets (`Font.Style = [fsBold]`), string lists in parentheses (`Items.Strings = ('A' 'B')`), status bar panels in angle brackets with `SimplePanel = False` (`Panels = < item Text = 'Ready' Width = 200 end >`).
@@ -151,5 +151,11 @@ laz::inspect::capturePng(form, "preview.png");   // zero-dependency PNG output
 Zero-recompile `.lfm` audit + per-tab screenshot command:
 
 ```powershell
+# Windows
 pwsh -NoProfile -File scripts\lfm-inspect.ps1 examples\scada-studio\forms\ScadaStudio.lfm build\lfm-inspect
+```
+
+```bash
+# Linux / macOS
+bash scripts/lfm-inspect.sh examples/scada-studio/forms/ScadaStudio.lfm build/lfm-inspect
 ```

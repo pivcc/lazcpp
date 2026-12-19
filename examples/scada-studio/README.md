@@ -5,5 +5,11 @@
 一键零重编体检与逐页高清截图：
 
 ```powershell
+# Windows
 pwsh -NoProfile -File scripts\lfm-inspect.ps1 examples\scada-studio\forms\ScadaStudio.lfm build\lfm-inspect
+```
+
+```bash
+# Linux / macOS
+bash scripts/lfm-inspect.sh examples/scada-studio/forms/ScadaStudio.lfm build/lfm-inspect
 ```
