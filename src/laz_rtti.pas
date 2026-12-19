@@ -178,6 +178,7 @@ end;
 {$IF DEFINED(LCLQT5) OR DEFINED(LCLQT6)}
 var
   GOrigQtPalette: QPaletteH = nil;
+  GQtDarkThemeState: Integer = -1; // -1=unset, 0=light, 1=dark
 
 procedure ResetQtChildPalettes(Root: TObject; Pal: QPaletteH);
 var
@@ -228,10 +229,7 @@ begin
   if not Enable then
   begin
     if GOrigQtPalette <> nil then
-    begin
       QApplication_setPalette(GOrigQtPalette);
-      QCoreApplication_sendPostedEvents(nil, 0);
-    end;
     Exit;
   end;
   Pal := QPalette_Create();
@@ -254,7 +252,6 @@ begin
     SetRole(QPaletteHighlight,       45,  92, 156);
     SetRole(QPaletteHighlightedText, 255, 255, 255);
     QApplication_setPalette(Pal);
-    QCoreApplication_sendPostedEvents(nil, 0);
   finally
     QPalette_Destroy(Pal);
   end;
@@ -641,6 +638,7 @@ var
   WS: WideString;
   I: Integer;
   NewEnumVal: LongInt;
+  WantQtDark: Integer;
   {$ENDIF}
   {$IFDEF LCLGTK3}
   DarkVal: TGValue;
@@ -659,6 +657,7 @@ begin
         QPalette_Destroy(GOrigQtPalette);
         GOrigQtPalette := nil;
       end;
+      GQtDarkThemeState := -1;
       if WidgetSet <> nil then
         Forms.FreeWidgetSet;
       if Screen <> nil then
@@ -699,7 +698,16 @@ begin
       if QCoreApplication_instance() <> nil then
       begin
         if (Value <> nil) and (string(Value) = '1') then
+          WantQtDark := 1
+        else
+          WantQtDark := 0;
+        // Skip redundant palette/QStyleSheetStyle teardowns on repeated calls
+        // (avoids Qt 5.15 QFusionStyle::polish/QMetaObject::cast churn after deleteLater).
+        if WantQtDark = GQtDarkThemeState then
+          Exit(LAZ_OK);
+        if WantQtDark = 1 then
         begin
+          GQtDarkThemeState := 1;
           ApplyQtDarkPalette(True);
           S :=
             'QWidget { background-color: #1E2026; color: #E4E7EE; }' +
@@ -741,6 +749,7 @@ begin
         end
         else
         begin
+          GQtDarkThemeState := 0;
           WS := '';
           if (Application = nil) or (Application.ModalLevel = 0) then
             QCoreApplication_sendPostedEvents(nil, Integer(QEventDeferredDelete));
