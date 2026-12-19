@@ -15,7 +15,7 @@
 | **Linux Qt6** | **4.31 MB** (`x64`) / **4.67 MB** (`ARM64`) | **6.90 MB** (`x64`) / **7.40 MB** (`ARM64`) | **2.54 MB** (`x64`, 含 `libQt6Pas.so.6`) | **全部 PASS**（`dlopen`、直接链接、`memfd`、`disk`、27/27 压测） | **5/5 Tab `issues=0`**，现代 Qt6 Fusion 质感与 HiDPI 最佳 | **★★★★★ 现代桌面首选（Ubuntu 24.04+ / Arch / Fedora）** |
 | **Linux Qt5** | **4.13 MB** (`x64`) / **4.52 MB** (`ARM64`) | **6.78 MB** (`x64`) / **7.28 MB** (`ARM64`) | **2.44 MB** (`x64`, 含 `libQt5Pas.so.1`) | **全部 PASS**（含 `openEuler 24.03 LTS` 零依赖冒烟、27/27 压测） | **5/5 Tab `issues=0`**，兼容基线最广（`GLIBC_2.34`） | **★★★★★ 通用生产首选（信创/企业发行版覆盖最广）** |
 | **Linux GTK2** | **4.39 MB** | **6.78 MB** | **1.89 MB** | **全部 PASS**（`dlopen`、直接链接、`memfd`、`disk`、27/27 压测） | **5/5 Tab `issues=0`**，零 Qt 依赖、零控制台警告 | **★★★★★ 超轻依赖保底方案（老发行版/无 Qt 环境）** |
-| **Linux GTK3** | **4.13 MB** | **6.59 MB** | — | **全部 PASS**（已规避 Lazarus 4.4 `TFloatSpinEdit` 崩溃） | 5/5 Tab 可渲染无崩溃，但存在上游 GTK3 控件布局与菜单/状态栏局限 | **★★★☆☆ 实验性（受限于 Lazarus 4.4 上游 GTK3 成熟度）** |
+| **Linux GTK3** *(Lazarus 5.0 RC1)* | **4.39 MB** (`x64`) / **4.82 MB** (`ARM64`) | **7.05 MB** (`x64`) / **7.60 MB** (`ARM64`) | **1.94 MB** (`x64` & `ARM64`, 零 QtPas) | **全部 PASS**（`dlopen`、直接链接、`memfd`、`disk`、`openEuler` 冒烟、26/26 压测） | **5/5 Tab `issues=0`**，内置紧凑 CSS 与 `GtkCssProvider` 暗黑主题 | **★★★★★ 现代 GTK3 首选（零 QtPas 依赖，原生支持 Wayland / X11）** |
 | *(对照)* Windows Win64 | 3.09 MB | 4.74 MB | 1.57 MB | 全部 PASS（Win64 + Win32 + MinGW-w64、27/27 压测） | 5/5 Tab `issues=0` | ★★★★★ Windows 生产首选 |
 
 ### 同 `.lfm` 三后端横向渲染对比（Qt6 / Qt5 / GTK2）
@@ -25,6 +25,12 @@
 | Linux Qt6 (`libQt6Pas` · Fusion) | Linux Qt5 (`libQt5Pas` · `GLIBC_2.34`) | Linux GTK2 (零 Qt 依赖) |
 |---|---|---|
 | ![Linux Qt6 SCADA](images/linux-qt6-scada.png) | ![Linux Qt5 SCADA](images/linux-qt5-scada.png) | ![Linux GTK2 SCADA](images/linux-gtk2-scada.png) |
+
+#### `lazcpp::sdk_embedded` 自包含单文件实机渲染预览
+
+| Linux Qt6（`sdk_embedded`，`memfd_create`） | Linux Qt5（`sdk_embedded`，`memfd_create`） |
+|---|---|
+| ![Linux Qt6 Single-Binary](images/linux-qt6-single-exe.png) | ![Linux Qt5 Single-Binary](images/linux-qt5-single-exe.png) |
 
 ### 1.1 独立 Linux 云主机（Alibaba Cloud Linux 4）+ Windows 11 全量压测与泄漏实测
 
@@ -46,7 +52,7 @@
 
 1. **Linux 桌面生产环境首推 `qt5`**：界面最现代美观（圆角按钮、平滑进度条、抗锯齿字体、完整菜单栏与状态栏），145 个工业控件 5 个标签页全绿零重叠，`minimal` 裁剪后仅 **4.32 MB**，10 万行虚拟列表按可视区真虚拟化（`onDataHits=30`），且 `lazcpp::sdk_embedded` 自动内置 `libQt5Pas.so.1`（目标机器无需预装 `libqt5pas`）。
 2. **追求极简依赖或兼容老 Linux 发行版选 `gtk2`**：零 Qt 依赖、零 GTK 控制台警告、控件行为与 Windows Win32 高度一致、145 个控件全绿零重叠。
-3. **`gtk3` 暂作实验性支持**：`lazcpp` 已在运行时层规避了上游 `TFloatSpinEdit` 段错误并通过全量 C++17 单测，但 Lazarus 4.4 的 LCL GTK3 后端本身仍处 Beta 阶段（详见第 4 节已知上游局限）。
+3. **现代 GTK3 / 零 QtPas 依赖选 `gtk3`（Lazarus 5.0 RC1）**：自 `v1.1.0` 起已基于 Lazarus 5.0 RC1 补齐 x64 & ARM64 CI 与 `openEuler 24.03 LTS` 冒烟，`ScadaStudio` 5/5 Tab `issues=0`，内置紧凑控件 CSS 与 `GtkCssProvider` 暗黑主题，单文件内嵌库仅 **1.94 MB** 且无 LGPL v3 `libQt*Pas` 绑定依赖。
 
 ---
 
@@ -126,14 +132,10 @@ cmake --build build/linux-scada
 
 ---
 
-## 4. Lazarus 4.4 上游 GTK3 已知局限与跨平台 `.lfm` 编写建议
+## 4. GTK3 版本说明与跨平台 `.lfm` 编写建议
 
-实测中观测到以下现象属于 **Lazarus 4.4 LCL GTK3 后端自身尚未完善之处**（GTK2 与 Qt5 均完全正常）：
-
-1. **主菜单栏 `TMainMenu` 不显示**：GTK3 后端在挂载 `TMainMenu` 时输出 `gtk_menu_shell_insert: assertion 'GTK_IS_MENU_SHELL' failed`。
-2. **状态栏 `TStatusBar` 面板文字未绘制**：`TStatusBar` 占位正常，但子面板文本未在 GTK3 下渲染。
-3. **Adwaita 最小控件尺寸偏大**：`TEdit` / `TComboBox` / `TButton` / `TSpinEdit` 在 GTK3 Adwaita 下被 CSS 强制拉伸至约 `34px` 高、按钮最小宽度增大，紧凑绝对坐标界面（如 `24px` 行高或紧邻按钮）容易贴边或轻微重叠。
-4. **`TPageControl` 标签文本未转义 `&&`**：如 `Alarms && Events` 会原样显示双 `&`。
+- **GTK3 请使用 Lazarus 5.0 RC1+**：自 `lazcpp v1.1.0` 起，Linux GTK3（x64 / ARM64）均基于 **Lazarus 5.0 RC1** 构建并在 CI 验证，`TMainMenu`、`TStatusBar`、`TFloatSpinEdit` 与 `ScadaStudio` 5/5 Tab 均通过 `issues=0`，且 `lazcpp` 在启动时内置紧凑控件 CSS 并提供 `GtkCssProvider` 暗黑主题。
+- **若使用旧版 Lazarus 4.4 构建 GTK3**，上游仍存在已知局限：`TMainMenu` 不渲染、`TStatusBar` 面板文字缺失、以及 `TPageControl` 标签 `&&` 未转义（`TFloatSpinEdit` 小数步长崩溃已在 `lcl_major < 5` 下内置兜底）。
 
 ### 跨平台 `.lfm` 布局最佳实践
 
