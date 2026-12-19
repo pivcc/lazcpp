@@ -287,6 +287,10 @@ mkdir -p "$SDK_DIR/include" "$SDK_DIR/linux-${ARCH}"
 for h in lazcpp.h lazcpp.hpp lazcpp_embedded.hpp lazcpp_widgets.hpp lazcpp_inspect.hpp; do
   [[ -f "$ROOT/include/$h" ]] && cp -f "$ROOT/include/$h" "$SDK_DIR/include/$h"
 done
+rm -rf "$SDK_DIR/include/lazcpp"
+if [[ -d "$ROOT/include/lazcpp" ]]; then
+  cp -rf "$ROOT/include/lazcpp" "$SDK_DIR/include/"
+fi
 cp -f "$ROOT/cmake/lazcppConfig.cmake" "$SDK_DIR/lazcppConfig.cmake"
 cp -f "$SO_SRC" "$SDK_DIR/linux-${ARCH}/liblazcpp.so"
 cp -f "$EMB_LIB_SRC" "$SDK_DIR/linux-${ARCH}/liblazcpp_embedded.a"

@@ -3,7 +3,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WS="${1:-qt5}"
-DEFAULT_VER="1.1.0"
+DEFAULT_VER="1.2.0"
 [[ -f "$ROOT/VERSION" ]] && DEFAULT_VER="$(tr -d ' \r\n' < "$ROOT/VERSION")"
 VERSION="${2:-$DEFAULT_VER}"
 HOST_ARCH="$(uname -m)"
@@ -27,6 +27,7 @@ mkdir -p "$STAGE_DIR/include" "$STAGE_DIR/linux-${ARCH}"
 for h in lazcpp.h lazcpp.hpp lazcpp_embedded.hpp lazcpp_widgets.hpp lazcpp_inspect.hpp; do
   [[ -f "$ROOT/include/$h" ]] && cp -f "$ROOT/include/$h" "$STAGE_DIR/include/$h"
 done
+[[ -d "$ROOT/include/lazcpp" ]] && cp -rf "$ROOT/include/lazcpp" "$STAGE_DIR/include/"
 cp -f "$ROOT/cmake/lazcppConfig.cmake" "$STAGE_DIR/lazcppConfig.cmake"
 cp -f "$SO_SRC" "$STAGE_DIR/linux-${ARCH}/liblazcpp.so"
 EMB_SRC="$ROOT/build/bin/linux-${ARCH}-${WS}/liblazcpp_embedded.a"

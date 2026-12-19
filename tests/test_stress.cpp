@@ -125,6 +125,18 @@ static const char *kSoakLfm = R"(object SoakForm: TForm
     Caption = 'Enabled'
     Checked = True
   end
+  object CbMode: TComboBox
+    Left = 160
+    Top = 50
+    Width = 140
+    Height = 24
+    Style = csDropDownList
+    Items.Strings = (
+      'Auto'
+      'Manual'
+    )
+    ItemIndex = 0
+  end
   object MemLog: TMemo
     Left = 12
     Top = 80

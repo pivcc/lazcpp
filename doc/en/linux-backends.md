@@ -2,7 +2,7 @@
 
 # Linux Cross-Platform Benchmarks & Backend Guide (Qt6 / Qt5 / GTK2 / GTK3)
 
-`lazcpp` builds `liblazcpp.so` and `liblazcpp_embedded.a` for Linux `x86_64` from the exact same codebase and frozen **140-export C ABI**. All three widgetset backends (**Qt5**, **GTK2**, **GTK3**) have been compiled, stress-tested, and visually inspected on **Ubuntu 26.04.1 LTS (WSL2)**, **Alibaba Cloud Linux 4 (`glibc 2.38`, `GCC 12.3.0`, `Qt 5.15.11`)**, **Ubuntu 24.04 CI (`Lazarus 3.0`)**, and **Debian 13 (`Lazarus 4.0`, `GCC 14.2`)** with FPC 3.2.2.
+`lazcpp` builds `liblazcpp.so` and `liblazcpp_embedded.a` for Linux `x86_64` and `ARM64` from the exact same codebase and frozen **140-export C ABI**. All four widgetset backends (**Qt6**, **Qt5**, **GTK3**, **GTK2**) have been compiled, stress-tested, and visually inspected on **Ubuntu 26.04.1 LTS (WSL2)**, **Alibaba Cloud Linux 4 (`glibc 2.38`, `GCC 12.3.0`, `Qt 5.15.11`)**, **Ubuntu 24.04 CI (`Lazarus 3.0`)**, and **Debian 13 (`Lazarus 4.0`, `GCC 14.2`)** with FPC 3.2.2.
 
 ---
 
@@ -10,9 +10,9 @@
 
 | Backend | `minimal` (23 classes) | `lcl-all` + `3rd-party` (104 classes) | `sdk_embedded` `.a` | Functional & Stress Suites | `ScadaStudio.lfm` (145 widgets / 5 Tabs) | Verdict |
 |---|---:|---:|---:|---|---|---|
-| **Linux Qt6** | **4.31 MB** (`x64`) / **4.67 MB** (`ARM64`) | **6.90 MB** (`x64`) / **7.40 MB** (`ARM64`) | **2.54 MB** (`x64`, incl. `libQt6Pas.so.6`) | **PASS** (`dlopen`, link, `memfd`, `disk`, 27/27 stress) | **5/5 Tabs `issues=0`**, crisp Qt6 Fusion & HiDPI rendering | **★★★★★ Top Modern Linux Choice (Ubuntu 24.04+ / Fedora / Arch)** |
-| **Linux Qt5** | **4.13 MB** (`x64`) / **4.52 MB** (`ARM64`) | **6.78 MB** (`x64`) / **7.28 MB** (`ARM64`) | **2.44 MB** (`x64`, incl. `libQt5Pas.so.1`) | **PASS** (incl. `openEuler 24.03 LTS` smoke, 27/27 stress) | **5/5 Tabs `issues=0`**, widest `GLIBC_2.34` distro reach | **★★★★★ Top Enterprise / Broad-Compat Choice** |
-| **Linux GTK2** | **4.39 MB** | **6.78 MB** | **1.89 MB** | **PASS** (`dlopen`, link, `memfd`, `disk`, 27/27 stress) | **5/5 Tabs `issues=0`**, zero Qt deps & zero console warnings | **★★★★★ Ultra-Light Fallback (No-Qt / Legacy Hosts)** |
+| **Linux Qt6** | **4.31 MB** (`x64`) / **4.67 MB** (`ARM64`) | **6.90 MB** (`x64`) / **7.40 MB** (`ARM64`) | **2.54 MB** (`x64`, incl. `libQt6Pas.so.6`) | **PASS** (`dlopen`, link, `memfd`, `disk`, 26/26 stress) | **5/5 Tabs `issues=0`**, crisp Qt6 Fusion & HiDPI rendering | **★★★★★ Top Modern Linux Choice (Ubuntu 24.04+ / Fedora / Arch)** |
+| **Linux Qt5** | **4.13 MB** (`x64`) / **4.52 MB** (`ARM64`) | **6.78 MB** (`x64`) / **7.28 MB** (`ARM64`) | **2.44 MB** (`x64`, incl. `libQt5Pas.so.1`) | **PASS** (incl. `openEuler 24.03 LTS` smoke, 26/26 stress) | **5/5 Tabs `issues=0`**, widest `GLIBC_2.34` distro reach | **★★★★★ Top Enterprise / Broad-Compat Choice** |
+| **Linux GTK2** | **4.39 MB** | **6.78 MB** | **1.89 MB** | **PASS** (`dlopen`, link, `memfd`, `disk`, 26/26 stress) | **5/5 Tabs `issues=0`**, zero Qt deps & zero console warnings | **★★★★★ Ultra-Light Fallback (No-Qt / Legacy Hosts)** |
 | **Linux GTK3** *(Lazarus 5.0 RC1)* | **4.39 MB** (`x64`) / **4.82 MB** (`ARM64`) | **7.05 MB** (`x64`) / **7.60 MB** (`ARM64`) | **1.94 MB** (`x64` & `ARM64`, zero QtPas) | **PASS** (`dlopen`, link, `memfd`, `disk`, `openEuler` smoke, 26/26 stress) | **5/5 Tabs `issues=0`**, compact CSS + `GtkCssProvider` dark mode | **★★★★★ Modern GTK3 Choice (Zero QtPas, Wayland & X11 via GDK)** |
 | *(Ref)* Windows Win64 | 3.09 MB | 4.74 MB | 1.57 MB | **PASS** (Win64 + Win32 + MinGW-w64, 27/27 stress) | **5/5 Tabs `issues=0`** | **★★★★★ Production** |
 
@@ -45,6 +45,7 @@ All three screenshots render the **exact same pure-text `examples/scada-studio/f
 > **Production Takeaways**:
 > - **Qt5** is the top Linux choice: modern appearance, HiDPI support, true viewport virtualization for 100k-row `ListView` (`onDataHits=30`), and `lazcpp::sdk_embedded` automatically bundles `libQt5Pas.so.1` so target hosts do **not** need `libqt5pas` pre-installed.
 > - **GTK2** is ideal for minimal dependencies, older distros, and ultra-fast 2D X11 blitting (`1095 FPS`). For 100k+ virtual `ListView` lists, prefer Qt5.
+> - **GTK3** *(Lazarus 5.0 RC1)* ships with zero LGPL v3 `libQt*Pas` dependency and native `GtkCssProvider` dark theme. On minimal Ubuntu / Debian hosts, install `libgtk-3-0 libharfbuzz-gobject0` (`libharfbuzz-gobject.so.0` is required at runtime).
 
 ---
 
@@ -83,7 +84,7 @@ bash scripts/build-linux.sh --ws qt5 --preset full                     # 9.80 MB
 bash scripts/test-linux.sh qt5
 bash scripts/test-linux.sh gtk2
 
-# Package release tarballs (build/artifacts/lazcpp-v1.0.0-linux-x64-<ws>.tar.gz + .sha256)
+# Package release tarballs (build/artifacts/lazcpp-v1.2.0-linux-x64-<ws>.tar.gz + .sha256)
 bash scripts/package-linux.sh qt5
 bash scripts/package-linux.sh gtk2
 ```

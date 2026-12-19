@@ -1903,11 +1903,11 @@ inline void applyControlSubclass(HWND hwnd, const std::string &cls, LazHandle no
     }
     if (ux.setWindowTheme) {
         if (cls == "TComboBox" || cls == "TComboBoxEx" || cls == "TColorBox") {
-            ux.setWindowTheme(hwnd, enable ? L"DarkMode_CFD" : L"CFD", nullptr);
+            ux.setWindowTheme(hwnd, enable ? L"DarkMode_CFD" : nullptr, nullptr);
         } else if (cls == "TGroupBox") {
             ux.setWindowTheme(hwnd, enable ? L"" : nullptr, enable ? L"" : nullptr);
         } else {
-            ux.setWindowTheme(hwnd, enable ? L"DarkMode_Explorer" : L"Explorer", nullptr);
+            ux.setWindowTheme(hwnd, enable ? L"DarkMode_Explorer" : nullptr, nullptr);
         }
     }
 
@@ -1946,6 +1946,10 @@ inline void applyControlSubclass(HWND hwnd, const std::string &cls, LazHandle no
                cls == "TStringGrid" || cls == "TDrawGrid" || cls == "TValueListEditor" ||
                cls == "TListView" || cls == "TShellListView") {
         setOrRemove(&darkBorderProc, kSubDarkBorder);
+        if (!enable) {
+            SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
+                         SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+        }
         if (cls == "TListView" || cls == "TShellListView") {
             if (enable) {
                 SendMessageW(hwnd, kLvmSetBkColor, 0, static_cast<LPARAM>(kBgEditor));
@@ -2053,9 +2057,9 @@ public:
                 }
             }
             if (cls == "TStringGrid" || cls == "TDrawGrid" || cls == "TValueListEditor") {
-                if (LAZ_INVOKE(laz_prop_exists, node, "Color")) LAZ_INVOKE(laz_prop_set_int, node, "Color", bgInput);
-                if (LAZ_INVOKE(laz_prop_exists, node, "FixedColor")) LAZ_INVOKE(laz_prop_set_int, node, "FixedColor", bgSurface);
-                if (LAZ_INVOKE(laz_prop_exists, node, "GridLineColor")) LAZ_INVOKE(laz_prop_set_int, node, "GridLineColor", enable ? colorRgb(64, 68, 78) : 0x20000000u);
+                if (LAZ_INVOKE(laz_prop_exists, node, "Color")) LAZ_INVOKE(laz_prop_set_int, node, "Color", enable ? bgInput : 0x80000005u /* clWindow */);
+                if (LAZ_INVOKE(laz_prop_exists, node, "FixedColor")) LAZ_INVOKE(laz_prop_set_int, node, "FixedColor", enable ? bgSurface : 0x8000000Fu /* clBtnFace */);
+                if (LAZ_INVOKE(laz_prop_exists, node, "GridLineColor")) LAZ_INVOKE(laz_prop_set_int, node, "GridLineColor", enable ? colorRgb(64, 68, 78) : 0x00C0C0C0u /* clSilver */);
                 if (LAZ_INVOKE(laz_prop_exists, node, "Font.Color")) LAZ_INVOKE(laz_prop_set_int, node, "Font.Color", fgText);
                 if (LAZ_INVOKE(laz_prop_exists, node, "TitleFont.Color")) LAZ_INVOKE(laz_prop_set_int, node, "TitleFont.Color", fgText);
                 if (LAZ_INVOKE(laz_prop_exists, node, "Flat")) LAZ_INVOKE(laz_prop_set_int, node, "Flat", enable ? 1 : 0);
@@ -2077,8 +2081,9 @@ public:
         auto styleTree = [&](auto &&selfRef, LazHandle node) -> void {
             if (!node) return;
             std::string cls = detail::copyStr(LAZ_INVOKE(laz_class_name, node));
+            bool isSpin = (cls == "TSpinEdit" || cls == "TFloatSpinEdit");
             bool isInput = (cls == "TEdit" || cls == "TMemo" || cls == "TComboBox" || cls == "TListBox" ||
-                            cls == "TCheckListBox" || cls == "TSpinEdit" || cls == "TFloatSpinEdit" ||
+                            cls == "TCheckListBox" || isSpin ||
                             cls == "TLabeledEdit" || cls == "TMaskEdit" || cls == "TTreeView" ||
                             cls == "TShellTreeView" || cls == "TListView" || cls == "TShellListView" ||
                             cls == "TStringGrid" || cls == "TDrawGrid" || cls == "TValueListEditor");
@@ -2091,6 +2096,11 @@ public:
             if (isInput || isSurface || isWindow) {
                 if (LAZ_INVOKE(laz_prop_exists, node, "Color")) {
                     uint32_t col = isInput ? bgInput : (isSurface ? bgSurface : bgWindow);
+                    if (!enable && cls == "TToolBar") {
+                        col = 0x8000000Fu /* clBtnFace */;
+                    } else if (!enable && (isSpin || cls == "TStringGrid" || cls == "TDrawGrid" || cls == "TValueListEditor")) {
+                        col = 0x80000005u /* clWindow */;
+                    }
                     LAZ_INVOKE(laz_prop_set_int, node, "Color", col);
                 }
             }
@@ -2099,16 +2109,16 @@ public:
             }
             if (cls == "TTreeView" || cls == "TShellTreeView") {
                 if (LAZ_INVOKE(laz_prop_exists, node, "BackgroundColor")) {
-                    LAZ_INVOKE(laz_prop_set_int, node, "BackgroundColor", bgInput);
+                    LAZ_INVOKE(laz_prop_set_int, node, "BackgroundColor", enable ? bgInput : 0x80000005u /* clWindow */);
                 }
                 if (LAZ_INVOKE(laz_prop_exists, node, "TreeLineColor")) {
-                    LAZ_INVOKE(laz_prop_set_int, node, "TreeLineColor", enable ? colorRgb(72, 78, 94) : 0x20000000u);
+                    LAZ_INVOKE(laz_prop_set_int, node, "TreeLineColor", enable ? colorRgb(72, 78, 94) : 0x80000010u /* clBtnShadow */);
                 }
                 if (LAZ_INVOKE(laz_prop_exists, node, "ExpandSignColor")) {
-                    LAZ_INVOKE(laz_prop_set_int, node, "ExpandSignColor", enable ? colorRgb(158, 165, 180) : 0x20000000u);
+                    LAZ_INVOKE(laz_prop_set_int, node, "ExpandSignColor", enable ? colorRgb(158, 165, 180) : 0x80000010u /* clBtnShadow */);
                 }
                 if (LAZ_INVOKE(laz_prop_exists, node, "SelectionColor")) {
-                    LAZ_INVOKE(laz_prop_set_int, node, "SelectionColor", enable ? colorRgb(45, 92, 156) : 0x20000000u);
+                    LAZ_INVOKE(laz_prop_set_int, node, "SelectionColor", enable ? colorRgb(45, 92, 156) : 0x8000000Du /* clHighlight */);
                 }
                 if (LAZ_INVOKE(laz_prop_exists, node, "Options")) {
                     std::string opts = detail::copyStr(LAZ_INVOKE(laz_prop_get_str, node, "Options"));
@@ -2135,13 +2145,13 @@ public:
             }
             if (cls == "TStringGrid" || cls == "TDrawGrid" || cls == "TValueListEditor") {
                 if (LAZ_INVOKE(laz_prop_exists, node, "FixedColor")) {
-                    LAZ_INVOKE(laz_prop_set_int, node, "FixedColor", bgSurface);
+                    LAZ_INVOKE(laz_prop_set_int, node, "FixedColor", enable ? bgSurface : 0x8000000Fu /* clBtnFace */);
                 }
                 if (LAZ_INVOKE(laz_prop_exists, node, "GridLineColor")) {
-                    LAZ_INVOKE(laz_prop_set_int, node, "GridLineColor", enable ? colorRgb(56, 61, 74) : 0x20000000u);
+                    LAZ_INVOKE(laz_prop_set_int, node, "GridLineColor", enable ? colorRgb(56, 61, 74) : 0x00C0C0C0u /* clSilver */);
                 }
                 if (LAZ_INVOKE(laz_prop_exists, node, "SelectedColor")) {
-                    LAZ_INVOKE(laz_prop_set_int, node, "SelectedColor", enable ? colorRgb(45, 92, 156) : 0x20000000u);
+                    LAZ_INVOKE(laz_prop_set_int, node, "SelectedColor", enable ? colorRgb(45, 92, 156) : 0x8000000Du /* clHighlight */);
                 }
                 if (LAZ_INVOKE(laz_prop_exists, node, "TitleFont.Color")) {
                     LAZ_INVOKE(laz_prop_set_int, node, "TitleFont.Color", fgText);
