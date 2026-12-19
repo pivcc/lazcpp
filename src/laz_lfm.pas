@@ -225,13 +225,217 @@ begin
   AHandled := False;
 end;
 
+function LazValidateLfmText(const AText: RawByteString; out AErrMsg: string): Boolean;
+const
+  MAX_DELIM_DEPTH = 256;
+  MAX_OBJ_DEPTH = 512;
+var
+  Len, I, StartI, DelimDepth, ObjDepth: SizeInt;
+  DelimStack: array[0..MAX_DELIM_DEPTH - 1] of Char;
+  Ch, PrevNonWs: Char;
+  Ident: string;
+  PrevKwIsObjDecl: Boolean;
+begin
+  Result := True;
+  AErrMsg := '';
+  Len := Length(AText);
+  I := 1;
+  DelimDepth := 0;
+  ObjDepth := 0;
+  FillChar(DelimStack, SizeOf(DelimStack), 0);
+  PrevNonWs := #0;
+  PrevKwIsObjDecl := False;
+
+  while I <= Len do
+  begin
+    Ch := AText[I];
+    // FPC TParser treats raw NUL as EOF.
+    if Ch = #0 then
+      Break;
+
+    if Ch in [#9, #10, #13, ' '] then
+    begin
+      Inc(I);
+      Continue;
+    end;
+
+    // Single-quoted Pascal string literal ('...''...'), cannot span raw newlines.
+    if Ch = '''' then
+    begin
+      PrevKwIsObjDecl := False;
+      Inc(I);
+      while I <= Len do
+      begin
+        if (AText[I] = #0) or (AText[I] = #10) or (AText[I] = #13) then
+        begin
+          AErrMsg := 'Unterminated string literal in LFM';
+          Exit(False);
+        end;
+        if AText[I] = '''' then
+        begin
+          if (I < Len) and (AText[I + 1] = '''') then
+            Inc(I, 2)
+          else
+          begin
+            Inc(I);
+            Break;
+          end;
+        end
+        else
+          Inc(I);
+      end;
+      PrevNonWs := '''';
+      Continue;
+    end;
+
+    // Binary hex block { ... } consumed by TParser.HexToBinary.
+    if Ch = '{' then
+    begin
+      PrevKwIsObjDecl := False;
+      Inc(I);
+      while (I <= Len) and (AText[I] <> '}') and (AText[I] <> #0) do
+        Inc(I);
+      if (I > Len) or (AText[I] <> '}') then
+      begin
+        AErrMsg := 'Unclosed binary hex block in LFM';
+        Exit(False);
+      end;
+      Inc(I);
+      PrevNonWs := '}';
+      Continue;
+    end;
+
+    // Control-char literal (#123 or #$1F).
+    if Ch = '#' then
+    begin
+      PrevKwIsObjDecl := False;
+      Inc(I);
+      if (I <= Len) and (AText[I] = '$') then
+      begin
+        Inc(I);
+        while (I <= Len) and (AText[I] in ['0'..'9', 'a'..'f', 'A'..'F']) do
+          Inc(I);
+      end
+      else
+      begin
+        while (I <= Len) and (AText[I] in ['0'..'9']) do
+          Inc(I);
+      end;
+      PrevNonWs := '#';
+      Continue;
+    end;
+
+    // Delimiter stack matching: prevents unbalanced/deep nesting & guards '(' ... 'end' loop.
+    if Ch in ['(', '[', '<'] then
+    begin
+      PrevKwIsObjDecl := False;
+      if DelimDepth >= MAX_DELIM_DEPTH then
+      begin
+        AErrMsg := 'LFM delimiter nesting exceeds limit';
+        Exit(False);
+      end;
+      DelimStack[DelimDepth] := Ch;
+      Inc(DelimDepth);
+      PrevNonWs := Ch;
+      Inc(I);
+      Continue;
+    end;
+
+    if Ch in [')', ']', '>'] then
+    begin
+      PrevKwIsObjDecl := False;
+      if DelimDepth <= 0 then
+      begin
+        AErrMsg := 'Unmatched closing delimiter in LFM';
+        Exit(False);
+      end;
+      if ((Ch = ')') and (DelimStack[DelimDepth - 1] <> '(')) or
+         ((Ch = ']') and (DelimStack[DelimDepth - 1] <> '[')) or
+         ((Ch = '>') and (DelimStack[DelimDepth - 1] <> '<')) then
+      begin
+        AErrMsg := 'Mismatched delimiter in LFM';
+        Exit(False);
+      end;
+      Dec(DelimDepth);
+      PrevNonWs := Ch;
+      Inc(I);
+      Continue;
+    end;
+
+    // Identifier / keyword token scan.
+    if Ch in ['a'..'z', 'A'..'Z', '_'] then
+    begin
+      StartI := I;
+      while (I <= Len) and (AText[I] in ['a'..'z', 'A'..'Z', '0'..'9', '_']) do
+        Inc(I);
+      Ident := LowerCase(Copy(AText, StartI, I - StartI));
+
+      if PrevNonWs <> '.' then
+      begin
+        // Upstream LRSObjectTextToBinary bug #1: ProcessValue returns without advancing
+        // on 'end' inside a list '(' ... ')', causing an infinite 100% CPU loop.
+        if (DelimDepth > 0) and (DelimStack[DelimDepth - 1] = '(') then
+        begin
+          if (Ident = 'end') or (Ident = 'object') or (Ident = 'inherited') or (Ident = 'inline') then
+          begin
+            AErrMsg := 'Unexpected keyword "' + Ident + '" inside LFM list value';
+            Exit(False);
+          end;
+        end;
+
+        // Upstream LRSObjectTextToBinary bug #2: 'object end' at top-level exits
+        // ProcessObject without advancing past 'end', looping repeat..until TokenString=''.
+        if PrevKwIsObjDecl and (Ident = 'end') then
+        begin
+          AErrMsg := 'Malformed empty object declaration in LFM';
+          Exit(False);
+        end;
+
+        if (Ident = 'object') or (Ident = 'inherited') or (Ident = 'inline') then
+        begin
+          PrevKwIsObjDecl := True;
+          Inc(ObjDepth);
+          if ObjDepth > MAX_OBJ_DEPTH then
+          begin
+            AErrMsg := 'LFM object nesting exceeds limit';
+            Exit(False);
+          end;
+        end
+        else
+        begin
+          PrevKwIsObjDecl := False;
+          if (Ident = 'end') and (ObjDepth > 0) then
+            Dec(ObjDepth);
+        end;
+      end
+      else
+        PrevKwIsObjDecl := False;
+
+      PrevNonWs := AText[I - 1];
+      Continue;
+    end;
+
+    PrevKwIsObjDecl := False;
+    PrevNonWs := Ch;
+    Inc(I);
+  end;
+
+  if DelimDepth <> 0 then
+  begin
+    AErrMsg := 'Unclosed delimiter in LFM';
+    Exit(False);
+  end;
+end;
+
 function TLazFormReader.ReadStreamIntoForm(AStream: TStream; ARoot: TComponent): Int32;
 const
   TPF0_MAGIC: array[0..3] of Byte = ($54, $50, $46, $30);
 var
   Hdr: array[0..511] of Byte;
   ReadN, StartPos, I: Integer;
-  Prefix: string;
+  TextLen: Int64;
+  Prefix, ValErr: string;
+  LfmText: RawByteString;
   BinStream: TMemoryStream;
   ReadSrc: TStream;
   Reader: TReader;
@@ -273,6 +477,21 @@ begin
          (Copy(Prefix, 1, 7) <> 'inline ') then
       begin
         LazSetError(LAZ_ERR_INVALID, 'Invalid LFM or TPF0 form resource header');
+        Exit(LAZ_ERR_INVALID);
+      end;
+
+      TextLen := AStream.Size - StartPos;
+      if TextLen <= 0 then
+      begin
+        LazSetError(LAZ_ERR_INVALID, 'Empty LFM form resource');
+        Exit(LAZ_ERR_INVALID);
+      end;
+      SetLength(LfmText, TextLen);
+      AStream.Position := StartPos;
+      AStream.ReadBuffer(LfmText[1], TextLen);
+      if not LazValidateLfmText(LfmText, ValErr) then
+      begin
+        LazSetError(LAZ_ERR_INVALID, 'Invalid LFM syntax: ' + ValErr);
         Exit(LAZ_ERR_INVALID);
       end;
 
