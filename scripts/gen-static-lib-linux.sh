@@ -22,22 +22,6 @@ case "$ARCH" in
   *) echo "Unsupported arch '$ARCH'" >&2; exit 2 ;;
 esac
 
-LAZ_DIR="${LAZARUS_DIR:-}"
-if [[ -z "$LAZ_DIR" ]]; then
-  for cand in /usr/lib/lazarus/default /usr/lib/lazarus/*; do
-    if [[ -d "$cand/lcl/units/$LAZ_TAG" ]]; then LAZ_DIR="$cand"; break; fi
-  done
-fi
-if [[ -z "$LAZ_DIR" || ! -d "$LAZ_DIR/lcl/units/$LAZ_TAG" ]]; then
-  LAZ_FOUND="$(find /usr/lib/lazarus -maxdepth 3 -type d -path "*/lcl/units/$LAZ_TAG" 2>/dev/null | head -n 1 || true)"
-  if [[ -n "$LAZ_FOUND" ]]; then LAZ_DIR="$(dirname "$(dirname "$(dirname "$LAZ_FOUND")")")"; fi
-fi
-if [[ -z "$LAZ_DIR" || ! -d "$LAZ_DIR/lcl/units/$LAZ_TAG" ]]; then
-  echo "FAIL: Lazarus units for $LAZ_TAG not found (set LAZARUS_DIR); checked /usr/lib/lazarus:" >&2
-  ls -la /usr/lib/lazarus 2>/dev/null || true
-  exit 1
-fi
-
 GEN_DIR="$ROOT/build/generated"
 python3 "$ROOT/scripts/gen-static-exports.py" "$GEN_DIR/laz_static_exports.pas"
 
@@ -48,26 +32,59 @@ mkdir -p "$OUT_DIR/fpc" "$OUT_DIR/clean"
 FU_ARGS=(
   "-Fu${ROOT}/src"
   "-Fu${GEN_DIR}"
-  "-Fu${HOME}/.lazarus/lib/LazControls/lib/${LAZ_TAG}/${WS}"
-  "-Fu${HOME}/.lazarus/lib/units/${LAZ_TAG}/${WS}"
-  "-Fu${HOME}/.lazarus/lib/DateTimeCtrls/lib/${LAZ_TAG}/${WS}"
-  "-Fu${HOME}/.lazarus/lib/LCLBase/units/${LAZ_TAG}"
-  "-Fu${HOME}/.lazarus/lib/FreeTypeLaz/lib/${LAZ_TAG}"
-  "-Fu${LAZ_DIR}/components/lazcontrols/lib/${LAZ_TAG}/${WS}"
-  "-Fu${LAZ_DIR}/lcl/units/${LAZ_TAG}/${WS}"
-  "-Fu${LAZ_DIR}/components/datetimectrls/lib/${LAZ_TAG}/${WS}"
-  "-Fu${LAZ_DIR}/lcl/units/${LAZ_TAG}"
-  "-Fu${LAZ_DIR}/components/freetype/lib/${LAZ_TAG}"
-  "-Fu${LAZ_DIR}/components/lazutils/lib/${LAZ_TAG}"
-  "-Fu${LAZ_DIR}/packager/units/${LAZ_TAG}"
 )
-if [[ "$LPI_REL" == *"full"* ]]; then
+
+COMPILED_XML="$ROOT/build/obj/linux-${ARCH}-${WS}/lazcpp.compiled"
+if [[ -f "$COMPILED_XML" ]]; then
+  echo "Reading exact -Fu unit paths from $COMPILED_XML"
+  while IFS= read -r fu; do
+    [[ -n "$fu" ]] && FU_ARGS+=("$fu")
+  done < <(python3 - "$COMPILED_XML" <<'PY'
+import shlex, sys, xml.etree.ElementTree as ET
+tree = ET.parse(sys.argv[1])
+p = tree.find("Params")
+if p is not None:
+    for tok in shlex.split(p.attrib.get("Value", "")):
+        if tok.startswith("-Fu"):
+            print(tok)
+PY
+)
+else
+  LAZ_DIR="${LAZARUS_DIR:-}"
+  if [[ -z "$LAZ_DIR" ]]; then
+    for cand in /usr/lib/lazarus/default /usr/lib/lazarus/*; do
+      if [[ -d "$cand/lcl/units/$LAZ_TAG" || -d "$cand/units/$LAZ_TAG" ]]; then LAZ_DIR="$cand"; break; fi
+    done
+  fi
+  if [[ -z "$LAZ_DIR" ]]; then
+    echo "FAIL: Neither $COMPILED_XML nor Lazarus units for $LAZ_TAG found (set LAZARUS_DIR)" >&2
+    exit 1
+  fi
   FU_ARGS+=(
-    "-Fu${LAZ_DIR}/components/printers/lib/${LAZ_TAG}/${WS}"
-    "-Fu${LAZ_DIR}/components/synedit/units/${LAZ_TAG}/${WS}"
-    "-Fu${LAZ_DIR}/components/tachart/lib/${LAZ_TAG}/${WS}"
+    "-Fu${HOME}/.lazarus/lib/LazControls/lib/${LAZ_TAG}/${WS}"
+    "-Fu${HOME}/.lazarus/lib/units/${LAZ_TAG}/${WS}"
+    "-Fu${HOME}/.lazarus/lib/DateTimeCtrls/lib/${LAZ_TAG}/${WS}"
+    "-Fu${HOME}/.lazarus/lib/LCLBase/units/${LAZ_TAG}"
+    "-Fu${HOME}/.lazarus/lib/FreeTypeLaz/lib/${LAZ_TAG}"
+    "-Fu${LAZ_DIR}/components/lazcontrols/lib/${LAZ_TAG}/${WS}"
+    "-Fu${LAZ_DIR}/lcl/units/${LAZ_TAG}/${WS}"
+    "-Fu${LAZ_DIR}/components/datetimectrls/lib/${LAZ_TAG}/${WS}"
+    "-Fu${LAZ_DIR}/lcl/units/${LAZ_TAG}"
+    "-Fu${LAZ_DIR}/components/freetype/lib/${LAZ_TAG}"
+    "-Fu${LAZ_DIR}/components/lazutils/lib/${LAZ_TAG}"
+    "-Fu${LAZ_DIR}/packager/units/${LAZ_TAG}"
+    "-Fu${LAZ_DIR}/units/${LAZ_TAG}/${WS}"
+    "-Fu${LAZ_DIR}/units/${LAZ_TAG}"
   )
+  if [[ "$LPI_REL" == *"full"* ]]; then
+    FU_ARGS+=(
+      "-Fu${LAZ_DIR}/components/printers/lib/${LAZ_TAG}/${WS}"
+      "-Fu${LAZ_DIR}/components/synedit/units/${LAZ_TAG}/${WS}"
+      "-Fu${LAZ_DIR}/components/tachart/lib/${LAZ_TAG}/${WS}"
+    )
+  fi
 fi
+
 if [[ ${#EXTRA_OPTS[@]} -eq 0 && -d "$ROOT/3rd-party" ]]; then
   while IFS= read -r pp; do
     [[ -n "$pp" && -d "$pp" ]] && FU_ARGS+=("-Fu${pp}")
@@ -87,7 +104,11 @@ fi
 VALID_FU=()
 for a in "${FU_ARGS[@]}"; do
   p="${a#-Fu}"
-  [[ -d "$p" ]] && VALID_FU+=("$a")
+  if [[ -d "$p" ]]; then
+    DUP=0
+    for e in ${VALID_FU[@]+"${VALID_FU[@]}"}; do [[ "$e" == "$a" ]] && DUP=1 && break; done
+    [[ "$DUP" -eq 0 ]] && VALID_FU+=("$a")
+  fi
 done
 
 echo "=== [Linux ${ARCH} ${WS} static] Step 1: Compile lazcpp.lpr (-dLAZ_STATIC_LIB -sh) ==="

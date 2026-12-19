@@ -11,7 +11,6 @@ var
   GStaticAutoInited: LongInt = 0;
 
 procedure FpcLibMain; cdecl; external name 'FPC_LIBMAIN';
-procedure FpcLibExit; cdecl; external name 'FPC_LIB_EXIT';
 
 procedure LazStaticInit; cdecl; public name '_laz_static_init';
 begin
@@ -29,7 +28,7 @@ end;
 
 procedure LazStaticFini; cdecl; public name '_laz_static_fini';
 begin
-  FpcLibExit;
+  // Darwin sysinit.o has no FPC_LIB_EXIT symbol; FPC_LIBMAIN registers teardown internally.
 end;
 
 initialization
