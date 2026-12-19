@@ -14,8 +14,11 @@ uses
   laz_events,
   laz_lfm,
   laz_methods_gen,
-  laz_ops;
+  laz_ops{$IFDEF LAZ_STATIC_LIB},
+  laz_static_rt,
+  laz_static_exports{$ENDIF};
 
+{$IFNDEF LAZ_STATIC_LIB}
 exports
   // ABI & Error
   laz_abi_version,
@@ -182,6 +185,7 @@ exports
   laz_dtp_get_unix,
   laz_dtp_set_unix,
   laz_tray_show_balloon;
+{$ENDIF}
 
 begin
 end.

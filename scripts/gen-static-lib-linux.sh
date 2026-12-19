@@ -1,0 +1,178 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+WS="${1:-qt5}"
+ARCH="${2:-}"
+LPI_REL="${3:-src/lazcpp.lpi}"
+shift 3 2>/dev/null || true
+EXTRA_OPTS=("$@")
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+if [[ -z "$ARCH" ]]; then
+  case "$(uname -m)" in
+    aarch64|arm64) ARCH="arm64" ;;
+    x86_64|amd64)  ARCH="x64" ;;
+    *) echo "Unsupported Linux arch '$(uname -m)'" >&2; exit 2 ;;
+  esac
+fi
+
+case "$ARCH" in
+  arm64) FPC_CPU="aarch64"; LAZ_TAG="aarch64-linux" ;;
+  x64)   FPC_CPU="x86_64";  LAZ_TAG="x86_64-linux" ;;
+  *) echo "Unsupported arch '$ARCH'" >&2; exit 2 ;;
+esac
+
+LAZ_DIR="${LAZARUS_DIR:-}"
+if [[ -z "$LAZ_DIR" ]]; then
+  for cand in /usr/lib/lazarus/default /usr/lib/lazarus/4.4 /usr/lib/lazarus/3.0 /usr/lib/lazarus/2.2.0; do
+    if [[ -d "$cand/lcl/units/$LAZ_TAG" ]]; then LAZ_DIR="$cand"; break; fi
+  done
+fi
+if [[ -z "$LAZ_DIR" || ! -d "$LAZ_DIR/lcl/units/$LAZ_TAG" ]]; then
+  echo "FAIL: Lazarus units for $LAZ_TAG not found (set LAZARUS_DIR)" >&2
+  exit 1
+fi
+
+GEN_DIR="$ROOT/build/generated"
+python3 "$ROOT/scripts/gen-static-exports.py" "$GEN_DIR/laz_static_exports.pas"
+
+OUT_DIR="$ROOT/build/obj-static/linux-${ARCH}-${WS}"
+rm -rf "$OUT_DIR"
+mkdir -p "$OUT_DIR/fpc" "$OUT_DIR/clean"
+
+FU_ARGS=(
+  "-Fu${ROOT}/src"
+  "-Fu${GEN_DIR}"
+  "-Fu${HOME}/.lazarus/lib/LazControls/lib/${LAZ_TAG}/${WS}"
+  "-Fu${HOME}/.lazarus/lib/units/${LAZ_TAG}/${WS}"
+  "-Fu${HOME}/.lazarus/lib/DateTimeCtrls/lib/${LAZ_TAG}/${WS}"
+  "-Fu${HOME}/.lazarus/lib/LCLBase/units/${LAZ_TAG}"
+  "-Fu${HOME}/.lazarus/lib/FreeTypeLaz/lib/${LAZ_TAG}"
+  "-Fu${LAZ_DIR}/components/lazcontrols/lib/${LAZ_TAG}/${WS}"
+  "-Fu${LAZ_DIR}/lcl/units/${LAZ_TAG}/${WS}"
+  "-Fu${LAZ_DIR}/components/datetimectrls/lib/${LAZ_TAG}/${WS}"
+  "-Fu${LAZ_DIR}/lcl/units/${LAZ_TAG}"
+  "-Fu${LAZ_DIR}/components/freetype/lib/${LAZ_TAG}"
+  "-Fu${LAZ_DIR}/components/lazutils/lib/${LAZ_TAG}"
+  "-Fu${LAZ_DIR}/packager/units/${LAZ_TAG}"
+)
+if [[ "$LPI_REL" == *"full"* ]]; then
+  FU_ARGS+=(
+    "-Fu${LAZ_DIR}/components/printers/lib/${LAZ_TAG}/${WS}"
+    "-Fu${LAZ_DIR}/components/synedit/units/${LAZ_TAG}/${WS}"
+    "-Fu${LAZ_DIR}/components/tachart/lib/${LAZ_TAG}/${WS}"
+  )
+fi
+if [[ ${#EXTRA_OPTS[@]} -eq 0 && -d "$ROOT/3rd-party" ]]; then
+  while IFS= read -r pp; do
+    [[ -n "$pp" && -d "$pp" ]] && FU_ARGS+=("-Fu${pp}")
+  done < <(python3 - "$ROOT" <<'PY'
+import json, pathlib, sys
+root = pathlib.Path(sys.argv[1])
+tp = root / "3rd-party"
+for pf in sorted(tp.rglob("lazcpp_plugin.json")):
+    plug = json.loads(pf.read_text(encoding="utf-8"))
+    if plug.get("enabled", True) is False:
+        continue
+    for rel in plug.get("unit_paths", []):
+        print((pf.parent / rel).resolve())
+PY
+)
+fi
+VALID_FU=()
+for a in "${FU_ARGS[@]}"; do
+  p="${a#-Fu}"
+  [[ -d "$p" ]] && VALID_FU+=("$a")
+done
+
+echo "=== [Linux ${ARCH} ${WS} static] Step 1: Compile lazcpp.lpr (-dLAZ_STATIC_LIB -sh) ==="
+(
+  cd "$OUT_DIR/fpc"
+  fpc "-P${FPC_CPU}" -Tlinux -MObjFPC -Scghi -O2 -CX -XX -fPIC -vh- -vn- \
+    "-Fi${GEN_DIR}" "-Fi${OUT_DIR}/fpc" \
+    ${VALID_FU[@]+"${VALID_FU[@]}"} \
+    ${EXTRA_OPTS[@]+"${EXTRA_OPTS[@]}"} \
+    -dLCL "-dLCL${WS}" -dLAZ_USE_GENERATED_FEATURES -dLAZ_STATIC_LIB \
+    "-FU${OUT_DIR}/fpc" "-FE${OUT_DIR}/fpc" \
+    -sh "$ROOT/src/lazcpp.lpr"
+)
+
+PPAS="$(find "$OUT_DIR/fpc" -maxdepth 1 -name 'ppas*.sh' -type f | head -n 1 || true)"
+if [[ -n "$PPAS" ]] && grep -q '^echo Assembling ' "$PPAS"; then
+  sed '/^echo Linking /,$d' "$PPAS" > "$OUT_DIR/asm_only.sh"
+  (cd "$OUT_DIR/fpc" && sh "$OUT_DIR/asm_only.sh")
+fi
+
+LR="$(find "$OUT_DIR/fpc" -maxdepth 1 -name 'link*.res' -type f | head -n 1 || true)"
+if [[ -z "$LR" ]]; then
+  echo "FAIL: link*.res not found in $OUT_DIR/fpc" >&2
+  exit 1
+fi
+
+python3 - "$LR" "$OUT_DIR/fpc" "$OUT_DIR/clean" << 'PY' > "$OUT_DIR/objs.list"
+import os, re, shutil, subprocess, sys
+lr, fpc_dir, clean_dir = sys.argv[1], sys.argv[2], sys.argv[3]
+txt = open(lr, "r", encoding="utf-8", errors="replace").read()
+idx = 0
+for m in re.finditer(r"INPUT\(([^)]+)\)", txt):
+    for line in m.group(1).splitlines():
+        p = line.strip().strip('"')
+        if not p or p.startswith("-"):
+            continue
+        if not os.path.isabs(p):
+            cand = os.path.join(fpc_dir, os.path.basename(p))
+            p = cand if os.path.exists(cand) else os.path.abspath(p)
+        base = os.path.basename(p)
+        if base.startswith("crt"):
+            continue
+        if not (base.endswith(".o") or base.endswith(".or")):
+            continue
+        dst = os.path.join(clean_dir, f"{idx:03d}_{base}")
+        shutil.copy2(p, dst)
+        if base in ("si_dll.o", "dllprt0.o"):
+            subprocess.check_call([
+                "objcopy",
+                "--redefine-sym", "_start=__fpc_unused_start",
+                "--redefine-sym", "__data_start=__fpc_unused_data_start",
+                "--redefine-sym", "data_start=__fpc_unused_data_start2",
+                "--strip-debug",
+                dst,
+            ])
+        elif not base.endswith(".or"):
+            subprocess.check_call(["objcopy", "--strip-debug", dst])
+        print(dst)
+        idx += 1
+PY
+
+BIN_DIR="$ROOT/build/bin/linux-${ARCH}-${WS}"
+mkdir -p "$BIN_DIR"
+ARCHIVE_OUT="$BIN_DIR/liblazcpp_static.a"
+rm -f "$ARCHIVE_OUT"
+xargs -d '\n' -a "$OUT_DIR/objs.list" ar rcs "$ARCHIVE_OUT"
+
+DEPS_OUT="$BIN_DIR/lazcpp_static_deps.cmake"
+python3 - "$LR" "$DEPS_OUT" << 'PY'
+import re, sys
+lr, out_path = sys.argv[1], sys.argv[2]
+txt = open(lr, "r", encoding="utf-8", errors="replace").read()
+seen = []
+for m in re.finditer(r"(?:INPUT|GROUP)\(([^)]+)\)", txt):
+    for line in m.group(1).splitlines():
+        p = line.strip()
+        if p.startswith("-l") and p != "-lc" and p not in seen:
+            seen.append(p)
+with open(out_path, "w", encoding="utf-8") as f:
+    f.write("# Auto-generated by scripts/gen-static-lib-linux.sh\n")
+    f.write("set(LAZCPP_STATIC_SYS_LIBS " + " ".join(seen) + ")\n")
+    f.write("set(LAZCPP_STATIC_LINK_OPTS -Wl,--gc-sections)\n")
+print("System libs:", " ".join(seen))
+PY
+
+# Sync into build/sdk if already assembled so consumers find lazcpp::sdk_static immediately
+if [[ -d "$ROOT/build/sdk/linux-${ARCH}" ]]; then
+  cp -f "$ARCHIVE_OUT" "$ROOT/build/sdk/linux-${ARCH}/liblazcpp_static.a"
+  cp -f "$DEPS_OUT" "$ROOT/build/sdk/linux-${ARCH}/lazcpp_static_deps.cmake"
+fi
+
+SIZE_MB=$(python3 -c "import os; print(f'{os.path.getsize(\"$ARCHIVE_OUT\")/(1024*1024):.2f}')")
+echo "PASS: generated $ARCHIVE_OUT (${SIZE_MB} MB, $(wc -l < "$OUT_DIR/objs.list") objects)"

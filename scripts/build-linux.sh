@@ -7,6 +7,7 @@ PRESET="lcl-all"
 FEATURES=""
 SCAN_DIR=""
 NO_3RDPARTY=0
+BUILD_STATIC=0
 VERBOSE=0
 
 while [[ $# -gt 0 ]]; do
@@ -16,9 +17,10 @@ while [[ $# -gt 0 ]]; do
     --features) FEATURES="$2"; shift 2 ;;
     --scan-dir) SCAN_DIR="$2"; shift 2 ;;
     --no-3rdparty) NO_3RDPARTY=1; shift ;;
+    --static) BUILD_STATIC=1; shift ;;
     --verbose) VERBOSE=1; shift ;;
     -h|--help)
-      echo "Usage: $0 [--ws qt5|qt6|gtk2|gtk3] [--preset minimal|standard|lcl-all|full] [--features a,b] [--scan-dir dir] [--no-3rdparty] [--verbose]"
+      echo "Usage: $0 [--ws qt5|qt6|gtk2|gtk3] [--preset minimal|standard|lcl-all|full] [--features a,b] [--scan-dir dir] [--no-3rdparty] [--static] [--verbose]"
       exit 0
       ;;
     *) echo "Unknown option: $1" >&2; exit 2 ;;
@@ -283,6 +285,14 @@ fi
 EMB_LIB_SRC="$ROOT/build/bin/linux-${ARCH}-${WS}/liblazcpp_embedded.a"
 bash "$ROOT/scripts/gen-embedded-lib.sh" "$SO_SRC" "$WS" "$EMB_LIB_SRC"
 
+if [[ "$BUILD_STATIC" -eq 1 ]]; then
+  STATIC_EXTRA=()
+  for opt in "${EXTRA_OPTS[@]}"; do
+    [[ "$opt" == -Fu* ]] && STATIC_EXTRA+=("$opt")
+  done
+  bash "$ROOT/scripts/gen-static-lib-linux.sh" "$WS" "$ARCH" "$LPI_REL" "${STATIC_EXTRA[@]}"
+fi
+
 SDK_DIR="$ROOT/build/sdk"
 mkdir -p "$SDK_DIR/include" "$SDK_DIR/linux-${ARCH}"
 for h in lazcpp.h lazcpp.hpp lazcpp_embedded.hpp lazcpp_widgets.hpp lazcpp_inspect.hpp; do
@@ -295,6 +305,10 @@ fi
 cp -f "$ROOT/cmake/lazcppConfig.cmake" "$SDK_DIR/lazcppConfig.cmake"
 cp -f "$SO_SRC" "$SDK_DIR/linux-${ARCH}/liblazcpp.so"
 cp -f "$EMB_LIB_SRC" "$SDK_DIR/linux-${ARCH}/liblazcpp_embedded.a"
+if [[ -f "$ROOT/build/bin/linux-${ARCH}-${WS}/liblazcpp_static.a" ]]; then
+  cp -f "$ROOT/build/bin/linux-${ARCH}-${WS}/liblazcpp_static.a" "$SDK_DIR/linux-${ARCH}/liblazcpp_static.a"
+  cp -f "$ROOT/build/bin/linux-${ARCH}-${WS}/lazcpp_static_deps.cmake" "$SDK_DIR/linux-${ARCH}/lazcpp_static_deps.cmake"
+fi
 
 SIZE_MB=$(python3 -c "import os; print(f'{os.path.getsize(\"$SO_SRC\")/(1024*1024):.2f}')")
 EXPORTS=$(nm -D --defined-only "$SO_SRC" | grep -E ' T laz_' | wc -l)

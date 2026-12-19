@@ -6,6 +6,7 @@ PRESET="lcl-all"
 FEATURES=""
 SCAN_DIR=""
 NO_3RDPARTY=0
+BUILD_STATIC=0
 VERBOSE=0
 ARCH=""
 
@@ -16,9 +17,10 @@ while [[ $# -gt 0 ]]; do
     --features) FEATURES="$2"; shift 2 ;;
     --scan-dir) SCAN_DIR="$2"; shift 2 ;;
     --no-3rdparty) NO_3RDPARTY=1; shift ;;
+    --static) BUILD_STATIC=1; shift ;;
     --verbose) VERBOSE=1; shift ;;
     -h|--help)
-      echo "Usage: $0 [--arch arm64|x64] [--preset minimal|standard|lcl-all|full] [--features a,b] [--scan-dir dir] [--no-3rdparty] [--verbose]"
+      echo "Usage: $0 [--arch arm64|x64] [--preset minimal|standard|lcl-all|full] [--features a,b] [--scan-dir dir] [--no-3rdparty] [--static] [--verbose]"
       exit 0
       ;;
     *) echo "Unknown option: $1" >&2; exit 2 ;;
@@ -312,6 +314,14 @@ codesign --force --sign - "$DYLIB_SRC"
 EMB_LIB_SRC="$ROOT/build/bin/macos-${ARCH}-cocoa/liblazcpp_embedded.a"
 bash "$ROOT/scripts/gen-embedded-lib.sh" "$DYLIB_SRC" "cocoa" "$EMB_LIB_SRC"
 
+if [[ "$BUILD_STATIC" -eq 1 ]]; then
+  STATIC_EXTRA=()
+  for opt in ${PLUGIN_FU_ARGS[@]+"${PLUGIN_FU_ARGS[@]}"}; do
+    STATIC_EXTRA+=("${opt#--opt=}")
+  done
+  bash "$ROOT/scripts/gen-static-lib-macos.sh" "$ARCH" "$LPI_REL" ${STATIC_EXTRA[@]+"${STATIC_EXTRA[@]}"}
+fi
+
 SDK_DIR="$ROOT/build/sdk"
 mkdir -p "$SDK_DIR/include" "$SDK_DIR/macos-${ARCH}"
 for h in lazcpp.h lazcpp.hpp lazcpp_embedded.hpp lazcpp_widgets.hpp lazcpp_inspect.hpp; do
@@ -324,6 +334,10 @@ fi
 cp -f "$ROOT/cmake/lazcppConfig.cmake" "$SDK_DIR/lazcppConfig.cmake"
 cp -f "$DYLIB_SRC" "$SDK_DIR/macos-${ARCH}/liblazcpp.dylib"
 cp -f "$EMB_LIB_SRC" "$SDK_DIR/macos-${ARCH}/liblazcpp_embedded.a"
+if [[ -f "$ROOT/build/bin/macos-${ARCH}-cocoa/liblazcpp_static.a" ]]; then
+  cp -f "$ROOT/build/bin/macos-${ARCH}-cocoa/liblazcpp_static.a" "$SDK_DIR/macos-${ARCH}/liblazcpp_static.a"
+  cp -f "$ROOT/build/bin/macos-${ARCH}-cocoa/lazcpp_static_deps.cmake" "$SDK_DIR/macos-${ARCH}/lazcpp_static_deps.cmake"
+fi
 
 SIZE_MB=$(python3 -c "import os; print(f'{os.path.getsize(\"$DYLIB_SRC\")/(1024*1024):.2f}')")
 EXPORTS=$(nm -gU "$DYLIB_SRC" | grep -E ' T _laz_' | wc -l | tr -d ' ')

@@ -3,12 +3,42 @@
 
 #include "lazcpp.h"
 
-#if defined(LAZCPP_USE_EMBEDDED) && defined(LAZCPP_USE_IMPORT_LIB)
-#  error "LAZCPP_USE_EMBEDDED and LAZCPP_USE_IMPORT_LIB are mutually exclusive"
+#if (defined(LAZCPP_USE_EMBEDDED) + defined(LAZCPP_USE_IMPORT_LIB) + defined(LAZCPP_USE_STATIC)) > 1
+#  error "LAZCPP_USE_EMBEDDED, LAZCPP_USE_IMPORT_LIB, and LAZCPP_USE_STATIC are mutually exclusive"
 #endif
 
 #ifdef LAZCPP_USE_EMBEDDED
 #  include "lazcpp_embedded.hpp"
+#endif
+
+#ifdef LAZCPP_USE_STATIC
+#  ifdef _WIN32
+extern "C" {
+extern volatile long lazcpp_static_fpc_ready;
+void __stdcall laz_fpc_static_dllmain(uintptr_t hinst, uint32_t reason, void *reserved);
+}
+#    if defined(_MSC_VER)
+#      if defined(_WIN64)
+#        pragma comment(linker, "/INCLUDE:_tls_used")
+#        pragma comment(linker, "/INCLUDE:lazcpp_fpc_tls_cb")
+#      else
+#        pragma comment(linker, "/INCLUDE:__tls_used")
+#        pragma comment(linker, "/INCLUDE:_lazcpp_fpc_tls_cb")
+#      endif
+#    endif
+#  elif defined(__APPLE__)
+extern "C" {
+void laz_static_init(void);
+int laz_static_was_auto_inited(void);
+void laz_static_fini(void);
+}
+#  else
+extern "C" {
+extern char **environ;
+void FPC_SHARED_LIB_START(int argc, char **argv, char **envp);
+void FPC_LIB_EXIT(void);
+}
+#  endif
 #endif
 
 #ifdef _WIN32
@@ -159,7 +189,7 @@ struct RuntimeState {
     }
 };
 
-#ifdef LAZCPP_USE_IMPORT_LIB
+#if defined(LAZCPP_USE_IMPORT_LIB) || defined(LAZCPP_USE_STATIC)
 #  define LAZ_INVOKE0(fn) (::fn())
 #  define LAZ_INVOKE(fn, ...) (::fn(__VA_ARGS__))
 #else
@@ -298,6 +328,46 @@ private:
     std::shared_ptr<std::atomic<bool>> flag_;
 };
 
+#if defined(LAZCPP_USE_STATIC)
+namespace detail {
+inline void ensureStaticFpcInitialized() {
+    static std::once_flag once;
+    std::call_once(once, []() {
+#  ifdef _WIN32
+        HMODULE hMod = GetModuleHandleW(nullptr);
+        laz_fpc_static_dllmain(reinterpret_cast<uintptr_t>(hMod), DLL_PROCESS_ATTACH, nullptr);
+        InterlockedExchange(&lazcpp_static_fpc_ready, 1);
+        std::atexit([]() {
+            if (!RuntimeState::get().initialized) {
+                InterlockedExchange(&lazcpp_static_fpc_ready, 0);
+                HMODULE hm = GetModuleHandleW(nullptr);
+                laz_fpc_static_dllmain(reinterpret_cast<uintptr_t>(hm), DLL_PROCESS_DETACH, nullptr);
+            }
+        });
+#  elif defined(__APPLE__)
+        if (!laz_static_was_auto_inited()) {
+            laz_static_init();
+            std::atexit([]() {
+                if (!RuntimeState::get().initialized) {
+                    laz_static_fini();
+                }
+            });
+        }
+#  else
+        static char arg0[] = "lazcpp";
+        static char *dummyArgv[2] = { arg0, nullptr };
+        FPC_SHARED_LIB_START(1, dummyArgv, environ);
+        std::atexit([]() {
+            if (!RuntimeState::get().initialized) {
+                FPC_LIB_EXIT();
+            }
+        });
+#  endif
+    });
+}
+} // namespace detail
+#endif
+
 // ============================================================================
 // Runtime & Cross-Thread UI Dispatch
 // ============================================================================
@@ -309,7 +379,11 @@ public:
         if (st.initialized) {
             throw std::runtime_error("laz::Runtime is already active in this process");
         }
-#ifndef LAZCPP_USE_IMPORT_LIB
+#if defined(LAZCPP_USE_STATIC)
+        (void)dllPath;
+        detail::ensureStaticFpcInitialized();
+        st.ownsModule = false;
+#elif !defined(LAZCPP_USE_IMPORT_LIB)
 #  ifdef LAZCPP_USE_EMBEDDED
         if (!dllPath || !*dllPath) {
             st.module = detail::embed::loadEmbeddedModule();

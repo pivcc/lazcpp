@@ -73,8 +73,8 @@ jobs:
           .\build.bat -Arch x64 -ScanDir examples\scada-studio
           pwsh -NoProfile -File scripts\lfm-inspect.ps1 examples\scada-studio\forms\ScadaStudio.lfm build\lfm-inspect-pruned -Rebuild
 
-      - name: Build Win64 & Win32 DLLs, import libraries, widgets header, and SDK (lcl-all)
-        run: .\build.bat -Arch all -Preset lcl-all
+      - name: Build Win64 & Win32 DLLs, import libraries, embedded/static libraries, widgets header, and SDK (lcl-all)
+        run: .\build.bat -Arch all -Preset lcl-all -Static
 
       - name: Run MSVC C++17 tests & upgraded stress soak (Win64 + Win32)
         run: pwsh -NoProfile -File scripts\run-tests.ps1
@@ -161,6 +161,42 @@ jobs:
       - name: Verify pure .lfm ScadaStudio (5 tabs, zero-issue inspect + PNG)
         run: pwsh -NoProfile -File scripts\lfm-inspect.ps1 examples\scada-studio\forms\ScadaStudio.lfm build\lfm-inspect
 
+      - name: Verify native static link consumer (lazcpp::sdk_static, Win64 & Win32)
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $stSrc = Join-Path $PWD 'build\static-smoke'
+          New-Item -ItemType Directory -Force -Path $stSrc | Out-Null
+          Set-Content -Path "$stSrc\CMakeLists.txt" -Value @"
+          cmake_minimum_required(VERSION 3.15)
+          project(static_smoke LANGUAGES CXX)
+          set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded`$<`$<CONFIG:Debug>:Debug>")
+          find_package(lazcpp CONFIG REQUIRED)
+          add_executable(static_smoke main.cpp)
+          target_link_libraries(static_smoke PRIVATE lazcpp::sdk_static)
+          lazcpp_configure_app(static_smoke)
+          "@
+          Set-Content -Path "$stSrc\main.cpp" -Value @'
+          #include "lazcpp.hpp"
+          #include <iostream>
+          int main() {
+              laz::Runtime rt;
+              laz::Application::instance().title("static_smoke").initialize();
+              auto f = laz::Form::createStandalone();
+              f->caption("Static OK").bounds(40, 40, 320, 200).show();
+              laz::Application::instance().processMessages();
+              std::cout << "STATIC_SMOKE_PASS " << rt.versionString() << "\n";
+              return 0;
+          }
+          '@
+          $sdk = (Resolve-Path build\sdk).Path
+          foreach ($a in @('x64', 'Win32')) {
+            cmake -S $stSrc -B "$stSrc\build-$a" -A $a -DCMAKE_PREFIX_PATH="$sdk"
+            cmake --build "$stSrc\build-$a" --config Release
+            if (Test-Path "$stSrc\build-$a\Release\lazcpp.dll") { throw "Unexpected lazcpp.dll beside static $a exe" }
+            & "$stSrc\build-$a\Release\static_smoke.exe"
+          }
+
       - name: Package Windows release archive
         run: |
           $pkgVer = if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -match '^v(.+)$') { $Matches[1] } else { '' }
@@ -216,6 +252,15 @@ jobs:
       - name: Build, test, stress-check & inspect Linux Qt5 & GTK2 (${{ matrix.arch }}, glibc 2.35 baseline)
         run: |
           bash scripts/test-linux.sh qt5
+          bash scripts/gen-static-lib-linux.sh qt5 ${{ matrix.arch }}
+          echo "=== Verify Linux qt5 lazcpp::sdk_static ==="
+          rm -rf /tmp/st-smoke-qt5 && mkdir -p /tmp/st-smoke-qt5
+          printf 'cmake_minimum_required(VERSION 3.15)\nproject(static_smoke LANGUAGES CXX)\nfind_package(lazcpp CONFIG REQUIRED)\nadd_executable(static_smoke main.cpp)\ntarget_link_libraries(static_smoke PRIVATE lazcpp::sdk_static)\nlazcpp_configure_app(static_smoke)\n' > /tmp/st-smoke-qt5/CMakeLists.txt
+          printf '#include "lazcpp.hpp"\n#include <iostream>\nint main(){ laz::Runtime rt; laz::Application::instance().title("st").initialize(); auto f=laz::Form::createStandalone(); f->caption("OK").bounds(40,40,320,200).show(); laz::Application::instance().processMessages(); std::cout << "STATIC_SMOKE_PASS " << rt.versionString() << "\\n"; return 0; }\n' > /tmp/st-smoke-qt5/main.cpp
+          cmake -S /tmp/st-smoke-qt5 -B /tmp/st-smoke-qt5/b -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$PWD/build/sdk"
+          cmake --build /tmp/st-smoke-qt5/b
+          ! ldd /tmp/st-smoke-qt5/b/static_smoke | grep -qi liblazcpp
+          env -u WAYLAND_DISPLAY GDK_BACKEND=x11 QT_QPA_PLATFORM=xcb xvfb-run -a -s "-screen 0 1280x800x24" /tmp/st-smoke-qt5/b/static_smoke
           echo "=== Max GLIBC symbol in liblazcpp.so (qt5) ==="
           objdump -T build/bin/linux-${{ matrix.arch }}-qt5/liblazcpp.so | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -n 5 || true
           cmake -S examples/single-exe -B build/linux-single-exe-qt5 -G Ninja -DCMAKE_BUILD_TYPE=Release
@@ -224,6 +269,15 @@ jobs:
           env -u WAYLAND_DISPLAY GDK_BACKEND=x11 QT_QPA_PLATFORM=xcb xvfb-run -a -s "-screen 0 1920x1080x24" \
             ./build/linux-single-exe-qt5/lazcpp_single_exe --inspect build/linux-single-exe-qt5/preview.png
           bash scripts/test-linux.sh gtk2
+          bash scripts/gen-static-lib-linux.sh gtk2 ${{ matrix.arch }}
+          echo "=== Verify Linux gtk2 lazcpp::sdk_static ==="
+          rm -rf /tmp/st-smoke-gtk2 && mkdir -p /tmp/st-smoke-gtk2
+          printf 'cmake_minimum_required(VERSION 3.15)\nproject(static_smoke LANGUAGES CXX)\nfind_package(lazcpp CONFIG REQUIRED)\nadd_executable(static_smoke main.cpp)\ntarget_link_libraries(static_smoke PRIVATE lazcpp::sdk_static)\nlazcpp_configure_app(static_smoke)\n' > /tmp/st-smoke-gtk2/CMakeLists.txt
+          printf '#include "lazcpp.hpp"\n#include <iostream>\nint main(){ laz::Runtime rt; laz::Application::instance().title("st").initialize(); auto f=laz::Form::createStandalone(); f->caption("OK").bounds(40,40,320,200).show(); laz::Application::instance().processMessages(); std::cout << "STATIC_SMOKE_PASS " << rt.versionString() << "\\n"; return 0; }\n' > /tmp/st-smoke-gtk2/main.cpp
+          cmake -S /tmp/st-smoke-gtk2 -B /tmp/st-smoke-gtk2/b -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$PWD/build/sdk"
+          cmake --build /tmp/st-smoke-gtk2/b
+          ! ldd /tmp/st-smoke-gtk2/b/static_smoke | grep -qi liblazcpp
+          env -u WAYLAND_DISPLAY GDK_BACKEND=x11 xvfb-run -a -s "-screen 0 1280x800x24" /tmp/st-smoke-gtk2/b/static_smoke
 
       - name: Package Linux Qt5 & GTK2 release archives (${{ matrix.arch }})
         run: |
@@ -305,6 +359,15 @@ jobs:
       - name: Build, test, stress-check & inspect Linux Qt6 (${{ matrix.arch }})
         run: |
           bash scripts/test-linux.sh qt6
+          bash scripts/gen-static-lib-linux.sh qt6 ${{ matrix.arch }}
+          echo "=== Verify Linux qt6 lazcpp::sdk_static ==="
+          rm -rf /tmp/st-smoke-qt6 && mkdir -p /tmp/st-smoke-qt6
+          printf 'cmake_minimum_required(VERSION 3.15)\nproject(static_smoke LANGUAGES CXX)\nfind_package(lazcpp CONFIG REQUIRED)\nadd_executable(static_smoke main.cpp)\ntarget_link_libraries(static_smoke PRIVATE lazcpp::sdk_static)\nlazcpp_configure_app(static_smoke)\n' > /tmp/st-smoke-qt6/CMakeLists.txt
+          printf '#include "lazcpp.hpp"\n#include <iostream>\nint main(){ laz::Runtime rt; laz::Application::instance().title("st").initialize(); auto f=laz::Form::createStandalone(); f->caption("OK").bounds(40,40,320,200).show(); laz::Application::instance().processMessages(); std::cout << "STATIC_SMOKE_PASS " << rt.versionString() << "\\n"; return 0; }\n' > /tmp/st-smoke-qt6/main.cpp
+          cmake -S /tmp/st-smoke-qt6 -B /tmp/st-smoke-qt6/b -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$PWD/build/sdk"
+          cmake --build /tmp/st-smoke-qt6/b
+          ! ldd /tmp/st-smoke-qt6/b/static_smoke | grep -qi liblazcpp
+          env -u WAYLAND_DISPLAY GDK_BACKEND=x11 QT_QPA_PLATFORM=xcb xvfb-run -a -s "-screen 0 1280x800x24" /tmp/st-smoke-qt6/b/static_smoke
           cmake -S examples/single-exe -B build/linux-single-exe-qt6 -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build build/linux-single-exe-qt6
           test ! -e build/linux-single-exe-qt6/liblazcpp.so
@@ -394,6 +457,15 @@ jobs:
       - name: Build, test, stress-check & inspect Linux GTK3 (${{ matrix.arch }}, glibc 2.35 baseline)
         run: |
           bash scripts/test-linux.sh gtk3
+          bash scripts/gen-static-lib-linux.sh gtk3 ${{ matrix.arch }}
+          echo "=== Verify Linux gtk3 lazcpp::sdk_static ==="
+          rm -rf /tmp/st-smoke-gtk3 && mkdir -p /tmp/st-smoke-gtk3
+          printf 'cmake_minimum_required(VERSION 3.15)\nproject(static_smoke LANGUAGES CXX)\nfind_package(lazcpp CONFIG REQUIRED)\nadd_executable(static_smoke main.cpp)\ntarget_link_libraries(static_smoke PRIVATE lazcpp::sdk_static)\nlazcpp_configure_app(static_smoke)\n' > /tmp/st-smoke-gtk3/CMakeLists.txt
+          printf '#include "lazcpp.hpp"\n#include <iostream>\nint main(){ laz::Runtime rt; laz::Application::instance().title("st").initialize(); auto f=laz::Form::createStandalone(); f->caption("OK").bounds(40,40,320,200).show(); laz::Application::instance().processMessages(); std::cout << "STATIC_SMOKE_PASS " << rt.versionString() << "\\n"; return 0; }\n' > /tmp/st-smoke-gtk3/main.cpp
+          cmake -S /tmp/st-smoke-gtk3 -B /tmp/st-smoke-gtk3/b -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$PWD/build/sdk"
+          cmake --build /tmp/st-smoke-gtk3/b
+          ! ldd /tmp/st-smoke-gtk3/b/static_smoke | grep -qi liblazcpp
+          env -u WAYLAND_DISPLAY GDK_BACKEND=x11 xvfb-run -a -s "-screen 0 1280x800x24" /tmp/st-smoke-gtk3/b/static_smoke
           echo "=== Max GLIBC symbol in liblazcpp.so (gtk3) ==="
           objdump -T build/bin/linux-${{ matrix.arch }}-gtk3/liblazcpp.so | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -n 5 || true
           cmake -S examples/single-exe -B build/linux-single-exe-gtk3 -G Ninja -DCMAKE_BUILD_TYPE=Release
@@ -582,7 +654,17 @@ jobs:
           bash scripts/build-macos.sh --arch ${{ matrix.arch }} --scan-dir examples/scada-studio
 
       - name: Build, test, stress-check & inspect macOS Cocoa (${{ matrix.arch }})
-        run: bash scripts/test-macos.sh ${{ matrix.arch }}
+        run: |
+          bash scripts/test-macos.sh ${{ matrix.arch }}
+          bash scripts/gen-static-lib-macos.sh ${{ matrix.arch }}
+          echo "=== Verify macOS ${{ matrix.arch }} lazcpp::sdk_static ==="
+          rm -rf /tmp/st-smoke-mac && mkdir -p /tmp/st-smoke-mac
+          printf 'cmake_minimum_required(VERSION 3.15)\nproject(static_smoke LANGUAGES CXX)\nfind_package(lazcpp CONFIG REQUIRED)\nadd_executable(static_smoke main.cpp)\ntarget_link_libraries(static_smoke PRIVATE lazcpp::sdk_static)\nlazcpp_configure_app(static_smoke)\n' > /tmp/st-smoke-mac/CMakeLists.txt
+          printf '#include "lazcpp.hpp"\n#include <iostream>\nint main(){ laz::Runtime rt; laz::Application::instance().title("st").initialize(); auto f=laz::Form::createStandalone(); f->caption("OK").bounds(40,40,320,200).show(); laz::Application::instance().processMessages(); std::cout << "STATIC_SMOKE_PASS " << rt.versionString() << "\\n"; return 0; }\n' > /tmp/st-smoke-mac/main.cpp
+          cmake -S /tmp/st-smoke-mac -B /tmp/st-smoke-mac/b -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$PWD/build/sdk"
+          cmake --build /tmp/st-smoke-mac/b
+          ! otool -L /tmp/st-smoke-mac/b/static_smoke | tail -n +2 | grep -qi liblazcpp
+          /tmp/st-smoke-mac/b/static_smoke
 
       - name: Package macOS release archive (${{ matrix.arch }})
         run: |

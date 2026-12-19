@@ -10,6 +10,7 @@
     [switch]$NoThirdParty,
     [string]$Lazbuild = '',
     [string]$SignCommand = '',
+    [switch]$Static,
     [switch]$VerboseBuild
 )
 
@@ -231,6 +232,11 @@ foreach ($a in $arches) {
     if ($LASTEXITCODE -ne 0) { throw "Import library generation failed for $a" }
     & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'gen-embedded-lib.ps1') -DllPath $dll -Arch $a -SignCommand $SignCommand
     if ($LASTEXITCODE -ne 0) { throw "Embedded static library generation failed for $a" }
+    if ($Static) {
+        $lazarusDirArg = if ($env:LAZARUS_DIR) { $env:LAZARUS_DIR } else { '' }
+        & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'gen-static-lib.ps1') -Arch $a -LazarusDir $lazarusDirArg -PluginUnitPaths $pluginUnitPaths -LpiRel $lpiRel
+        if ($LASTEXITCODE -ne 0) { throw "Native static library generation failed for $a" }
+    }
 }
 
 # Step 2: Regenerate include/lazcpp_widgets.hpp from built x64 DLL RTTI + spec/methods.json + 3rd-party
@@ -268,7 +274,7 @@ foreach ($a in @('x64', 'x86')) {
     if (Test-Path -LiteralPath (Join-Path $srcBin 'lazcpp.dll')) {
         $dstBin = Join-Path $sdkDir $a
         New-Item -ItemType Directory -Path $dstBin -Force | Out-Null
-        foreach ($f in @('lazcpp.dll', 'lazcpp.lib', 'lazcpp.def', 'lazcpp_embedded.lib')) {
+        foreach ($f in @('lazcpp.dll', 'lazcpp.lib', 'lazcpp.def', 'lazcpp_embedded.lib', 'lazcpp_static.lib', 'lazcpp_lcl.res', 'lazcpp_lcl_res.obj')) {
             $p = Join-Path $srcBin $f
             if (Test-Path -LiteralPath $p) { Copy-Item -LiteralPath $p -Destination (Join-Path $dstBin $f) -Force }
         }
