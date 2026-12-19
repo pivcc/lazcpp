@@ -112,14 +112,130 @@ if(NOT TARGET lazcpp::sdk_embedded)
 endif()
 
 function(lazcpp_configure_app target_name)
-    cmake_parse_arguments(ARG "NO_MANIFEST;NO_DLL_COPY" "" "" ${ARGN})
-    if(WIN32 AND NOT ARG_NO_MANIFEST)
-        if(MSVC AND EXISTS "${LAZCPP_MANIFEST_FILE}")
-            target_sources(${target_name} PRIVATE "${LAZCPP_MANIFEST_FILE}")
-        elseif(MINGW AND CMAKE_RC_COMPILER AND EXISTS "${LAZCPP_RC_FILE}")
-            set_source_files_properties("${LAZCPP_RC_FILE}" PROPERTIES
-                INCLUDE_DIRECTORIES "${_LAZCPP_SDK_DIR}")
-            target_sources(${target_name} PRIVATE "${LAZCPP_RC_FILE}")
+    cmake_parse_arguments(ARG "NO_MANIFEST;NO_DLL_COPY;MACOS_BUNDLE" "APP_ICON;BUNDLE_ID" "" ${ARGN})
+    if(WIN32)
+        set(_laz_win_icon_rc "")
+        if(ARG_APP_ICON)
+            get_filename_component(_laz_icon_abs "${ARG_APP_ICON}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+            string(TOLOWER "${_laz_icon_abs}" _laz_icon_lower)
+            if(_laz_icon_lower MATCHES "\\.ico$")
+                if(NOT EXISTS "${_laz_icon_abs}")
+                    message(FATAL_ERROR "lazcpp_configure_app: APP_ICON not found: ${_laz_icon_abs}")
+                endif()
+                string(REPLACE "\\" "/" _laz_win_icon_rc "${_laz_icon_abs}")
+            else()
+                message(STATUS "lazcpp_configure_app: ignoring non-.ico APP_ICON '${ARG_APP_ICON}' on Windows")
+            endif()
+        endif()
+
+        if(MSVC)
+            if(NOT ARG_NO_MANIFEST AND EXISTS "${LAZCPP_MANIFEST_FILE}")
+                target_sources(${target_name} PRIVATE "${LAZCPP_MANIFEST_FILE}")
+            endif()
+            if(_laz_win_icon_rc)
+                set(_laz_res_rc "${CMAKE_CURRENT_BINARY_DIR}/${target_name}_lazcpp_icon.rc")
+                set(_laz_res_rc_tmp "${_laz_res_rc}.tmp")
+                file(WRITE "${_laz_res_rc_tmp}" "IDI_APPICON ICON \"${_laz_win_icon_rc}\"\n")
+                execute_process(COMMAND ${CMAKE_COMMAND} -E copy_if_different "${_laz_res_rc_tmp}" "${_laz_res_rc}")
+                file(REMOVE "${_laz_res_rc_tmp}")
+                set_source_files_properties("${_laz_res_rc}" PROPERTIES
+                    OBJECT_DEPENDS "${_laz_icon_abs}")
+                target_sources(${target_name} PRIVATE "${_laz_res_rc}")
+            endif()
+        elseif(MINGW AND CMAKE_RC_COMPILER)
+            if(_laz_win_icon_rc)
+                set(_laz_rc_content "IDI_APPICON ICON \"${_laz_win_icon_rc}\"\n")
+                set(_laz_rc_deps "${_laz_icon_abs}")
+                if(NOT ARG_NO_MANIFEST AND EXISTS "${LAZCPP_MANIFEST_FILE}")
+                    string(REPLACE "\\" "/" _laz_manifest_rc "${LAZCPP_MANIFEST_FILE}")
+                    string(APPEND _laz_rc_content "1 24 \"${_laz_manifest_rc}\"\n")
+                    list(APPEND _laz_rc_deps "${LAZCPP_MANIFEST_FILE}")
+                endif()
+                set(_laz_res_rc "${CMAKE_CURRENT_BINARY_DIR}/${target_name}_lazcpp_res.rc")
+                set(_laz_res_rc_tmp "${_laz_res_rc}.tmp")
+                file(WRITE "${_laz_res_rc_tmp}" "${_laz_rc_content}")
+                execute_process(COMMAND ${CMAKE_COMMAND} -E copy_if_different "${_laz_res_rc_tmp}" "${_laz_res_rc}")
+                file(REMOVE "${_laz_res_rc_tmp}")
+                set_source_files_properties("${_laz_res_rc}" PROPERTIES
+                    OBJECT_DEPENDS "${_laz_rc_deps}")
+                target_sources(${target_name} PRIVATE "${_laz_res_rc}")
+            elseif(NOT ARG_NO_MANIFEST AND EXISTS "${LAZCPP_RC_FILE}")
+                set_source_files_properties("${LAZCPP_RC_FILE}" PROPERTIES
+                    INCLUDE_DIRECTORIES "${_LAZCPP_SDK_DIR}")
+                target_sources(${target_name} PRIVATE "${LAZCPP_RC_FILE}")
+            endif()
+        endif()
+    elseif(APPLE)
+        get_target_property(_laz_is_bundle ${target_name} MACOSX_BUNDLE)
+        if(ARG_MACOS_BUNDLE OR _laz_is_bundle)
+            set(_laz_bundle_id "io.lazcpp.${target_name}")
+            if(ARG_BUNDLE_ID)
+                set(_laz_bundle_id "${ARG_BUNDLE_ID}")
+            endif()
+            set_target_properties(${target_name} PROPERTIES
+                MACOSX_BUNDLE TRUE
+                MACOSX_BUNDLE_BUNDLE_NAME "${target_name}"
+                MACOSX_BUNDLE_GUI_IDENTIFIER "${_laz_bundle_id}"
+            )
+            get_target_property(_laz_custom_plist ${target_name} MACOSX_BUNDLE_INFO_PLIST)
+            if(NOT _laz_custom_plist)
+                set(_laz_plist_in "${CMAKE_CURRENT_BINARY_DIR}/${target_name}_lazcpp_Info.plist.in")
+                set(_laz_plist_tmp "${_laz_plist_in}.tmp")
+                file(WRITE "${_laz_plist_tmp}"
+"<?xml version=\"1.0\" encoding=\"UTF-8\"?>
+<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">
+<plist version=\"1.0\">
+<dict>
+\t<key>CFBundleDevelopmentRegion</key>
+\t<string>en</string>
+\t<key>CFBundleExecutable</key>
+\t<string>\${MACOSX_BUNDLE_EXECUTABLE_NAME}</string>
+\t<key>CFBundleIconFile</key>
+\t<string>\${MACOSX_BUNDLE_ICON_FILE}</string>
+\t<key>CFBundleIdentifier</key>
+\t<string>\${MACOSX_BUNDLE_GUI_IDENTIFIER}</string>
+\t<key>CFBundleInfoDictionaryVersion</key>
+\t<string>6.0</string>
+\t<key>CFBundleName</key>
+\t<string>\${MACOSX_BUNDLE_BUNDLE_NAME}</string>
+\t<key>CFBundlePackageType</key>
+\t<string>APPL</string>
+\t<key>CFBundleShortVersionString</key>
+\t<string>\${MACOSX_BUNDLE_SHORT_VERSION_STRING}</string>
+\t<key>CFBundleVersion</key>
+\t<string>\${MACOSX_BUNDLE_BUNDLE_VERSION}</string>
+\t<key>NSHighResolutionCapable</key>
+\t<true/>
+</dict>
+</plist>
+")
+                execute_process(COMMAND ${CMAKE_COMMAND} -E copy_if_different "${_laz_plist_tmp}" "${_laz_plist_in}")
+                file(REMOVE "${_laz_plist_tmp}")
+                set_target_properties(${target_name} PROPERTIES
+                    MACOSX_BUNDLE_INFO_PLIST "${_laz_plist_in}"
+                )
+            endif()
+            if(ARG_APP_ICON)
+                get_filename_component(_laz_icon_abs "${ARG_APP_ICON}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+                string(TOLOWER "${_laz_icon_abs}" _laz_icon_lower)
+                if(_laz_icon_lower MATCHES "\\.icns$")
+                    if(NOT EXISTS "${_laz_icon_abs}")
+                        message(FATAL_ERROR "lazcpp_configure_app: APP_ICON not found: ${_laz_icon_abs}")
+                    endif()
+                    get_filename_component(_laz_icon_name "${_laz_icon_abs}" NAME)
+                    set_target_properties(${target_name} PROPERTIES
+                        MACOSX_BUNDLE_ICON_FILE "${_laz_icon_name}"
+                    )
+                    target_sources(${target_name} PRIVATE "${_laz_icon_abs}")
+                    set_source_files_properties("${_laz_icon_abs}" PROPERTIES
+                        MACOSX_PACKAGE_LOCATION "Resources"
+                    )
+                else()
+                    message(STATUS "lazcpp_configure_app: ignoring non-.icns APP_ICON '${ARG_APP_ICON}' on macOS")
+                endif()
+            endif()
+        elseif(ARG_BUNDLE_ID)
+            message(WARNING "lazcpp_configure_app: BUNDLE_ID ignored because '${target_name}' is not a MACOSX_BUNDLE (pass MACOS_BUNDLE)")
         endif()
     endif()
     get_target_property(_laz_linked ${target_name} LINK_LIBRARIES)
@@ -133,19 +249,27 @@ function(lazcpp_configure_app target_name)
                     "${LAZCPP_DLL_FILE}" "$<TARGET_FILE_DIR:${target_name}>/lazcpp.dll"
             VERBATIM)
     elseif(APPLE AND NOT ARG_NO_DLL_COPY AND NOT _laz_uses_embedded AND EXISTS "${LAZCPP_SO_FILE}")
-        set_target_properties(${target_name} PROPERTIES
-            BUILD_RPATH "@executable_path"
-            INSTALL_RPATH "@executable_path"
-        )
-        add_custom_command(TARGET ${target_name} POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                    "${LAZCPP_SO_FILE}" "$<TARGET_FILE_DIR:${target_name}>/liblazcpp.dylib"
-            VERBATIM)
+        get_target_property(_laz_is_bundle_rpath ${target_name} MACOSX_BUNDLE)
+        if(ARG_MACOS_BUNDLE OR _laz_is_bundle_rpath)
+            set_property(TARGET ${target_name} APPEND PROPERTY BUILD_RPATH "@executable_path/../Frameworks")
+            set_property(TARGET ${target_name} APPEND PROPERTY INSTALL_RPATH "@executable_path/../Frameworks")
+            add_custom_command(TARGET ${target_name} POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E make_directory
+                        "$<TARGET_BUNDLE_CONTENT_DIR:${target_name}>/Frameworks"
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                        "${LAZCPP_SO_FILE}" "$<TARGET_BUNDLE_CONTENT_DIR:${target_name}>/Frameworks/liblazcpp.dylib"
+                VERBATIM)
+        else()
+            set_property(TARGET ${target_name} APPEND PROPERTY BUILD_RPATH "@executable_path")
+            set_property(TARGET ${target_name} APPEND PROPERTY INSTALL_RPATH "@executable_path")
+            add_custom_command(TARGET ${target_name} POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                        "${LAZCPP_SO_FILE}" "$<TARGET_FILE_DIR:${target_name}>/liblazcpp.dylib"
+                VERBATIM)
+        endif()
     elseif(NOT WIN32 AND NOT APPLE AND NOT ARG_NO_DLL_COPY AND NOT _laz_uses_embedded AND EXISTS "${LAZCPP_SO_FILE}")
-        set_target_properties(${target_name} PROPERTIES
-            BUILD_RPATH "\$ORIGIN"
-            INSTALL_RPATH "\$ORIGIN"
-        )
+        set_property(TARGET ${target_name} APPEND PROPERTY BUILD_RPATH "\$ORIGIN")
+        set_property(TARGET ${target_name} APPEND PROPERTY INSTALL_RPATH "\$ORIGIN")
         add_custom_command(TARGET ${target_name} POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E copy_if_different
                     "${LAZCPP_SO_FILE}" "$<TARGET_FILE_DIR:${target_name}>/liblazcpp.so"

@@ -720,14 +720,26 @@ inline void *loadEmbeddedModule() {
         }
         if (!allReady || primaryPath.empty()) continue;
 
+        std::string preloadErr;
         for (const auto &p : preloadPaths) {
-            dlopen(p.c_str(), dlFlags);
+            dlerror();
+            if (!dlopen(p.c_str(), dlFlags)) {
+                const char *pe = dlerror();
+                if (pe && *pe && preloadErr.empty()) {
+                    preloadErr = pe;
+                }
+            }
         }
         dlerror();
         void *mod = dlopen(primaryPath.c_str(), dlFlags);
         if (mod) return mod;
         const char *err = dlerror();
-        lastErr = err ? std::string(err) : "dlopen failed";
+        std::string primaryErr = err ? std::string(err) : "dlopen failed";
+        if (!preloadErr.empty()) {
+            lastErr = primaryErr + " (preload failed: " + preloadErr + ")";
+        } else {
+            lastErr = primaryErr;
+        }
     }
     throw std::runtime_error("lazcpp_embedded: " + lastErr);
 }

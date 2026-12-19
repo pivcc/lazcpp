@@ -295,6 +295,50 @@ int main(int argc, char **argv) {
                       "laz_on_draw_cell accepts TDrawGrid");
                 CHECK(LAZ_INVOKE(laz_on_tree_change, stv.raw(), &DummyCbs::tree, nullptr, nullptr) == LAZ_OK,
                       "laz_on_tree_change accepts TShellTreeView");
+
+                // v1.1.0: generalized clearEvent on non-TNotifyEvent events + ergonomic C++17 wrappers
+                {
+                    int64_t beforeClear = laz::Runtime::activeCallbackCount();
+                    wf->onCloseQuery([](LazHandle, bool &) {});
+                    mvPanel.onMouseMove([](uint32_t, int32_t, int32_t) {});
+                    mvPanel.onMouseWheel([](int32_t, uint32_t, int32_t, int32_t, bool &) {});
+                    sgCore.onSelectCell([](int32_t, int32_t, bool &) {});
+                    CHECK(laz::Runtime::activeCallbackCount() == beforeClear + 3,
+                          "rebind/bind non-TNotifyEvent callbacks before clearEvent");
+                    wf->clearEvent("OnCloseQuery");
+                    CHECK(rt.lastErrorCode() == LAZ_OK, "clearEvent(OnCloseQuery) succeeds");
+                    mvPanel.clearEvent("OnMouseMove");
+                    CHECK(rt.lastErrorCode() == LAZ_OK, "clearEvent(OnMouseMove) succeeds");
+                    mvPanel.clearEvent("OnMouseWheel");
+                    CHECK(rt.lastErrorCode() == LAZ_OK, "clearEvent(OnMouseWheel) succeeds");
+                    sgCore.clearEvent("OnSelectCell");
+                    CHECK(rt.lastErrorCode() == LAZ_OK, "clearEvent(OnSelectCell) succeeds");
+                    CHECK(laz::Runtime::activeCallbackCount() == beforeClear - 1,
+                          "clearEvent freed all 4 non-TNotifyEvent callback slots");
+                    sgCore.onSelectCell([](int32_t, int32_t, bool &) {});
+
+                    CHECK(wf->pixelsPerInch() > 0, "Form::pixelsPerInch returns positive DPI");
+                    auto sb2 = wf->add<laz::StatusBar>();
+                    LazHandle p0 = sb2.addPanel("Init", 100);
+                    sb2.setPanelText(p0, "Updated").setPanelWidth(p0, 140);
+                    CHECK(sb2.panelText(p0) == "Updated", "StatusBar::setPanelText/panelText roundtrip");
+                    auto pc2 = wf->add<laz::PageControl>().bounds(0, 0, 120, 80);
+                    pc2.addTab("T0");
+                    pc2.addTab("T1");
+                    pc2.tabIndex(1);
+                    CHECK(pc2.tabIndex() == 1, "PageControl::tabIndex roundtrip");
+                    LazHandle col0 = lvCore.addColumn("Col0", 80);
+                    lvCore.setColumnCaption(col0, "Renamed").setColumnWidth(col0, 130);
+                    CHECK(lvCore.columnCaption(col0) == "Renamed", "ListView::setColumnCaption/columnCaption roundtrip");
+                    auto openDlg = laz::OpenDialog::createStandalone();
+                    openDlg->title("Open CSV").filter("CSV|*.csv").defaultExt("csv").fileName("a.csv");
+                    CHECK(openDlg->title() == "Open CSV" && openDlg->fileName() == "a.csv",
+                          "OpenDialog wrapper roundtrip");
+                    auto saveDlg = laz::SaveDialog::createStandalone();
+                    saveDlg->title("Save CSV").filter("CSV|*.csv").defaultExt("csv").fileName("b.csv");
+                    CHECK(saveDlg->title() == "Save CSV" && saveDlg->fileName() == "b.csv",
+                          "SaveDialog wrapper roundtrip");
+                }
                 rt.clearError();
             }
         }
