@@ -39,9 +39,10 @@ find_package(lazcpp CONFIG REQUIRED)              # -DCMAKE_PREFIX_PATH=<repo>/b
 add_executable(myapp main.cpp)                    # add WIN32 + /ENTRY:mainCRTStartup (MSVC) or -mwindows (MinGW) to hide console
 target_link_libraries(myapp PRIVATE lazcpp::sdk_import)
 # Switch link mode with zero C++ code changes:
-# - lazcpp::sdk_import   : import library / direct shared-lib link (default, best for enterprise/AV environments)
-# - lazcpp::sdk          : dynamic load lazcpp.dll / liblazcpp.so / liblazcpp.dylib (UTF-8 path safe)
+# - lazcpp::sdk_import   : import library / direct shared-lib link (default, smallest app binary)
+# - lazcpp::sdk_static   : native static link (zero sidecar DLL/dylib, zero runtime extraction, AV/Hardened-Runtime friendly)
 # - lazcpp::sdk_embedded : self-contained single-file executable (embeds compressed runtime; pairs with MSVC /MT or MinGW -static)
+# - lazcpp::sdk          : dynamic load lazcpp.dll / liblazcpp.so / liblazcpp.dylib (UTF-8 path safe)
 lazcpp_configure_app(myapp)
 # Optional helpers (zero breaking change when omitted):
 # lazcpp_configure_app(myapp APP_ICON assets/app.ico) # Windows .ico (MSVC + MinGW)
@@ -115,10 +116,13 @@ int main() {
 
 ## Deployment Modes & Honest Scope
 
-- **Choosing `sdk_import` vs `sdk_embedded`**:
-  - **`lazcpp::sdk_import`** *(recommended default for commercial / enterprise installers)*: Ships `lazcpp.dll` / `liblazcpp.so` / `liblazcpp.dylib` alongside your executable (with PE `VERSIONINFO` on Windows). Avoids runtime extraction into user cache directories and is cleanest under strict Windows antivirus / AppLocker / `noexec` `/tmp` policies.
-  - **`lazcpp::sdk_embedded`**: Bundles the compressed runtime (`~1.5–2.5 MB` `.lib`/`.a`) inside a single binary with CRC32-verified atomic extraction (Linux tries `memfd_create` first before disk cache). On restricted machines, override the cache directory via `LAZCPP_EMBED_CACHE_DIR` or switch to `lazcpp::sdk_import`.
-- **Honest Scope & Trade-Offs**:
+- **Choosing a Deployment Mode (`sdk_import` vs `sdk_static` vs `sdk_embedded`)**:
+  - **`lazcpp::sdk_import`** *(recommended default)*: Ships `lazcpp.dll` / `liblazcpp.so` / `liblazcpp.dylib` alongside your executable (with PE `VERSIONINFO` on Windows). Simplest build and cleanest dynamic LGPL relinking story.
+  - **`lazcpp::sdk_static`** *(native true static link — Windows Win64/Win32, Linux `x64`/`ARM64`, macOS `arm64`/`x64`)*: Links `lazcpp_static.lib` / `liblazcpp_static.a` directly into your executable with **zero sidecar `lazcpp` library and zero runtime temp extraction**. On Windows, a single `x64` `.lib` works across MSVC (`/MT`, `/MTd`, `/MD`, `/MDd`), `clang-cl` + `lld-link`, and MinGW-w64 (`RT_VERSION` stripped so it never conflicts with your app's `VERSIONINFO`); on macOS it passes Hardened Runtime `.app` signing without temp `.dylib` loading (`-Wl,-ld_classic` auto-selected).
+  - **`lazcpp::sdk_embedded`**: Bundles the compressed runtime (`~1.5–2.5 MB` `.lib`/`.a`) inside a single binary with CRC32-verified atomic extraction (Linux tries `memfd_create` first before disk cache). On restricted machines, override the cache directory via `LAZCPP_EMBED_CACHE_DIR` or switch to `lazcpp::sdk_static` / `lazcpp::sdk_import`.
+- **ABI Evolution & Honest Scope**:
+  - **Additive-only C ABI policy**: All 140 existing C ABI v1 signatures, packed struct layouts (`LazVal`, `LazAbiInfo`), and enum values remain permanently frozen so older binaries (e.g., `v1.1.0`) keep linking against newer shared libraries. New capabilities go through RTTI / `laz_call_method` first; future strongly-typed callbacks (if ever added) will only be appended without touching existing symbols.
+  - **Why LCL still needed cross-platform hardening in `lazcpp`**: LCL's reputation for stability comes from single-Pascal `.exe` apps on Win32/GTK2 with compile-time static `.lfm` files; wrapping it as a C++ library across 6 backends (incl. Qt6, GTK3/Wayland, Cocoa), foreign `std::thread`s, `processMessages()` polling, dynamic themes, and runtime `.lfm` loading surfaced boundary bugs that `lazcpp` & `lazcpp-lab` lock down permanently one by one.
   - Focused on standalone lightweight native desktop tools (classic Win32 / Cocoa / Qt / GTK look and AI-editable `.lfm` workflows) rather than CSS/QML animation engines.
   - **Single-process, single-`Runtime` / single-main-event-loop model**: Inherited from LCL / Win32 / Cocoa / Qt / GTK; not designed to host multiple independent GUI runtimes or third-party DAW/host UI plugins inside one process.
   - For web dashboards or GPU viewports, embed WebView2 / DirectX / OpenGL on Windows via `Panel::hwnd()` (native `HWND` on Windows; toolkit widget handle `TQtWidget*`/`PGtkWidget*`/`NSView*` on Unix), draw custom graphics with `PaintBox` + `Canvas`, or add `BGRAControls` under `3rd-party/`.

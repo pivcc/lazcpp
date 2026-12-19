@@ -38,10 +38,11 @@ project(myapp LANGUAGES CXX)
 find_package(lazcpp CONFIG REQUIRED)              # -DCMAKE_PREFIX_PATH=<repo>/build/sdk
 add_executable(myapp main.cpp)                    # Windows 隐藏控制台可加 WIN32 并配 /ENTRY:mainCRTStartup (MSVC) 或 -mwindows (MinGW)
 target_link_libraries(myapp PRIVATE lazcpp::sdk_import)
-# 三种接入模式任选其一（C++ 业务代码零改动）：
-# - lazcpp::sdk_import   : 导入库/直接链接动态库（默认，最适合商业安装包与企业杀软环境）
-# - lazcpp::sdk          : 动态加载 lazcpp.dll / liblazcpp.so / liblazcpp.dylib（支持 UTF-8/中文路径）
+# 四种接入模式任选其一（C++ 业务代码零改动）：
+# - lazcpp::sdk_import   : 导入库/直接链接动态库（默认，体积最小）
+# - lazcpp::sdk_static   : 原生真静态链接（零外置动态库、零运行期解压，企业杀软与 macOS 公证最友好）
 # - lazcpp::sdk_embedded : 自包含单文件分发（内嵌压缩运行时，可搭配 MSVC /MT 或 MinGW -static）
+# - lazcpp::sdk          : 动态加载 lazcpp.dll / liblazcpp.so / liblazcpp.dylib（支持 UTF-8/中文路径）
 lazcpp_configure_app(myapp)
 # 可选应用打包助手（省略时 100% 兼容旧用法）：
 # lazcpp_configure_app(myapp APP_ICON assets/app.ico) # Windows 图标（MSVC 与 MinGW 均支持）
@@ -115,10 +116,13 @@ int main() {
 
 ## 分发模式选型与客观边界
 
-- **`sdk_import` 与 `sdk_embedded` 如何选择**：
-  - **`lazcpp::sdk_import`** *（商业软件与企业环境推荐默认模式）*：将 `lazcpp.dll` / `liblazcpp.so` / `liblazcpp.dylib` 与主程序同目录打包分发（Windows DLL 内置 PE `VERSIONINFO` 版本信息），无运行期释放缓存行为，在严格杀毒软件、Windows AppLocker 或 Linux `noexec` `/tmp` 环境下最稳妥。
-  - **`lazcpp::sdk_embedded`**：将压缩后的运行时（`.lib`/`.a` 约 **1.5–2.5 MB**）内嵌进单文件可执行程序，启动时 CRC32 校验原子展开（Linux 优先 `memfd_create` 内存加载，失败再回退磁盘缓存）。在受限目录环境中可通过环境变量 `LAZCPP_EMBED_CACHE_DIR` 指定缓存目录，或直接切回 `lazcpp::sdk_import`。
-- **客观边界**：
+- **四种分发模式如何选择（`sdk_import` / `sdk_static` / `sdk_embedded`）**：
+  - **`lazcpp::sdk_import`** *（推荐默认模式）*：将 `lazcpp.dll` / `liblazcpp.so` / `liblazcpp.dylib` 与主程序同目录打包分发（Windows DLL 内置 PE `VERSIONINFO`），构建最简单，也最便于满足动态链接合规要求。
+  - **`lazcpp::sdk_static`** *（三端原生真静态链接：Windows Win64/Win32、Linux `x64`/`ARM64`、macOS `arm64`/`x64`）*：直接将 `lazcpp_static.lib` / `liblazcpp_static.a` 静态编入可执行程序，**零外置 `lazcpp` 动态库、零运行期临时目录解压**。Windows 上同一份 `x64` `.lib` 通吃 MSVC（`/MT`、`/MTd`、`/MD`、`/MDd`）、`clang-cl` + `lld-link` 与 MinGW-w64（已剥离 `RT_VERSION`，不与宿主资源冲突）；macOS 直接通过 Hardened Runtime `.app` 签名（CMake 自动启用 `-Wl,-ld_classic`）。
+  - **`lazcpp::sdk_embedded`**：将压缩后的运行时（`.lib`/`.a` 约 **1.5–2.5 MB**）内嵌进单文件可执行程序，启动时 CRC32 校验原子展开（Linux 优先 `memfd_create` 内存加载，失败再回退磁盘缓存）。在受限目录环境中可通过环境变量 `LAZCPP_EMBED_CACHE_DIR` 指定缓存目录，或直接改用 `lazcpp::sdk_static` / `lazcpp::sdk_import`。
+- **C ABI 演进原则与客观边界**：
+  - **老的不动、新的追加（Additive-only）**：现有 140 个 C ABI v1 导出签名、`LazVal`/`LazAbiInfo` 结构体布局与枚举值永不修改或删除，保证 `v1.1.0` 等老二进制持续直连新版动态库。新控件/新能力优先走通用 RTTI 与 `laz_call_method`；未来确有刚需的强类型回调只做向后兼容追加。
+  - **关于跨平台加固（FAQ）**：LCL 的“稳”建立在「单一 Pascal `.exe` + Win32/GTK2 主力后端 + 编译期静态 `.lfm`」假设之上；`lazcpp` 将其封装为 C++ 库并横跨 6 套后端、外来 `std::thread`、`processMessages()` 轮询、动态主题与运行期 `.lfm` 解析后暴露的边界问题，均由 `lazcpp` 与 `lazcpp-lab` 逐一堵死并固化为永久回归。
   - 聚焦独立轻量级桌面工具（经典 Win32 / Cocoa / Qt / GTK 原生观感与 AI 纯文本 `.lfm` 共编场景），不自带 CSS/QML 动效引擎。
   - **单进程单 `Runtime` / 单主事件循环模型**：继承自 LCL / Win32 / Cocoa / Qt / GTK 架构，不适合在同一进程内挂载多套独立 GUI 运行时或作为第三方 DAW/宿主 UI 插件。
   - 需要 Web 仪表盘或 GPU 视口时，Windows 侧可通过 `Panel::hwnd()`（Windows 返回原生 `HWND`，Unix 返回后端控件句柄 `TQtWidget*`/`PGtkWidget*`/`NSView*`）嵌入 WebView2 / DirectX / OpenGL，或使用 `PaintBox` + `Canvas` 自绘、在 `3rd-party/` 接入 `BGRAControls`。
