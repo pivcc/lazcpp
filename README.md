@@ -2,7 +2,7 @@
 
 # lazcpp — Modern C++17 & Native `.lfm` Desktop GUI Bridge for Lazarus LCL
 
-A lightweight, native **C++17 + `.lfm` desktop GUI framework** built directly on top of **Lazarus 4.4 LCL / FPC 3.2.2**, supporting **Windows (Win64 / Win32, MSVC & MinGW-w64)**, **Linux (`x86_64` & `ARM64`, Qt6 / Qt5 / GTK2 + `openEuler 24.03 LTS` verified)**, and **macOS (Apple Silicon `ARM64` & Intel `x86_64`, native Cocoa)** — with **4-line CMake integration**, **single-file standalone executable packaging (`lazcpp::sdk_embedded`)**, and an **AI-ready zero-recompile `.lfm` visual inspection loop**.
+A lightweight, native **C++17 + `.lfm` desktop GUI framework** built directly on top of **Lazarus LCL / FPC 3.2.2** (Lazarus 4.4 for Win32 / Cocoa / Qt5 / Qt6 / GTK2; Lazarus 5.0 RC1 for GTK3), supporting **Windows (Win64 / Win32, MSVC & MinGW-w64)**, **Linux (`x86_64` & `ARM64`, Qt6 / Qt5 / GTK3 / GTK2 + `openEuler 24.03 LTS` verified)**, and **macOS (Apple Silicon `ARM64` & Intel `x86_64`, native Cocoa)** — with **4-line CMake integration** (including optional `APP_ICON` and `MACOS_BUNDLE`), **single-file standalone executable packaging (`lazcpp::sdk_embedded`)**, and an **AI-ready zero-recompile `.lfm` visual inspection loop**.
 
 Instead of generating tens of thousands of duplicated C exports per widget property, `lazcpp` freezes the entire runtime behind **140 orthogonal C ABI v1 symbols** backed by a **universal FPC `TypInfo` RTTI reflection engine**, a **single-entry declarative method dispatcher**, **re-entrant-safe zero-leak event slots**, **thread-safe `AliveToken` async UI dispatch**, and **native pure-text `.lfm` loading**.
 
@@ -20,7 +20,7 @@ Instead of generating tens of thousands of duplicated C exports per widget prope
 |---|---|---|
 | ![Windows 11 Dark Workbench](doc/images/win11-workbench-dark.png) | ![macOS Cocoa Dark Workbench](doc/images/macos-cocoa-workbench-dark.png) | ![Linux Qt6 Dark Workbench](doc/images/linux-qt6-workbench-dark.png) |
 
-> Linux **Qt5** and **GTK2** (`gtk_rc_parse_string`) also ship with full native dark mode out of the box. See side-by-side **Linux Qt6 vs Qt5 vs GTK2** rendering and the `sdk_embedded` single-binary preview in [Linux Backends Guide](doc/en/linux-backends.md#same-lfm-multi-backend-rendering-comparison-qt6--qt5--gtk2).
+> Linux **Qt5**, **GTK3** (Wayland & X11, native `GtkCssProvider` dark CSS), and **GTK2** (`gtk_rc_parse_string`) also ship with full native dark mode out of the box. See side-by-side Linux multi-backend rendering and the `sdk_embedded` single-binary preview in [Linux Backends Guide](doc/en/linux-backends.md#same-lfm-multi-backend-rendering-comparison-qt6--qt5--gtk2).
 
 ## Key Highlights
 
@@ -34,18 +34,18 @@ Instead of generating tens of thousands of duplicated C exports per widget prope
 - **Single-File Portable Executables (`lazcpp::sdk_embedded`)**:
   - Switch one CMake target (`lazcpp::sdk_import` → `lazcpp::sdk_embedded`) with **zero C++ code changes** to ship a **single standalone executable**:
     - **Windows (MSVC `/MT` & MinGW-w64 `-static`)**: ~**1.7–2.0 MB** (MSVC) standalone `.exe` with zero `lazcpp.dll`, zero C/C++ runtime DLLs, CRC32-verified atomic cache, and automatic PerMonitorV2 manifest.
-    - **Linux (`x64` & `ARM64`, Qt6 / Qt5 / GTK2)**: ~**2.5–2.7 MB** standalone binary (Qt5/Qt6 automatically bundle `libQt5Pas.so.1` / `libQt6Pas.so.6`; loads in memory via `memfd_create` with disk-cache fallback; verified out-of-the-box on **openEuler 24.03 LTS** with zero Lazarus/FPC/`libQt5Pas`).
+    - **Linux (`x64` & `ARM64`, Qt6 / Qt5 / GTK3 / GTK2)**: ~**2.5–2.7 MB** standalone binary (Qt5/Qt6 automatically bundle `libQt5Pas.so.1` / `libQt6Pas.so.6`; GTK3 links system `libgtk-3` with zero C++ binding dependency and supports Wayland & X11; loads in memory via `memfd_create` with disk-cache fallback; verified out-of-the-box on **openEuler 24.03 LTS** with zero Lazarus/FPC/`libQt5Pas`).
     - **macOS (`ARM64` & `x64`)**: ad-hoc signed `liblazcpp.dylib` (`1.48–1.59 MB` `.a`), unpacked atomically to `~/Library/Caches/lazcpp/<tag>/` with zero external `.dylib` beside the binary.
 - **Strongly-Typed Modern C++17 + `3rd-party/` Zero-Glue Plugins**:
   - Hand-crafted core SDK (`include/lazcpp.hpp`) + auto-generated strongly-typed `include/lazcpp_widgets.hpp` (**104 classes, 100 `enum class` types, 3,365 RTTI properties/events, 52 declarative methods**, and sub-object proxies).
   - Drop any third-party Pascal LCL component into `3rd-party/<name>/` with a 15-line `lazcpp_plugin.json` (see bundled `TLazLedGauge`) to auto-expose it to `.lfm`, RTTI, and C++17.
 - **Public GitHub Actions Stress & Zero-Leak Benchmarks** ([tests/test_stress.cpp](tests/test_stress.cpp)):
   - Hardened against mid-callback re-entrant self-rebind/self-unbind/self-destroying forms, cross-thread dangling handles (`AliveToken` + `postToUI`), and C++ exceptions crossing the FFI boundary.
-  - Verified on every push across **9 public GitHub Actions jobs** (`windows-latest` MSVC + MinGW-w64, `ubuntu:22.04` `GLIBC_2.34` Qt5/GTK2 x64 & ARM64, `ubuntu-latest`/`ubuntu-24.04-arm` Qt6 x64 & ARM64, `openeuler:24.03-lts` x64 & ARM64 smoke, `macos-15` ARM64 & `macos-15-intel` Cocoa):
+  - Verified on every push across **11 public GitHub Actions jobs** (`windows-latest` MSVC + MinGW-w64, `ubuntu:22.04` `GLIBC_2.34` Qt5/GTK2 x64 & ARM64, `ubuntu:22.04` Lazarus 5.0 RC1 GTK3 x64 & ARM64, `ubuntu-24.04`/`ubuntu-24.04-arm` Qt6 x64 & ARM64, `openeuler:24.03-lts` x64 & ARM64 smoke, `macos-15` ARM64 & `macos-15-intel` Cocoa):
     - **1,000-cycle `.lfm`/widget/event soak**: **Win64/Win32 MSVC GDI Δ=0, USER Δ=0, RSS Δ=0 MB, CallbackBox Δ=0** (`110–154 ms`); **MinGW-w64 `-static` GDI/USER Δ=0, RSS Δ=+4 KB** (`112 ms`); **Linux Qt5/Qt6/GTK2 & openEuler FD Δ=0, RSS Δ ≤ 8 KB, CallbackBox Δ=0**; **macOS ARM64/x64 FD Δ=0, RSS Δ ≤ 0.05 MB, CallbackBox Δ=0**.
-    - **16-thread 8,000× `postToUI(AliveToken, ...)`** with mid-flight form destruction: **`4000/4000` live hits, `0` hits after destroy, `0` wrong-thread** across all 9 CI targets.
+    - **16-thread 8,000× `postToUI(AliveToken, ...)`** with mid-flight form destruction: **`4000/4000` live hits, `0` hits after destroy, `0` wrong-thread** across all 11 CI targets.
     - **200-frame `320×240` `blitRgba` + 500-pt `polyline`** (cloud runners / headless Xvfb software rendering): **Win64 MSVC 992–1,061 FPS / MinGW-w64 1,151 FPS / Linux Qt6 x64 702–876 FPS & ARM64 792–935 FPS / openEuler Qt5 x64 1,510 FPS & ARM64 932 FPS**.
-    - **500,000-row virtual `ListView` (`OwnerData`) + 2 MB UTF-8 roundtrip**: `< 0.03 ms` setup across all 9 targets, true viewport virtualization on Windows (`onDataHits=11`), Linux Qt5 (`30`) / Qt6 (`39`) / openEuler Qt5 (`39`), and macOS Cocoa (`19`).
+    - **500,000-row virtual `ListView` (`OwnerData`) + 2 MB UTF-8 roundtrip**: `< 0.03 ms` setup across all 11 targets, true viewport virtualization on Windows (`onDataHits=11`), Linux Qt5 (`30`) / Qt6 (`39`) / openEuler Qt5 (`39`), and macOS Cocoa (`19`).
 - **Human + AI Co-Authoring with Pure-Text `.lfm`**:
   - Humans drag-and-drop layouts in Lazarus IDE; AI edits the exact same pure-text `.lfm` and runs `scripts/lfm-inspect.ps1` for **zero-recompile** overlap/overflow auditing and per-tab PNG verification.
 - **Honest Scope & Trade-Offs**:
@@ -82,6 +82,9 @@ target_link_libraries(myapp PRIVATE lazcpp::sdk_import)
 # - lazcpp::sdk_embedded : static single-file executable (zero external library beside binary;
 #                          Win /MT & MinGW -static; Linux memfd_create + libQt5Pas/libQt6Pas; macOS ad-hoc signed Cocoa)
 lazcpp_configure_app(myapp)
+# Optional helpers (zero breaking change when omitted):
+# lazcpp_configure_app(myapp APP_ICON assets/app.ico) # Windows .ico (MSVC + MinGW)
+# lazcpp_configure_app(myapp MACOS_BUNDLE BUNDLE_ID com.example.myapp APP_ICON assets/app.icns)
 ```
 
 ### Style 1: Pure C++17 Code (No Lazarus Required)
@@ -154,9 +157,10 @@ pwsh -NoProfile -File scripts\lfm-inspect.ps1 examples\scada-studio\forms\ScadaS
 ```
 
 ```bash
-# Linux (x64 or ARM64, Qt6 / Qt5 / GTK2): build .so + liblazcpp_embedded.a and run full test + stress + visual suite under Xvfb
+# Linux (x64 or ARM64, Qt6 / Qt5 / GTK3 / GTK2): build .so + liblazcpp_embedded.a and run full test + stress + visual suite under Xvfb
 bash scripts/test-linux.sh qt6
 bash scripts/test-linux.sh qt5
+LAZARUS_DIR=~/lazarus-5.0rc1 bash scripts/test-linux.sh gtk3
 bash scripts/test-linux.sh gtk2
 
 # macOS (Apple Silicon arm64 or Intel x64, Cocoa): build .dylib + liblazcpp_embedded.a and run full test + stress + layout suite

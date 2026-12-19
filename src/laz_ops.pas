@@ -142,6 +142,11 @@ procedure laz_tray_show_balloon(TrayObj: TLazHandle); LAZ_CALL;
 
 implementation
 
+{$IFDEF LCLGTK3}
+uses
+  laz_rtti;
+{$ENDIF}
+
 type
   TControlAccess = class(TControl);
   {$IFDEF LAZ_FEAT_GRIDS}
@@ -257,6 +262,9 @@ begin
     // TQtWidgetSet.Destroy does not construct a QPixmap/QPainter during .so teardown.
     QtDefaultContext;
     QtScreenContext;
+    {$ENDIF}
+    {$IFDEF LCLGTK3}
+    LazGtk3InstallCompactCss;
     {$ENDIF}
   except
     on E: Exception do
