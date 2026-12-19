@@ -251,6 +251,14 @@ foreach ($hdr in @('lazcpp.h', 'lazcpp.hpp', 'lazcpp_embedded.hpp', 'lazcpp_widg
         Copy-Item -LiteralPath $hp -Destination (Join-Path $sdkInc $hdr) -Force
     }
 }
+$splitSrc = Join-Path $root 'include\lazcpp'
+$splitDst = Join-Path $sdkInc 'lazcpp'
+if (Test-Path -LiteralPath $splitDst) {
+    Remove-Item -LiteralPath $splitDst -Recurse -Force
+}
+if (Test-Path -LiteralPath $splitSrc) {
+    Copy-Item -LiteralPath $splitSrc -Destination $sdkInc -Recurse -Force
+}
 Copy-Item -LiteralPath (Join-Path $root 'cmake\lazcppConfig.cmake') -Destination (Join-Path $sdkDir 'lazcppConfig.cmake') -Force
 Copy-Item -LiteralPath (Join-Path $root 'cmake\lazcpp_app.manifest') -Destination (Join-Path $sdkDir 'lazcpp_app.manifest') -Force
 Copy-Item -LiteralPath (Join-Path $root 'cmake\lazcpp_app.rc') -Destination (Join-Path $sdkDir 'lazcpp_app.rc') -Force

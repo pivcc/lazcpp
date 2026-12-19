@@ -1,9 +1,12 @@
 #include "lazcpp.hpp"
+#include "lazcpp/widgets/dialogs.hpp"
 #include "lazcpp_widgets.hpp"
 #include "lazcpp_inspect.hpp"
 
+#include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -517,6 +520,76 @@ int main(int argc, char **argv) {
             }
             CHECK(asyncSum.load() == 15 && allOnUi.load(), "Runtime::postToUI async queue from worker thread");
             CHECK(laz::Runtime::activeCallbackCount() == 0, "postToUI callbacks auto-freed");
+
+            // v1.2.0: Worker-thread synchronous Runtime::runOnUI (values + exception propagation, zero deadlock)
+            {
+                std::atomic<int> syncSum{0};
+                std::atomic<int> syncExOk{0};
+                std::atomic<bool> syncAllOnUi{true};
+                std::atomic<int> workersDone{0};
+                std::vector<std::thread> workers;
+                for (int w = 0; w < 2; ++w) {
+                    workers.emplace_back([&, w]() {
+                        for (int k = 1; k <= 5; ++k) {
+                            int v = laz::Runtime::runOnUI([&, w, k]() -> int {
+                                if (!laz::Runtime::isUIThread()) syncAllOnUi.store(false);
+                                return (w + 1) * 10 + k;
+                            });
+                            syncSum.fetch_add(v);
+                        }
+                        try {
+                            laz::Runtime::runOnUI([]() -> int {
+                                throw std::runtime_error("worker_sync_boom");
+                            });
+                        } catch (const std::runtime_error &ex) {
+                            if (std::string(ex.what()) == "worker_sync_boom")
+                                syncExOk.fetch_add(1);
+                        }
+                        workersDone.fetch_add(1);
+                    });
+                }
+                auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+                while (workersDone.load() < 2 && std::chrono::steady_clock::now() < deadline) {
+                    app.processMessages();
+                    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                }
+                for (auto &th : workers) th.join();
+                CHECK(workersDone.load() == 2, "worker-thread runOnUI finished without deadlock");
+                // w=0: 11+12+13+14+15=65; w=1: 21+22+23+24+25=115 => 180
+                CHECK(syncSum.load() == 180 && syncAllOnUi.load(), "worker-thread runOnUI return values & UI thread affinity");
+                CHECK(syncExOk.load() == 2, "worker-thread runOnUI C++ exception propagation");
+            }
+
+            // v1.2.0: ColorDialog::color() via split header lazcpp/widgets/dialogs.hpp
+            {
+                auto dlgOwner = laz::Form::createStandalone();
+                auto cd = laz::widgets::ColorDialog::create(dlgOwner->raw());
+                cd.title("Pick Color").color(laz::colorRgb(0x12, 0x34, 0x56));
+                CHECK(cd.color() == static_cast<int64_t>(laz::colorRgb(0x12, 0x34, 0x56)),
+                      "ColorDialog::color() roundtrip via split header");
+            }
+
+            // v1.2.0: loadFromMemory/File + pre-show clientSize must not inflate form dimensions
+            {
+                const char *kSizedLfm =
+                    "object SizedForm: TForm\n"
+                    "  BorderStyle = bsNone\n"
+                    "  ClientWidth = 460\n"
+                    "  ClientHeight = 260\n"
+                    "  Caption = 'PreShowSize'\n"
+                    "end\n";
+                auto sf = laz::Form::createStandalone();
+                CHECK(sf->loadFromMemory(kSizedLfm, static_cast<int32_t>(std::strlen(kSizedLfm))),
+                      "load sized LFM");
+                sf->clientSize(460, 260);
+                sf->show();
+                for (int spin = 0; spin < 4; ++spin) app.processMessages();
+                int32_t cw = sf->clientWidth();
+                int32_t ch = sf->clientHeight();
+                sf->hide();
+                CHECK(std::abs(cw - 460) <= 4 && std::abs(ch - 260) <= 4,
+                      "pre-show clientSize after LFM load preserved (460x260)");
+            }
 
             auto perfForm = laz::Form::createStandalone();
             perfForm->name("PerfTestForm").caption("Perf & High-Volume Test").clientSize(620, 320);

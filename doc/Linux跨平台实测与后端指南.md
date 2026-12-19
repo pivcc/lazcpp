@@ -12,9 +12,9 @@
 
 | 后端 | `minimal` 体积 (23 类) | `lcl-all` + `3rd-party` 体积 (104 类) | `sdk_embedded` `.a` | C++17 单测与压测 | `ScadaStudio.lfm` (145 组件 / 5 Tab) | 综合评级与建议 |
 |---|---:|---:|---:|---|---|---|
-| **Linux Qt6** | **4.31 MB** (`x64`) / **4.67 MB** (`ARM64`) | **6.90 MB** (`x64`) / **7.40 MB** (`ARM64`) | **2.54 MB** (`x64`, 含 `libQt6Pas.so.6`) | **全部 PASS**（`dlopen`、直接链接、`memfd`、`disk`、27/27 压测） | **5/5 Tab `issues=0`**，现代 Qt6 Fusion 质感与 HiDPI 最佳 | **★★★★★ 现代桌面首选（Ubuntu 24.04+ / Arch / Fedora）** |
-| **Linux Qt5** | **4.13 MB** (`x64`) / **4.52 MB** (`ARM64`) | **6.78 MB** (`x64`) / **7.28 MB** (`ARM64`) | **2.44 MB** (`x64`, 含 `libQt5Pas.so.1`) | **全部 PASS**（含 `openEuler 24.03 LTS` 零依赖冒烟、27/27 压测） | **5/5 Tab `issues=0`**，兼容基线最广（`GLIBC_2.34`） | **★★★★★ 通用生产首选（信创/企业发行版覆盖最广）** |
-| **Linux GTK2** | **4.39 MB** | **6.78 MB** | **1.89 MB** | **全部 PASS**（`dlopen`、直接链接、`memfd`、`disk`、27/27 压测） | **5/5 Tab `issues=0`**，零 Qt 依赖、零控制台警告 | **★★★★★ 超轻依赖保底方案（老发行版/无 Qt 环境）** |
+| **Linux Qt6** | **4.31 MB** (`x64`) / **4.67 MB** (`ARM64`) | **6.90 MB** (`x64`) / **7.40 MB** (`ARM64`) | **2.54 MB** (`x64`, 含 `libQt6Pas.so.6`) | **全部 PASS**（`dlopen`、直接链接、`memfd`、`disk`、26/26 压测） | **5/5 Tab `issues=0`**，现代 Qt6 Fusion 质感与 HiDPI 最佳 | **★★★★★ 现代桌面首选（Ubuntu 24.04+ / Arch / Fedora）** |
+| **Linux Qt5** | **4.13 MB** (`x64`) / **4.52 MB** (`ARM64`) | **6.78 MB** (`x64`) / **7.28 MB** (`ARM64`) | **2.44 MB** (`x64`, 含 `libQt5Pas.so.1`) | **全部 PASS**（含 `openEuler 24.03 LTS` 零依赖冒烟、26/26 压测） | **5/5 Tab `issues=0`**，兼容基线最广（`GLIBC_2.34`） | **★★★★★ 通用生产首选（信创/企业发行版覆盖最广）** |
+| **Linux GTK2** | **4.39 MB** | **6.78 MB** | **1.89 MB** | **全部 PASS**（`dlopen`、直接链接、`memfd`、`disk`、26/26 压测） | **5/5 Tab `issues=0`**，零 Qt 依赖、零控制台警告 | **★★★★★ 超轻依赖保底方案（老发行版/无 Qt 环境）** |
 | **Linux GTK3** *(Lazarus 5.0 RC1)* | **4.39 MB** (`x64`) / **4.82 MB** (`ARM64`) | **7.05 MB** (`x64`) / **7.60 MB** (`ARM64`) | **1.94 MB** (`x64` & `ARM64`, 零 QtPas) | **全部 PASS**（`dlopen`、直接链接、`memfd`、`disk`、`openEuler` 冒烟、26/26 压测） | **5/5 Tab `issues=0`**，内置紧凑 CSS 与 `GtkCssProvider` 暗黑主题 | **★★★★★ 现代 GTK3 首选（零 QtPas 依赖，原生支持 Wayland / X11）** |
 | *(对照)* Windows Win64 | 3.09 MB | 4.74 MB | 1.57 MB | 全部 PASS（Win64 + Win32 + MinGW-w64、27/27 压测） | 5/5 Tab `issues=0` | ★★★★★ Windows 生产首选 |
 
@@ -52,7 +52,7 @@
 
 1. **Linux 桌面生产环境首推 `qt5`**：界面最现代美观（圆角按钮、平滑进度条、抗锯齿字体、完整菜单栏与状态栏），145 个工业控件 5 个标签页全绿零重叠，`minimal` 裁剪后仅 **4.32 MB**，10 万行虚拟列表按可视区真虚拟化（`onDataHits=30`），且 `lazcpp::sdk_embedded` 自动内置 `libQt5Pas.so.1`（目标机器无需预装 `libqt5pas`）。
 2. **追求极简依赖或兼容老 Linux 发行版选 `gtk2`**：零 Qt 依赖、零 GTK 控制台警告、控件行为与 Windows Win32 高度一致、145 个控件全绿零重叠。
-3. **现代 GTK3 / 零 QtPas 依赖选 `gtk3`（Lazarus 5.0 RC1）**：自 `v1.1.0` 起已基于 Lazarus 5.0 RC1 补齐 x64 & ARM64 CI 与 `openEuler 24.03 LTS` 冒烟，`ScadaStudio` 5/5 Tab `issues=0`，内置紧凑控件 CSS 与 `GtkCssProvider` 暗黑主题，单文件内嵌库仅 **1.94 MB** 且无 LGPL v3 `libQt*Pas` 绑定依赖。
+3. **现代 GTK3 / 零 QtPas 依赖选 `gtk3`（Lazarus 5.0 RC1）**：自 `v1.1.0` 起已基于 Lazarus 5.0 RC1 补齐 x64 & ARM64 CI 与 `openEuler 24.03 LTS` 冒烟，`ScadaStudio` 5/5 Tab `issues=0`，内置紧凑控件 CSS 与 `GtkCssProvider` 暗黑主题，单文件内嵌库仅 **1.94 MB** 且无 LGPL v3 `libQt*Pas` 绑定依赖。**注意**：洁净 Ubuntu / Debian 终端机器运行 GTK3 产物需确保安装 `libgtk-3-0` 与 `libharfbuzz-gobject0`（`libharfbuzz-gobject.so.0`）。
 
 ---
 
@@ -70,7 +70,7 @@ sudo apt update && sudo apt install -y \
 
 > 若仅需单后端（如只编 Qt5），可只安装对应开发包（`lcl-qt5 libqt5pas-dev` 或 `lcl-gtk2 libgtk2.0-dev`）。
 
-### 2.2 构建 `liblazcpp.so`（支持三后端、四档预设与 `--scan-dir` 自动树摇）
+### 2.2 构建 `liblazcpp.so`（支持四后端、四档预设与 `--scan-dir` 自动树摇）
 
 ```bash
 # 构建 Qt5 完整版（自动发现 3rd-party/laz_gauge，输出 build/sdk/linux-x64/liblazcpp.so，约 6.92 MB）
@@ -89,7 +89,7 @@ bash scripts/build-linux.sh --ws qt5 --scan-dir examples/scada-studio
 # 全功能重型包（含 SynEdit + TAChart + Printers，共 120 类，约 9.80 MB）
 bash scripts/build-linux.sh --ws qt5 --preset full
 
-# 打包 Linux 分发压缩包（产出 build/artifacts/lazcpp-v1.0.0-linux-x64-<ws>.tar.gz + .sha256）
+# 打包 Linux 分发压缩包（产出 build/artifacts/lazcpp-v1.2.0-linux-x64-<ws>.tar.gz + .sha256）
 bash scripts/package-linux.sh qt5
 bash scripts/package-linux.sh gtk2
 ```

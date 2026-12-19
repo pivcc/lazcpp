@@ -37,7 +37,7 @@ function laz_export_rtti_json: PChar; LAZ_CALL;
 implementation
 
 uses
-  fgl;
+  fgl{$IFDEF MSWINDOWS}, Windows, Win32Proc{$ENDIF};
 
 type
   TClassMap = specialize TFPGMap<string, TComponentClass>;
@@ -397,11 +397,82 @@ begin
   end;
 end;
 
+{$IFDEF MSWINDOWS}
+var
+  GRealComboWndProc: Windows.WNDPROC = nil;
+
+function LazComboFixWndProc(Window: HWND; Msg: UINT; WParam: Windows.WPARAM;
+  LParam: Windows.LPARAM): Windows.LRESULT; stdcall;
+begin
+  if Msg = WM_NCDESTROY then
+  begin
+    if Assigned(GRealComboWndProc) then
+      Result := Windows.CallWindowProcW(GRealComboWndProc, Window, Msg, WParam, LParam)
+    else
+      Result := Windows.DefWindowProcW(Window, Msg, WParam, LParam);
+    Win32Proc.DisposeWindowInfo(Window);
+    Windows.RemovePropW(Window, 'WinControl');
+    Exit;
+  end;
+  if Assigned(GRealComboWndProc) then
+    Result := Windows.CallWindowProcW(GRealComboWndProc, Window, Msg, WParam, LParam)
+  else
+    Result := Windows.DefWindowProcW(Window, Msg, WParam, LParam);
+end;
+
+procedure FixWin32ComboBoxTreeBeforeFree(Obj: TObject);
+var
+  I: Integer;
+  Comp: TComponent;
+  WC: TWinControl;
+  Cls: Windows.TWndClassW;
+  ClsBuf: array[0..63] of WideChar;
+  ClsLen: Integer;
+  ClsName: UnicodeString;
+begin
+  if Obj = nil then Exit;
+  if Obj is TWinControl then
+  begin
+    WC := TWinControl(Obj);
+    for I := 0 to WC.ControlCount - 1 do
+      FixWin32ComboBoxTreeBeforeFree(WC.Controls[I]);
+  end;
+  if Obj is TComponent then
+  begin
+    Comp := TComponent(Obj);
+    for I := 0 to Comp.ComponentCount - 1 do
+      if (not (Comp.Components[I] is TControl)) or (TControl(Comp.Components[I]).Parent = nil) then
+        FixWin32ComboBoxTreeBeforeFree(Comp.Components[I]);
+  end;
+  if (Obj is TCustomComboBox) and TWinControl(Obj).HandleAllocated then
+  begin
+    WC := TWinControl(Obj);
+    ClsLen := Windows.GetClassNameW(WC.Handle, @ClsBuf[0], Length(ClsBuf));
+    SetString(ClsName, PWideChar(@ClsBuf[0]), ClsLen);
+    if (ClsName = 'LCLComboBox') or (ClsName = 'COMBOBOX') or (ClsName = 'ComboBox') then
+    begin
+      if not Assigned(GRealComboWndProc) then
+      begin
+        FillChar(Cls, SizeOf(Cls), 0);
+        if Windows.GetClassInfoW(0, 'COMBOBOX', @Cls) then
+          GRealComboWndProc := Cls.lpfnWndProc;
+      end;
+      if Assigned(GRealComboWndProc) and
+         (PtrUInt(Windows.GetWindowLongPtrW(WC.Handle, GWL_WNDPROC)) <> PtrUInt(@LazComboFixWndProc)) then
+        Windows.SetWindowLongPtrW(WC.Handle, GWL_WNDPROC, PtrInt(@LazComboFixWndProc));
+    end;
+  end;
+end;
+{$ENDIF}
+
 procedure laz_free(Obj: TLazHandle); LAZ_CALL;
 begin
   LazClearError;
   if Obj = nil then Exit;
   try
+    {$IFDEF MSWINDOWS}
+    FixWin32ComboBoxTreeBeforeFree(TObject(Obj));
+    {$ENDIF}
     TObject(Obj).Free;
   except
     on E: Exception do

@@ -11,7 +11,7 @@ if [[ -z "$ARCH" ]]; then
   esac
 fi
 
-DEFAULT_VER="1.1.0"
+DEFAULT_VER="1.2.0"
 [[ -f "$ROOT/VERSION" ]] && DEFAULT_VER="$(tr -d ' \r\n' < "$ROOT/VERSION")"
 VERSION="${2:-$DEFAULT_VER}"
 
@@ -29,6 +29,7 @@ mkdir -p "$STAGE_DIR/include" "$STAGE_DIR/macos-${ARCH}"
 for h in lazcpp.h lazcpp.hpp lazcpp_embedded.hpp lazcpp_widgets.hpp lazcpp_inspect.hpp; do
   [[ -f "$ROOT/include/$h" ]] && cp -f "$ROOT/include/$h" "$STAGE_DIR/include/$h"
 done
+[[ -d "$ROOT/include/lazcpp" ]] && cp -rf "$ROOT/include/lazcpp" "$STAGE_DIR/include/"
 cp -f "$ROOT/cmake/lazcppConfig.cmake" "$STAGE_DIR/lazcppConfig.cmake"
 cp -f "$DYLIB_SRC" "$STAGE_DIR/macos-${ARCH}/liblazcpp.dylib"
 EMB_SRC="$ROOT/build/bin/macos-${ARCH}-cocoa/liblazcpp_embedded.a"

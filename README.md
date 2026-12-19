@@ -20,7 +20,7 @@ Instead of generating tens of thousands of duplicated C exports per widget prope
 |---|---|---|
 | ![Windows 11 Dark Workbench](doc/images/win11-workbench-dark.png) | ![macOS Cocoa Dark Workbench](doc/images/macos-cocoa-workbench-dark.png) | ![Linux Qt6 Dark Workbench](doc/images/linux-qt6-workbench-dark.png) |
 
-> Linux **Qt5**, **GTK3** (`GtkCssProvider` dark CSS; native Wayland & X11 via GDK, CI-verified under X11/Xvfb), and **GTK2** (`gtk_rc_parse_string`) also ship with built-in dark mode out of the box. See side-by-side Linux multi-backend rendering and the `sdk_embedded` single-binary preview in [Linux Backends Guide](doc/en/linux-backends.md#same-lfm-multi-backend-rendering-comparison-qt6--qt5--gtk2).
+> Linux **Qt5**, **GTK3** (`GtkCssProvider` dark CSS; native Wayland & X11 via GDK, CI-verified under X11/Xvfb), and **GTK2** (reversible `.gtkrc` default-files overlay) also ship with built-in dark mode out of the box. See side-by-side Linux multi-backend rendering and the `sdk_embedded` single-binary preview in [Linux Backends Guide](doc/en/linux-backends.md#same-lfm-multi-backend-rendering-comparison-qt6--qt5--gtk2).
 
 ## Key Highlights
 
@@ -38,19 +38,22 @@ Instead of generating tens of thousands of duplicated C exports per widget prope
     - **Linux (`x64` & `ARM64`, Qt6 / Qt5 / GTK3 / GTK2)**: ~**2.0–2.8 MB** self-contained binary (Qt5/Qt6 bundle `libQt5Pas.so.1` / `libQt6Pas.so.6`; GTK3 links system `libgtk-3` with zero Pascal-C++ binding dependency and supports Wayland & X11 via GDK, CI-verified under X11/Xvfb; loads in memory via `memfd_create` with disk-cache fallback; verified out-of-the-box on **openEuler 24.03 LTS** with zero Lazarus/FPC/`libQt5Pas`).
     - **macOS (`ARM64` & `x64`)**: embeds ad-hoc signed `liblazcpp.dylib` (`1.48–1.59 MB` `.a`), unpacked atomically to `~/Library/Caches/lazcpp/<tag>/` with zero external `.dylib` beside the binary.
 - **Strongly-Typed Modern C++17 + `3rd-party/` Zero-Glue Plugins**:
-  - Hand-crafted core SDK (`include/lazcpp.hpp`) + auto-generated strongly-typed `include/lazcpp_widgets.hpp` (**104 classes, 100 `enum class` types, 3,365 RTTI properties/events, 52 declarative methods**, and sub-object proxies).
+  - Hand-crafted core SDK (`include/lazcpp.hpp`) + auto-generated strongly-typed `include/lazcpp_widgets.hpp` (**104 classes, 100 `enum class` types, 3,390 RTTI properties/events, 52 declarative methods**, and sub-object proxies).
   - Drop any third-party Pascal LCL component into `3rd-party/<name>/` with a compact `lazcpp_plugin.json` manifest (see bundled `TLazLedGauge`) to auto-expose it to `.lfm`, RTTI, and C++17.
 - **Public GitHub Actions Stress & Zero-Leak Benchmarks** ([tests/test_stress.cpp](tests/test_stress.cpp)):
   - Hardened against mid-callback re-entrant self-rebind/self-unbind/self-destroying forms, cross-thread dangling handles (`AliveToken` + `postToUI`), and C++ exceptions crossing the FFI boundary.
   - Verified on every push across **11 public GitHub Actions jobs** (`windows-latest` MSVC + MinGW-w64, `ubuntu:22.04` Qt5/GTK2 x64 & ARM64, `ubuntu:22.04` Lazarus 5.0 RC1 GTK3 x64 & ARM64, `ubuntu-24.04`/`ubuntu-24.04-arm` Qt6 x64 & ARM64, `openeuler/openeuler:24.03-lts` x64 & ARM64 smoke, `macos-15` ARM64 & `macos-15-intel` Cocoa) — measured CI readings (`CallbackBox Δ=0` strictly asserted; OS handle/RSS leak gates enforced):
     - **1,000-cycle `.lfm`/widget/event soak**: **Win64/Win32 MSVC GDI Δ=0, USER Δ=0, RSS Δ=0 MB, CallbackBox Δ=0** (`110–154 ms`); **MinGW-w64 `-static` GDI/USER Δ=0, RSS Δ=+4 KB** (`112 ms`); **Linux Qt5/Qt6/GTK3/GTK2 & openEuler FD Δ=0, RSS Δ ≤ 8 KB, CallbackBox Δ=0** (GTK3 `x64` `157 ms`, `ARM64` `192–195 ms`, `openEuler` GTK3 `0 MB` delta); **macOS ARM64/x64 FD Δ=0, RSS Δ ≤ 0.05 MB, CallbackBox Δ=0**.
     - **16-thread 8,000× `postToUI(AliveToken, ...)`** with mid-flight form destruction: **`4000/4000` live hits, `0` hits after destroy, `0` wrong-thread** across all 11 CI targets.
-    - **200-frame `320×240` `blitRgba` + 500-pt `polyline`** (25 vsync-paced frames on macOS; cloud runners / headless Xvfb software rendering): **Win64 MSVC 992–1,061 FPS / MinGW-w64 1,151 FPS / Linux Qt6 x64 702–876 FPS & ARM64 792–935 FPS / Linux GTK3 x64 659–703 FPS & ARM64 483–570 FPS / openEuler Qt5 x64 1,510 FPS & ARM64 932 FPS (GTK3 717 / 577 FPS)**.
+    - **200-frame `320×240` `blitRgba` + 500-pt `polyline` software bridge** (25 vsync-paced frames on macOS; cloud runners / headless Xvfb software rendering): **< 1.0–1.5 ms/frame** on Windows & Linux Qt6/Qt5 (`Win64 MSVC ~0.94–1.01 ms`, `Linux Qt6 x64 ~1.14–1.42 ms`, `Linux GTK3 x64 ~1.42–1.52 ms`, `openEuler Qt5 x64 ~0.66 ms`).
     - **500,000-row virtual `ListView` (`OwnerData`) + 2 MB UTF-8 roundtrip**: `< 0.03 ms` setup across all 11 targets; true viewport virtualization on Windows (`onDataHits=11`), Linux Qt5 (`30`) / Qt6 (`39`) / openEuler Qt5 (`39`), and macOS Cocoa (`19`) *(GTK2/GTK3 `GtkTreeView` probes rows eagerly on initial layout)*.
-- **Human + AI Co-Authoring with Pure-Text `.lfm`**:
-  - Humans drag-and-drop layouts in Lazarus IDE; AI edits the exact same pure-text `.lfm` and runs `scripts/lfm-inspect.ps1` for **zero-recompile** overlap/overflow auditing and per-tab PNG verification.
+- **Human + AI Co-Authoring with Pure-Text `.lfm` & Split Headers**:
+  - Humans drag-and-drop layouts in Lazarus IDE; AI edits the exact same pure-text `.lfm` and runs `scripts/lfm-inspect.ps1` (Windows) or `scripts/lfm-inspect.sh` (Linux / macOS) for **zero-recompile** overlap/overflow auditing and per-tab PNG verification.
+  - For faster single-TU compilation, include only the category headers you need under `include/lazcpp/widgets/` (`dialogs.hpp`, `grids.hpp`, `shell.hpp`, `datetime.hpp`, `lazctrls.hpp`, `storage.hpp`, `std_ext.hpp`; plus `synedit.hpp`/`tachart.hpp` when regenerated with `-Preset full`) instead of the full `include/lazcpp_widgets.hpp` umbrella header.
 - **Honest Scope & Trade-Offs**:
-  - Focuses on classic native Windows / Linux / macOS productivity UIs rather than CSS/QML animations. When modern web dashboards or GPU viewports are needed, embed Edge WebView2 / DirectX / OpenGL on Windows via `Panel::hwnd()` (returns native `HWND` on Windows; toolkit widget handle `TQtWidget*`/`PGtkWidget*`/`NSView*` on Unix), draw custom graphics with `PaintBox` + `Canvas`, or drop `BGRAControls` into `3rd-party/`.
+  - Focuses on standalone lightweight desktop productivity/engineering tools (classic native Windows / Linux / macOS UIs and AI-editable pure-text `.lfm` layouts) rather than CSS/QML animations.
+  - **Single-process, single-`Runtime` / single-main-event-loop model**: inherited from LCL / Win32 / Cocoa / Qt / GTK, so `lazcpp` is not intended for hosting multiple independent GUI runtimes or third-party DAW/host UI plugins inside one process.
+  - When modern web dashboards or GPU viewports are needed, embed Edge WebView2 / DirectX / OpenGL on Windows via `Panel::hwnd()` (returns native `HWND` on Windows; toolkit widget handle `TQtWidget*`/`PGtkWidget*`/`NSView*` on Unix), draw custom graphics with `PaintBox` + `Canvas`, or drop `BGRAControls` into `3rd-party/`.
 
 ## Documentation
 
@@ -153,8 +156,9 @@ int main() {
 # Run full Windows test + stress/leak suite (Win64 dyn/lib/embedded + Win32 lib/embedded)
 pwsh -NoProfile -File scripts\run-tests.ps1
 
-# Zero-recompile .lfm audit & per-tab HiDPI PNG capture
+# Zero-recompile .lfm audit & per-tab HiDPI PNG capture (Windows / Linux & macOS)
 pwsh -NoProfile -File scripts\lfm-inspect.ps1 examples\scada-studio\forms\ScadaStudio.lfm build\lfm-inspect
+bash scripts/lfm-inspect.sh examples/scada-studio/forms/ScadaStudio.lfm build/lfm-inspect
 ```
 
 ```bash

@@ -4,7 +4,7 @@
 
 **从零设计的现代 C++17 + `.lfm` 原生桌面 GUI 库**（直接基于 Lazarus LCL / FPC 3.2.2；Windows / macOS 使用 Lazarus 4.4，Linux Qt5/Qt6/GTK2 使用发行版 Lazarus 2.2/3.0 或 4.4，GTK3 使用 Lazarus 5.0 RC1），原生支持 **Windows（Win64 / Win32，MSVC 与 MinGW-w64）**、**Linux（`x86_64` 与 `ARM64`，Qt6 / Qt5 / GTK3 / GTK2 + 欧拉 `openEuler 24.03 LTS` 实测通过）** 与 **macOS（Apple Silicon `ARM64` 与 Intel `x86_64`，原生 Cocoa）**。
 
-`lazcpp` 摒弃了传统“为每个类的每个属性在 DLL 中生成上万个重复导出函数”的笨重思路，改用 **FPC `TypInfo` 通用 RTTI 反射引擎 + 单入口声明式方法分发 + 重入安全的类型化零泄漏事件桥 + `AliveToken` 跨线程安全投递 + 原生纯文本 `.lfm` 内存直载**，将整个动态库核心冻结在 **140 个正交 C ABI 符号**；支持 **四档无损 ABI 构建**（Windows `minimal` 3.09 MB / `-ScanDir` 3.83 MB / `lcl-all` 103 内置 + 1 扩展 = 104 类 4.74 MB / `full` 119 内置 + 1 扩展 = 120 类 7.11 MB；Linux Qt5/Qt6/GTK3 x64 4.13~7.05 MB / ARM64 4.52~7.60 MB；macOS Cocoa ARM64 3.71~5.16 MB / Intel 3.45~4.88 MB）；同时向上提供 **手写核心头 `lazcpp.hpp`** + **自动生成的全量强类型头 `lazcpp_widgets.hpp`（104 类、100 个 `enum class`、3,365 个 RTTI 属性/事件、52 个声明式 `public` 方法与子对象代理）**、**全平台自包含单文件内嵌运行时 `lazcpp::sdk_embedded`**（压缩后嵌入库 `.lib`/`.a` 体积：Win64 1.57 MB / Linux GTK3 1.94 MB、Qt5·Qt6 2.39~2.54 MB / macOS 1.48~1.59 MB）、4 行核心 CMake 接入（含可选 `APP_ICON` / `MACOS_BUNDLE`）与 AI 自动化视觉验收闭环。
+`lazcpp` 摒弃了传统“为每个类的每个属性在 DLL 中生成上万个重复导出函数”的笨重思路，改用 **FPC `TypInfo` 通用 RTTI 反射引擎 + 单入口声明式方法分发 + 重入安全的类型化零泄漏事件桥 + `AliveToken` 跨线程安全投递 + 原生纯文本 `.lfm` 内存直载**，将整个动态库核心冻结在 **140 个正交 C ABI 符号**；支持 **四档无损 ABI 构建**（Windows `minimal` 3.09 MB / `-ScanDir` 3.83 MB / `lcl-all` 103 内置 + 1 扩展 = 104 类 4.74 MB / `full` 119 内置 + 1 扩展 = 120 类 7.11 MB；Linux Qt5/Qt6/GTK3 x64 4.13~7.05 MB / ARM64 4.52~7.60 MB；macOS Cocoa ARM64 3.71~5.16 MB / Intel 3.45~4.88 MB）；同时向上提供 **手写核心头 `lazcpp.hpp`** + **自动生成的全量强类型头 `lazcpp_widgets.hpp`（104 类、100 个 `enum class`、3,390 个 RTTI 属性/事件、52 个声明式 `public` 方法与子对象代理）**、**全平台自包含单文件内嵌运行时 `lazcpp::sdk_embedded`**（压缩后嵌入库 `.lib`/`.a` 体积：Win64 1.57 MB / Linux GTK3 1.94 MB、Qt5·Qt6 2.39~2.54 MB / macOS 1.48~1.59 MB）、4 行核心 CMake 接入（含可选 `APP_ICON` / `MACOS_BUNDLE`）与 AI 自动化视觉验收闭环。
 
 ## 跨平台真实渲染预览（同一份 C++17 / `.lfm` 代码，零改动跨 Windows / macOS / Linux）
 
@@ -20,7 +20,7 @@
 |---|---|---|
 | ![Windows 11 Dark Workbench](doc/images/win11-workbench-dark.png) | ![macOS Cocoa Dark Workbench](doc/images/macos-cocoa-workbench-dark.png) | ![Linux Qt6 Dark Workbench](doc/images/linux-qt6-workbench-dark.png) |
 
-> Linux **Qt5**、**GTK3**（底层 GDK 原生支持 Wayland 与 X11，CI 在 X11/Xvfb 下验证，内置 `GtkCssProvider` 暗黑 CSS）与 **GTK2**（`gtk_rc_parse_string`）同样开箱支持暗黑模式。更多 Linux 多后端同 `.lfm` 横向对比与 `sdk_embedded` 单文件渲染图见 [Linux 跨平台实测与后端指南](doc/Linux跨平台实测与后端指南.md#同-lfm-三后端横向渲染对比qt6--qt5--gtk2)。
+> Linux **Qt5**、**GTK3**（底层 GDK 原生支持 Wayland 与 X11，CI 在 X11/Xvfb 下验证，内置 `GtkCssProvider` 暗黑 CSS）与 **GTK2**（可逆 `.gtkrc` 默认文件叠层）同样开箱支持暗黑模式。更多 Linux 多后端同 `.lfm` 横向对比与 `sdk_embedded` 单文件渲染图见 [Linux 跨平台实测与后端指南](doc/Linux跨平台实测与后端指南.md#同-lfm-三后端横向渲染对比qt6--qt5--gtk2)。
 
 ## 文档导航（先看文档再动手）
 
@@ -39,16 +39,19 @@
 
 ## 对 C++ 用户的定位与客观评价
 
-- **生产级底座 + 公开 GitHub Actions 11 目标压测证据**：底层直接链接 **已持续迭代 25 年以上的 Lazarus + Free Pascal（LCL）**；上层 C++ 封装已完成 **重入自改绑/自解绑/自毁防 UAF 加固**、`AliveToken` 防跨线程悬空句柄机制与全量异常 FFI 防火墙，并在 **11 个公开 GitHub Actions 任务**（`windows-latest` MSVC + MinGW-w64、`ubuntu:22.04`（最高 ELF 符号 `GLIBC_2.34`）Qt5/GTK2 x64 & ARM64、`ubuntu:22.04` Lazarus 5.0 RC1 GTK3 x64 & ARM64、`ubuntu-24.04`/`ubuntu-24.04-arm` Qt6 x64 & ARM64、`openeuler/openeuler:24.03-lts` x64 & ARM64 零 Lazarus 冒烟、`macos-15` ARM64 & `macos-15-intel` Cocoa）上通过扩容版 [tests/test_stress.cpp](tests/test_stress.cpp) 6 大项压测（`CallbackBox Δ=0` 严格断言，系统句柄与内存泄漏设门禁；以下为 CI 实测读数）：**1,000 轮循环实测 Win64/Win32 MSVC GDI/USER/RSS Δ=0（MinGW `-static` RSS Δ=+4 KB）、Linux Qt5/Qt6/GTK3/GTK2 与 openEuler FD Δ=0 & RSS Δ≤8 KB（GTK3 x64 157 ms / ARM64 192–195 ms / openEuler GTK3 Δ=0 MB）、macOS ARM64/x64 FD Δ=0 & RSS Δ≤0.05 MB、C++ CallbackBox 泄漏=0**；**16 线程 8,000 次 `postToUI` 并发销毁 `4000/4000` 命中且 `doomedAfter=0`**；**200 帧 2D 自绘（macOS 为 25 帧 vsync 节拍；云端无 GPU Xvfb 软渲染环境）达 Win64 MSVC 992–1,061 FPS / MinGW 1,151 FPS / Linux Qt6 702–935 FPS / Linux GTK3 483–703 FPS / openEuler Qt5 932–1,510 FPS（GTK3 577–717 FPS）**；**50 万行虚拟 `ListView` O(1) 切换 `<0.03 ms` + 2 MB UTF-8 精确往返**，在 Windows（`11`）、Linux Qt5/Qt6 与 openEuler（`30/39`）、macOS Cocoa（`19`）上均实现可视区真虚拟化（GTK2/GTK3 的 `GtkTreeView` 初始布局会主动探测行）。
+- **生产级底座 + 公开 GitHub Actions 11 目标压测证据**：底层直接链接 **已持续迭代 25 年以上的 Lazarus + Free Pascal（LCL）**；上层 C++ 封装已完成 **重入自改绑/自解绑/自毁防 UAF 加固**、`AliveToken` 防跨线程悬空句柄机制与全量异常 FFI 防火墙，并在 **11 个公开 GitHub Actions 任务**（`windows-latest` MSVC + MinGW-w64、`ubuntu:22.04`（最高 ELF 符号 `GLIBC_2.34`）Qt5/GTK2 x64 & ARM64、`ubuntu:22.04` Lazarus 5.0 RC1 GTK3 x64 & ARM64、`ubuntu-24.04`/`ubuntu-24.04-arm` Qt6 x64 & ARM64、`openeuler/openeuler:24.03-lts` x64 & ARM64 零 Lazarus 冒烟、`macos-15` ARM64 & `macos-15-intel` Cocoa）上通过扩容版 [tests/test_stress.cpp](tests/test_stress.cpp) 6 大项压测（`CallbackBox Δ=0` 严格断言，系统句柄与内存泄漏设门禁；以下为 CI 实测读数）：**1,000 轮循环实测 Win64/Win32 MSVC GDI/USER/RSS Δ=0（MinGW `-static` RSS Δ=+4 KB）、Linux Qt5/Qt6/GTK3/GTK2 与 openEuler FD Δ=0 & RSS Δ≤8 KB（GTK3 x64 157 ms / ARM64 192–195 ms / openEuler GTK3 Δ=0 MB）、macOS ARM64/x64 FD Δ=0 & RSS Δ≤0.05 MB、C++ CallbackBox 泄漏=0**；**16 线程 8,000 次 `postToUI` 并发销毁 `4000/4000` 命中且 `doomedAfter=0`**；**200 帧 `320×240` `blitRgba` + 500 点折线软件桥接耗时 `< 1.0–1.5 ms/帧`**（macOS 为 25 帧 vsync 节拍；云端无 GPU Xvfb 软渲染环境：Win64 MSVC `~0.94–1.01 ms` / Linux Qt6 `~1.14–1.42 ms` / Linux GTK3 `~1.42–1.52 ms` / openEuler Qt5 `~0.66 ms`）；**50 万行虚拟 `ListView` O(1) 切换 `<0.03 ms` + 2 MB UTF-8 精确往返**，在 Windows（`11`）、Linux Qt5/Qt6 与 openEuler（`30/39`）、macOS Cocoa（`19`）上均实现可视区真虚拟化（GTK2/GTK3 的 `GtkTreeView` 初始布局会主动探测行）。
 - **为什么比传统 C 包装更轻量、更面向未来**：
   - 仅 **140 个正交 C 符号**，Win64 单 DLL 仅 **4.74 MB**（裁剪 `minimal` **3.09 MB**，Win32 **3.48 MB**；Linux Qt5/Qt6/GTK3/GTK2 `lcl-all` 约 **6.78~7.60 MB**，`minimal` **4.13~4.82 MB**；macOS Cocoa `.dylib` **3.45~5.16 MB**），FPC 增量编译仅需 **~1~4 秒**；
-  - 任意 published 属性（含点号路径如 `"Font.Size"`、`"BorderSpacing.Around"`、`"ChildSizing.ControlsPerLine"`）均通过通用 RTTI 直接读写；需要全量强类型 IDE 补全时，包含自动生成的 `lazcpp_widgets.hpp` 即可使用 `laz::widgets::*` 全部 **104 个内置 + `3rd-party/` 扩展类（100 个强类型枚举、3,365 个强类型属性与事件、52 个声明式公开方法）**，且**底层导出永不膨胀**；
+  - 任意 published 属性（含点号路径如 `"Font.Size"`、`"BorderSpacing.Around"`、`"ChildSizing.ControlsPerLine"`）均通过通用 RTTI 直接读写；需要全量强类型 IDE 补全时，包含自动生成的 `lazcpp_widgets.hpp` 即可使用 `laz::widgets::*` 全部 **104 个内置 + `3rd-party/` 扩展类（100 个强类型枚举、3,390 个强类型属性与事件、52 个声明式公开方法）**，且**底层导出永不膨胀**；
   - 纯 C++ 开发**无需安装 Lazarus/FPC**，4 行核心 CMake（`find_package(lazcpp CONFIG REQUIRED)`）自动配好 `/utf-8`、PerMonitorV2 高 DPI + ComCtl32 v6 清单、`lazcpp.lib` 与 `lazcpp.dll` 拷贝（或用 `lazcpp::sdk_embedded` 配合 MSVC `/MT` / MinGW `-static` 直接产出无外置 `lazcpp` 动态库的单文件可执行程序）。
 - **对 AI 辅助开发高度友好**：
   - 提供精简速查手册 [doc/AI_GUIDE.md](doc/AI_GUIDE.md) 与黄金样板工程；
   - **纯文本 `.lfm` 人机共编**：人可在 Lazarus 可视化设计器拖拽布局，AI 可直接编辑同一份纯文本 `.lfm`（无需同步 `.pas`、无需预编译为二进制 `TPF0` 流、`lazcpp.dll` 原生直载，改完 `.lfm` **零重编 C++ 秒级生效**）；
-  - 内置 `include/lazcpp_inspect.hpp` 与 `scripts/lfm-inspect.ps1`，一条命令自动导出全部组件清单、逐标签页检查重叠/越界/零尺寸，并输出 PerMonitorV2 高清 PNG 截图供 AI 看图返工。
-- **客观边界**：偏经典原生 Windows / Linux / macOS 生产力风格，不自带 CSS/QML 动效；需要现代 Web/GPU 视图时，Windows 侧可通过 `Panel::hwnd()`（Windows 返回原生 `HWND`，Unix 返回后端控件句柄 `TQtWidget*`/`PGtkWidget*`/`NSView*`）嵌入 WebView2 / DirectX / OpenGL，或用 `PaintBox` + `Canvas` 自绘、在 `3rd-party/` 接入 `BGRAControls`；运行库链接 Lazarus LCL，遵循商业闭源友好的 **Lazarus modified LGPL** 协议。
+  - 内置 `include/lazcpp_inspect.hpp` 与 `scripts/lfm-inspect.ps1`（Windows）/ `scripts/lfm-inspect.sh`（Linux / macOS），一条命令自动导出全部组件清单、逐标签页检查重叠/越界/零尺寸，并输出高 DPI PNG 截图供 AI 看图返工；同时提供按类别拆分的轻量头 `include/lazcpp/widgets/*.hpp`（`dialogs.hpp`、`grids.hpp`、`shell.hpp`、`lazctrls.hpp` 等）加速单文件编译。
+- **客观边界**：
+  - 聚焦独立轻量级 Windows / Linux / macOS 桌面工具与 AI 纯文本 `.lfm` 共编场景，偏经典原生生产力风格，不自带 CSS/QML 动效。
+  - **单进程单 `Runtime` / 单主事件循环模型**：受限于 LCL / Win32 / Cocoa / Qt / GTK 底层单主循环架构，不适合在同一进程内挂载多套独立 GUI 运行时或作为第三方宿主 UI 插件。
+  - 需要现代 Web/GPU 视图时，Windows 侧可通过 `Panel::hwnd()`（Windows 返回原生 `HWND`，Unix 返回后端控件句柄 `TQtWidget*`/`PGtkWidget*`/`NSView*`）嵌入 WebView2 / DirectX / OpenGL，或用 `PaintBox` + `Canvas` 自绘、在 `3rd-party/` 接入 `BGRAControls`；运行库链接 Lazarus LCL，遵循商业闭源友好的 **Lazarus modified LGPL** 协议。
 
 ## 快速上手（C++17 SDK）
 
@@ -137,8 +140,9 @@ int main() {
 # 运行全量 Windows C++17 测试（动态加载 + 导入库 + 单文件静态嵌入 + 1,000 轮 GDI/USER/RSS 泄漏压测）
 pwsh -NoProfile -File scripts\run-tests.ps1
 
-# 对任意 .lfm 执行零重编组件清单导出、逐标签页重叠/越界体检与高 DPI PNG 截图
+# 对任意 .lfm 执行零重编组件清单导出、逐标签页重叠/越界体检与高 DPI PNG 截图（Windows / Linux & macOS）
 pwsh -NoProfile -File scripts\lfm-inspect.ps1 examples\scada-studio\forms\ScadaStudio.lfm build\lfm-inspect
+bash scripts/lfm-inspect.sh examples/scada-studio/forms/ScadaStudio.lfm build/lfm-inspect
 ```
 
 ```bash

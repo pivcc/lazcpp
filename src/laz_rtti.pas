@@ -29,15 +29,122 @@ procedure LazGtk3InstallCompactCss;
 implementation
 
 uses
-  Controls, Forms, ExtCtrls, InterfaceBase, LCLIntf
-  {$IFDEF LCLQT5}, qt5{$ENDIF}
-  {$IFDEF LCLQT6}, qt6{$ENDIF}
-  {$IFDEF LCLGTK2}, Gtk2{$ENDIF}
+  Controls, Forms, ExtCtrls, InterfaceBase, LCLIntf, laz_ops
+  {$IFDEF LCLQT5}, qt5, qtwidgets{$ENDIF}
+  {$IFDEF LCLQT6}, qt6, qtwidgets{$ENDIF}
+  {$IFDEF LCLGTK2}, BaseUnix, Gtk2, GLib2{$ENDIF}
   {$IFDEF LCLCocoa}, CocoaAll, cocoa_extra{$ENDIF}
   {$IFDEF LCLGTK3}, LCLVersion, LazGtk3, LazGdk3, LazGObject2{$IFDEF LAZ_FEAT_EXT}, Spin{$ENDIF}{$ENDIF};
 
 type
   TGraphicControlAccess = class(TGraphicControl);
+
+{$IFDEF LCLGTK2}
+var
+  GGtk2RcCaptured: Boolean = False;
+  GOrigGtk2RcFiles: array of string;
+  GGtk2DarkRcFile: string = '';
+
+procedure LazGtk2ApplyDarkRc(Enable: Boolean);
+var
+  P: PPgchar;
+  OrigPtrs: array of Pgchar;
+  I, N: Integer;
+  S, BaseDir, Candidate: string;
+  Fd: cint;
+  Written: TSsize;
+  Attempt: Integer;
+begin
+  if gtk_settings_get_default() = nil then Exit;
+  if not GGtk2RcCaptured then
+  begin
+    GGtk2RcCaptured := True;
+    N := 0;
+    P := gtk_rc_get_default_files();
+    if P <> nil then
+    begin
+      while P[N] <> nil do Inc(N);
+      SetLength(GOrigGtk2RcFiles, N);
+      for I := 0 to N - 1 do
+        GOrigGtk2RcFiles[I] := string(P[I]);
+    end;
+  end;
+
+  SetLength(OrigPtrs, Length(GOrigGtk2RcFiles) + 1);
+  for I := 0 to High(GOrigGtk2RcFiles) do
+    OrigPtrs[I] := Pgchar(PAnsiChar(GOrigGtk2RcFiles[I]));
+  OrigPtrs[Length(GOrigGtk2RcFiles)] := nil;
+  gtk_rc_set_default_files(@OrigPtrs[0]);
+
+  if Enable then
+  begin
+    if GGtk2DarkRcFile = '' then
+    begin
+      BaseDir := GetEnvironmentVariable('XDG_RUNTIME_DIR');
+      if (BaseDir = '') or (not DirectoryExists(BaseDir)) then
+        BaseDir := GetTempDir(False);
+      BaseDir := IncludeTrailingPathDelimiter(BaseDir);
+      S :=
+        'style "lazcpp_dark" {' + LineEnding +
+        '  bg[NORMAL]      = "#1E2026"' + LineEnding +
+        '  bg[PRELIGHT]    = "#343844"' + LineEnding +
+        '  bg[ACTIVE]      = "#262931"' + LineEnding +
+        '  bg[SELECTED]    = "#2D5C9C"' + LineEnding +
+        '  bg[INSENSITIVE] = "#1E2026"' + LineEnding +
+        '  base[NORMAL]    = "#181A20"' + LineEnding +
+        '  base[ACTIVE]    = "#262931"' + LineEnding +
+        '  base[SELECTED]  = "#2D5C9C"' + LineEnding +
+        '  base[INSENSITIVE] = "#1E2026"' + LineEnding +
+        '  fg[NORMAL]      = "#E4E7EE"' + LineEnding +
+        '  fg[PRELIGHT]    = "#FFFFFF"' + LineEnding +
+        '  fg[ACTIVE]      = "#E4E7EE"' + LineEnding +
+        '  fg[SELECTED]    = "#FFFFFF"' + LineEnding +
+        '  fg[INSENSITIVE] = "#7A8294"' + LineEnding +
+        '  text[NORMAL]    = "#E4E7EE"' + LineEnding +
+        '  text[PRELIGHT]  = "#FFFFFF"' + LineEnding +
+        '  text[ACTIVE]    = "#E4E7EE"' + LineEnding +
+        '  text[SELECTED]  = "#FFFFFF"' + LineEnding +
+        '  text[INSENSITIVE] = "#7A8294"' + LineEnding +
+        '}' + LineEnding +
+        'style "lazcpp_dark_scroll" = "lazcpp_dark" {' + LineEnding +
+        '  bg[NORMAL]      = "#3A3F4C"' + LineEnding +
+        '  bg[PRELIGHT]    = "#505768"' + LineEnding +
+        '  bg[ACTIVE]      = "#181A20"' + LineEnding +
+        '}' + LineEnding +
+        'style "lazcpp_dark_tab" = "lazcpp_dark" {' + LineEnding +
+        '  bg[NORMAL]      = "#262931"' + LineEnding +
+        '  bg[ACTIVE]      = "#1E2026"' + LineEnding +
+        '}' + LineEnding +
+        'class "GtkWidget" style : highest "lazcpp_dark"' + LineEnding +
+        'class "GtkScrollbar" style : highest "lazcpp_dark_scroll"' + LineEnding +
+        'class "GtkNotebook" style : highest "lazcpp_dark_tab"' + LineEnding;
+      Fd := -1;
+      Candidate := '';
+      for Attempt := 0 to 15 do
+      begin
+        Candidate := BaseDir + 'lazcpp_dark_' + IntToStr(GetProcessID) + '_' +
+          IntToStr(GetTickCount64) + '_' + IntToStr(Attempt) + '.gtkrc';
+        Fd := FpOpen(Candidate, O_WRONLY or O_CREAT or O_EXCL, &600);
+        if Fd >= 0 then Break;
+      end;
+      if Fd >= 0 then
+      begin
+        Written := FpWrite(Fd, S[1], Length(S));
+        FpClose(Fd);
+        if Written = Length(S) then
+          GGtk2DarkRcFile := Candidate
+        else
+          DeleteFile(Candidate);
+      end;
+    end;
+    if GGtk2DarkRcFile <> '' then
+      gtk_rc_add_default_file(Pgchar(PAnsiChar(GGtk2DarkRcFile)));
+  end;
+
+  gtk_rc_reparse_all_for_settings(gtk_settings_get_default(), True);
+  gtk_rc_reset_styles(gtk_settings_get_default());
+end;
+{$ENDIF}
 
 {$IFDEF LCLGTK3}
 var
@@ -69,6 +176,31 @@ end;
 var
   GOrigQtPalette: QPaletteH = nil;
 
+procedure ResetQtChildPalettes(Root: TObject; Pal: QPaletteH);
+var
+  I: Integer;
+  WC: TWinControl;
+  QtW: TQtWidget;
+  LineEd: QLineEditH;
+begin
+  if (Root = nil) or (Pal = nil) or not (Root is TWinControl) then Exit;
+  WC := TWinControl(Root);
+  if WC.HandleAllocated and (WC.Handle <> 0) then
+  begin
+    QtW := TQtWidget(WC.Handle);
+    if QtW is TQtAbstractSpinBox then
+    begin
+      if QtW.Widget <> nil then
+        QWidget_setPalette(QtW.Widget, Pal);
+      LineEd := TQtAbstractSpinBox(QtW).LineEdit;
+      if LineEd <> nil then
+        QWidget_setPalette(LineEd, Pal);
+    end;
+  end;
+  for I := 0 to WC.ControlCount - 1 do
+    ResetQtChildPalettes(WC.Controls[I], Pal);
+end;
+
 procedure ApplyQtDarkPalette(Enable: Boolean);
 var
   Pal: QPaletteH;
@@ -89,7 +221,10 @@ begin
   if not Enable then
   begin
     if GOrigQtPalette <> nil then
+    begin
       QApplication_setPalette(GOrigQtPalette);
+      QCoreApplication_sendPostedEvents(nil, 0);
+    end;
     Exit;
   end;
   Pal := QPalette_Create();
@@ -422,6 +557,7 @@ var
   S: string;
   {$IF DEFINED(LCLQT5) OR DEFINED(LCLQT6)}
   WS: WideString;
+  I: Integer;
   {$ENDIF}
   {$IFDEF LCLGTK3}
   DarkVal: TGValue;
@@ -430,6 +566,7 @@ begin
   LazClearError;
   if (Obj = nil) and (PropPath <> nil) and (string(PropPath) = '__laz_teardown') then
   begin
+    LazCancelPendingSyncTasks(True);
     {$IF DEFINED(LCLQT5) OR DEFINED(LCLQT6)}
     // Tear down Qt5/Qt6 Application/Screen/WidgetSet before main() returns to exit(),
     // while QtCore/QtGui/QtDBus statics and TLS are still alive (glibc runs __run_exit_handlers before _dl_fini).
@@ -478,8 +615,9 @@ begin
     try
       if QCoreApplication_instance() <> nil then
       begin
-        ApplyQtDarkPalette((Value <> nil) and (string(Value) = '1'));
         if (Value <> nil) and (string(Value) = '1') then
+        begin
+          ApplyQtDarkPalette(True);
           S :=
             'QWidget { background-color: #1E2026; color: #E4E7EE; }' +
             'QMainWindow, QDialog { background-color: #1E2026; color: #E4E7EE; }' +
@@ -515,80 +653,26 @@ begin
             'QScrollBar::handle:horizontal { background: #3A3F4C; min-width: 24px; border-radius: 4px; margin: 2px; }' +
             'QScrollBar::handle:horizontal:hover { background: #505768; }' +
             'QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0; }' +
-            'QScrollBar::corner { background: #181A20; }'
+            'QScrollBar::corner { background: #181A20; }';
+          WS := WideString(S);
+          QApplication_setStyleSheet(QApplicationH(QCoreApplication_instance()), @WS);
+        end
         else
-          S := '';
-        WS := WideString(S);
-        QApplication_setStyleSheet(QApplicationH(QCoreApplication_instance()), @WS);
+        begin
+          WS := '';
+          QApplication_setStyleSheet(QApplicationH(QCoreApplication_instance()), @WS);
+          ApplyQtDarkPalette(False);
+          if (GOrigQtPalette <> nil) and (Screen <> nil) then
+            for I := 0 to Screen.FormCount - 1 do
+              ResetQtChildPalettes(Screen.Forms[I], GOrigQtPalette);
+        end;
       end;
     except
     end;
     {$ENDIF}
     {$IFDEF LCLGTK2}
     try
-      if (Value <> nil) and (string(Value) = '1') then
-        S :=
-          'style "lazcpp_dark" {' + LineEnding +
-          '  bg[NORMAL]      = "#1E2026"' + LineEnding +
-          '  bg[PRELIGHT]    = "#343844"' + LineEnding +
-          '  bg[ACTIVE]      = "#262931"' + LineEnding +
-          '  bg[SELECTED]    = "#2D5C9C"' + LineEnding +
-          '  bg[INSENSITIVE] = "#1E2026"' + LineEnding +
-          '  base[NORMAL]    = "#181A20"' + LineEnding +
-          '  base[ACTIVE]    = "#262931"' + LineEnding +
-          '  base[SELECTED]  = "#2D5C9C"' + LineEnding +
-          '  base[INSENSITIVE] = "#1E2026"' + LineEnding +
-          '  fg[NORMAL]      = "#E4E7EE"' + LineEnding +
-          '  fg[PRELIGHT]    = "#FFFFFF"' + LineEnding +
-          '  fg[ACTIVE]      = "#E4E7EE"' + LineEnding +
-          '  fg[SELECTED]    = "#FFFFFF"' + LineEnding +
-          '  fg[INSENSITIVE] = "#7A8294"' + LineEnding +
-          '  text[NORMAL]    = "#E4E7EE"' + LineEnding +
-          '  text[PRELIGHT]  = "#FFFFFF"' + LineEnding +
-          '  text[ACTIVE]    = "#E4E7EE"' + LineEnding +
-          '  text[SELECTED]  = "#FFFFFF"' + LineEnding +
-          '  text[INSENSITIVE] = "#7A8294"' + LineEnding +
-          '}' + LineEnding +
-          'style "lazcpp_dark_scroll" = "lazcpp_dark" {' + LineEnding +
-          '  bg[NORMAL]      = "#3A3F4C"' + LineEnding +
-          '  bg[PRELIGHT]    = "#505768"' + LineEnding +
-          '  bg[ACTIVE]      = "#181A20"' + LineEnding +
-          '}' + LineEnding +
-          'style "lazcpp_dark_tab" = "lazcpp_dark" {' + LineEnding +
-          '  bg[NORMAL]      = "#262931"' + LineEnding +
-          '  bg[ACTIVE]      = "#1E2026"' + LineEnding +
-          '}' + LineEnding +
-          'class "GtkWidget" style : highest "lazcpp_dark"' + LineEnding +
-          'class "GtkScrollbar" style : highest "lazcpp_dark_scroll"' + LineEnding +
-          'class "GtkNotebook" style : highest "lazcpp_dark_tab"' + LineEnding
-      else
-        S :=
-          'style "lazcpp_light" {' + LineEnding +
-          '  bg[NORMAL]      = "#EDEDED"' + LineEnding +
-          '  bg[PRELIGHT]    = "#F5F5F5"' + LineEnding +
-          '  bg[ACTIVE]      = "#DCDCDC"' + LineEnding +
-          '  bg[SELECTED]    = "#4A90D9"' + LineEnding +
-          '  bg[INSENSITIVE] = "#EDEDED"' + LineEnding +
-          '  base[NORMAL]    = "#FFFFFF"' + LineEnding +
-          '  base[ACTIVE]    = "#DCDCDC"' + LineEnding +
-          '  base[SELECTED]  = "#4A90D9"' + LineEnding +
-          '  base[INSENSITIVE] = "#EDEDED"' + LineEnding +
-          '  fg[NORMAL]      = "#1F1F1F"' + LineEnding +
-          '  fg[PRELIGHT]    = "#000000"' + LineEnding +
-          '  fg[ACTIVE]      = "#1F1F1F"' + LineEnding +
-          '  fg[SELECTED]    = "#FFFFFF"' + LineEnding +
-          '  fg[INSENSITIVE] = "#8C8C8C"' + LineEnding +
-          '  text[NORMAL]    = "#1F1F1F"' + LineEnding +
-          '  text[PRELIGHT]  = "#000000"' + LineEnding +
-          '  text[ACTIVE]    = "#1F1F1F"' + LineEnding +
-          '  text[SELECTED]  = "#FFFFFF"' + LineEnding +
-          '  text[INSENSITIVE] = "#8C8C8C"' + LineEnding +
-          '}' + LineEnding +
-          'class "GtkWidget" style : highest "lazcpp_light"' + LineEnding +
-          'class "GtkScrollbar" style : highest "lazcpp_light"' + LineEnding +
-          'class "GtkNotebook" style : highest "lazcpp_light"' + LineEnding;
-      gtk_rc_parse_string(PAnsiChar(S));
-      gtk_rc_reset_styles(gtk_settings_get_default());
+      LazGtk2ApplyDarkRc((Value <> nil) and (string(Value) = '1'));
     except
     end;
     {$ENDIF}
@@ -793,5 +877,11 @@ begin
     end;
   end;
 end;
+
+{$IFDEF LCLGTK2}
+finalization
+  if (GGtk2DarkRcFile <> '') and FileExists(GGtk2DarkRcFile) then
+    DeleteFile(GGtk2DarkRcFile);
+{$ENDIF}
 
 end.

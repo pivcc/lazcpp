@@ -140,6 +140,9 @@ function laz_dtp_get_unix(DtpObj: TLazHandle): Int64; LAZ_CALL;
 procedure laz_dtp_set_unix(DtpObj: TLazHandle; UnixTime: Int64); LAZ_CALL;
 procedure laz_tray_show_balloon(TrayObj: TLazHandle); LAZ_CALL;
 
+// Internal lifecycle helper (not part of C ABI): cancels pending worker-thread laz_run_on_ui waiters
+procedure LazCancelPendingSyncTasks(CloseDispatcher: Boolean);
+
 implementation
 
 {$IFDEF LCLGTK3}
@@ -154,13 +157,6 @@ type
   {$ENDIF}
   TCustomListViewAccess = class(TCustomListView);
 
-  TUiSyncRunner = class
-  public
-    Cb: TLazUiTaskCb;
-    UserData: Pointer;
-    procedure Exec;
-  end;
-
   PLazAsyncTask = ^TLazAsyncTask;
   TLazAsyncTask = record
     Cb: TLazUiTaskCb;
@@ -168,25 +164,72 @@ type
     Dtor: TLazDtorCb;
   end;
 
+  PLazSyncTask = ^TLazSyncTask;
+  TLazSyncTask = record
+    Cb: TLazUiTaskCb;
+    UserData: Pointer;
+    DoneEvt: SyncObjs.TEventObject;
+    ErrCode: Int32;
+    ErrMsg: string;
+  end;
+
   TAsyncDispatcher = class
   public
     procedure HandleAsync(Data: PtrInt);
+    procedure HandleSync(Data: PtrInt);
   end;
 
 var
   GMainThreadId: TThreadID;
   GMainThreadIdSet: Boolean = False;
   GAsyncLock: SyncObjs.TCriticalSection = nil;
+  GAsyncClosed: Boolean = False;
   GAsyncPending: TFPList = nil;
+  GSyncPending: TFPList = nil;
   GAsyncDispatcher: TAsyncDispatcher = nil;
   {$IFDEF MSWINDOWS}
   GAppOwnerHwnd: HWND = 0;
   {$ENDIF}
 
-procedure TUiSyncRunner.Exec;
+procedure TAsyncDispatcher.HandleSync(Data: PtrInt);
+var
+  Node: PLazSyncTask;
+  Idx: Integer;
+  Found: Boolean;
 begin
-  if Assigned(Cb) then
-    Cb(UserData);
+  Node := PLazSyncTask(Data);
+  if Node = nil then Exit;
+  Found := False;
+  if (GAsyncLock <> nil) and (GSyncPending <> nil) then
+  begin
+    GAsyncLock.Acquire;
+    try
+      Idx := GSyncPending.IndexOf(Node);
+      if Idx >= 0 then
+      begin
+        GSyncPending.Delete(Idx);
+        Found := True;
+      end;
+    finally
+      GAsyncLock.Release;
+    end;
+  end;
+  if not Found then Exit;
+  try
+    Node^.ErrCode := LAZ_OK;
+    Node^.ErrMsg := '';
+    if Assigned(Node^.Cb) then
+      Node^.Cb(Node^.UserData);
+  except
+    on E: Exception do
+    begin
+      Node^.ErrCode := LAZ_ERR_EXCEPTION;
+      Node^.ErrMsg := E.Message;
+    end;
+  end;
+  // Signal waiter as the VERY LAST action; worker thread owns and frees Node.
+  if Node^.DoneEvt <> nil then
+    Node^.DoneEvt.SetEvent;
 end;
 
 procedure TAsyncDispatcher.HandleAsync(Data: PtrInt);
@@ -276,7 +319,11 @@ procedure laz_app_run; LAZ_CALL;
 begin
   LazClearError;
   try
-    Application.Run;
+    try
+      Application.Run;
+    finally
+      LazCancelPendingSyncTasks(False);
+    end;
   except
     on E: Exception do
       LazSetError(LAZ_ERR_EXCEPTION, E.Message);
@@ -289,6 +336,7 @@ begin
   try
     if Application <> nil then
       Application.Terminate;
+    LazCancelPendingSyncTasks(False);
   except
     on E: Exception do
       LazSetError(LAZ_ERR_EXCEPTION, E.Message);
@@ -301,6 +349,7 @@ begin
   try
     if Application <> nil then
       Application.ProcessMessages;
+    CheckSynchronize(0);
   except
     on E: Exception do
       LazSetError(LAZ_ERR_EXCEPTION, E.Message);
@@ -369,7 +418,10 @@ end;
 
 function laz_run_on_ui(TaskCb: TLazUiTaskCb; UserData: Pointer): Int32; LAZ_CALL;
 var
-  Runner: TUiSyncRunner;
+  Node: PLazSyncTask;
+  Rc: Int32;
+  Msg: string;
+  Queued: Boolean;
 begin
   LazClearError;
   if not Assigned(TaskCb) then
@@ -380,15 +432,53 @@ begin
       TaskCb(UserData);
       Exit(LAZ_OK);
     end;
-    Runner := TUiSyncRunner.Create;
-    try
-      Runner.Cb := TaskCb;
-      Runner.UserData := UserData;
-      TThread.Synchronize(nil, @Runner.Exec);
-    finally
-      Runner.Free;
+    if GAsyncLock = nil then
+    begin
+      LazSetError(LAZ_ERR_INVALID, 'laz_run_on_ui: UI dispatcher unavailable');
+      Exit(LAZ_ERR_INVALID);
     end;
-    Result := LAZ_OK;
+    New(Node);
+    Node^.Cb := TaskCb;
+    Node^.UserData := UserData;
+    Node^.DoneEvt := SyncObjs.TEventObject.Create(nil, True, False, '');
+    Node^.ErrCode := LAZ_OK;
+    Node^.ErrMsg := '';
+    Queued := False;
+    try
+      GAsyncLock.Acquire;
+      try
+        if GAsyncClosed or (Application = nil) or Application.Terminated or
+           (GSyncPending = nil) or (GAsyncDispatcher = nil) then
+        begin
+          LazSetError(LAZ_ERR_INVALID, 'laz_run_on_ui: UI dispatcher unavailable');
+          Exit(LAZ_ERR_INVALID);
+        end;
+        GSyncPending.Add(Node);
+        try
+          Application.QueueAsyncCall(@GAsyncDispatcher.HandleSync, PtrInt(Node));
+          Queued := True;
+        except
+          on E: Exception do
+          begin
+            GSyncPending.Remove(Node);
+            LazSetError(LAZ_ERR_EXCEPTION, E.Message);
+            Exit(LAZ_ERR_EXCEPTION);
+          end;
+        end;
+      finally
+        GAsyncLock.Release;
+      end;
+      if Queued then
+        Node^.DoneEvt.WaitFor(INFINITE);
+      Rc := Node^.ErrCode;
+      Msg := Node^.ErrMsg;
+    finally
+      Node^.DoneEvt.Free;
+      Dispose(Node);
+    end;
+    if Rc <> LAZ_OK then
+      LazSetError(Rc, Msg);
+    Result := Rc;
   except
     on E: Exception do
     begin
@@ -408,7 +498,7 @@ begin
     if Assigned(Dtor) then Dtor(UserData);
     Exit(LAZ_ERR_INVALID);
   end;
-  if (GAsyncLock = nil) or (GAsyncPending = nil) or (GAsyncDispatcher = nil) then
+  if GAsyncLock = nil then
   begin
     if Assigned(Dtor) then Dtor(UserData);
     LazSetError(LAZ_ERR_INVALID, 'laz_post_to_ui: async dispatcher unavailable');
@@ -421,26 +511,40 @@ begin
   try
     GAsyncLock.Acquire;
     try
+      if GAsyncClosed or (Application = nil) or
+         (GAsyncPending = nil) or (GAsyncDispatcher = nil) then
+      begin
+        if Assigned(Dtor) then
+        begin
+          try Dtor(UserData); except end;
+        end;
+        Dispose(Node);
+        LazSetError(LAZ_ERR_INVALID, 'laz_post_to_ui: async dispatcher unavailable');
+        Exit(LAZ_ERR_INVALID);
+      end;
       GAsyncPending.Add(Node);
+      try
+        Application.QueueAsyncCall(@GAsyncDispatcher.HandleAsync, PtrInt(Node));
+      except
+        on E: Exception do
+        begin
+          GAsyncPending.Remove(Node);
+          if Assigned(Dtor) then
+          begin
+            try Dtor(UserData); except end;
+          end;
+          Dispose(Node);
+          LazSetError(LAZ_ERR_EXCEPTION, E.Message);
+          Exit(LAZ_ERR_EXCEPTION);
+        end;
+      end;
     finally
       GAsyncLock.Release;
     end;
-    Application.QueueAsyncCall(@GAsyncDispatcher.HandleAsync, PtrInt(Node));
     Result := LAZ_OK;
   except
     on E: Exception do
     begin
-      GAsyncLock.Acquire;
-      try
-        GAsyncPending.Remove(Node);
-      finally
-        GAsyncLock.Release;
-      end;
-      if Assigned(Dtor) then
-      begin
-        try Dtor(UserData); except end;
-      end;
-      Dispose(Node);
       LazSetError(LAZ_ERR_EXCEPTION, E.Message);
       Result := LAZ_ERR_EXCEPTION;
     end;
@@ -509,20 +613,77 @@ begin
 end;
 
 function laz_clipboard_get_text: PChar; LAZ_CALL;
+{$IFDEF MSWINDOWS}
+var
+  Attempt: Integer;
+  S: string;
+{$ENDIF}
 begin
   Result := PChar('');
   LazClearError;
+  {$IFDEF MSWINDOWS}
+  for Attempt := 1 to 5 do
+  begin
+    try
+      S := Clipboard.AsText;
+      // LCL TWin32WidgetSet.ClipboardGetData returns '' without throwing when OpenClipboard is contended.
+      if (S <> '') or (not Windows.IsClipboardFormatAvailable(Windows.CF_UNICODETEXT)) or (Attempt = 5) then
+      begin
+        Result := LazRetStr(S);
+        Exit;
+      end;
+      Sleep(10);
+    except
+      on E: Exception do
+      begin
+        if Attempt = 5 then
+          LazSetError(LAZ_ERR_EXCEPTION, E.Message)
+        else
+          Sleep(10);
+      end;
+    end;
+  end;
+  {$ELSE}
   try
     Result := LazRetStr(Clipboard.AsText);
   except
     on E: Exception do
       LazSetError(LAZ_ERR_EXCEPTION, E.Message);
   end;
+  {$ENDIF}
 end;
 
 procedure laz_clipboard_set_text(Text: PChar); LAZ_CALL;
+{$IFDEF MSWINDOWS}
+var
+  Attempt: Integer;
+  Want, WantNorm, GotNorm: string;
+{$ENDIF}
 begin
   LazClearError;
+  {$IFDEF MSWINDOWS}
+  if Text <> nil then Want := string(Text) else Want := '';
+  WantNorm := StringReplace(Want, #13#10, #10, [rfReplaceAll]);
+  for Attempt := 1 to 5 do
+  begin
+    try
+      Clipboard.AsText := Want;
+      GotNorm := StringReplace(Clipboard.AsText, #13#10, #10, [rfReplaceAll]);
+      if GotNorm = WantNorm then
+        Exit;
+      if Attempt < 5 then
+        Sleep(10);
+    except
+      on E: Exception do
+      begin
+        if Attempt = 5 then
+          LazSetError(LAZ_ERR_EXCEPTION, E.Message)
+        else
+          Sleep(10);
+      end;
+    end;
+  end;
+  {$ELSE}
   try
     if Text <> nil then
       Clipboard.AsText := string(Text)
@@ -532,6 +693,7 @@ begin
     on E: Exception do
       LazSetError(LAZ_ERR_EXCEPTION, E.Message);
   end;
+  {$ENDIF}
 end;
 
 function laz_class_name(Obj: TLazHandle): PChar; LAZ_CALL;
@@ -672,8 +834,16 @@ begin
     if (Ctrl <> nil) and (TObject(Ctrl) is TControl) then
     begin
       C := TControl(Ctrl);
-      C.ClientWidth := Width;
-      C.ClientHeight := Height;
+      // Before handle creation on TCustomForm, FClientWidth/FClientHeight can lag behind
+      // Width/Height (e.g. right after loading an .lfm), causing SetClientSize to inflate
+      // Width by (Width - staleClientWidth). Setting bounds directly avoids inflation.
+      if (C is TCustomForm) and (not TCustomForm(C).HandleAllocated) then
+        C.SetBounds(C.Left, C.Top, Width, Height)
+      else
+      begin
+        C.ClientWidth := Width;
+        C.ClientHeight := Height;
+      end;
     end;
   except
     on E: Exception do
@@ -1726,11 +1896,42 @@ begin
   end;
 end;
 
+procedure LazCancelPendingSyncTasks(CloseDispatcher: Boolean);
+var
+  I: Integer;
+  SyncNode: PLazSyncTask;
+begin
+  if GAsyncLock = nil then Exit;
+  GAsyncLock.Acquire;
+  try
+    if CloseDispatcher then
+      GAsyncClosed := True;
+    if GSyncPending <> nil then
+    begin
+      for I := GSyncPending.Count - 1 downto 0 do
+      begin
+        SyncNode := PLazSyncTask(GSyncPending[I]);
+        GSyncPending.Delete(I);
+        if SyncNode <> nil then
+        begin
+          SyncNode^.ErrCode := LAZ_ERR_INVALID;
+          SyncNode^.ErrMsg := 'laz_run_on_ui cancelled during runtime shutdown';
+          if SyncNode^.DoneEvt <> nil then
+            SyncNode^.DoneEvt.SetEvent;
+        end;
+      end;
+    end;
+  finally
+    GAsyncLock.Release;
+  end;
+end;
+
 procedure CleanupPendingAsyncTasks;
 var
   I: Integer;
   Node: PLazAsyncTask;
 begin
+  LazCancelPendingSyncTasks(True);
   if (Application <> nil) and (GAsyncDispatcher <> nil) then
   begin
     try
@@ -1738,35 +1939,40 @@ begin
     except
     end;
   end;
-  if (GAsyncLock <> nil) and (GAsyncPending <> nil) then
+  if GAsyncLock <> nil then
   begin
     GAsyncLock.Acquire;
     try
-      for I := GAsyncPending.Count - 1 downto 0 do
+      if GAsyncPending <> nil then
       begin
-        Node := PLazAsyncTask(GAsyncPending[I]);
-        GAsyncPending.Delete(I);
-        if Node <> nil then
+        for I := GAsyncPending.Count - 1 downto 0 do
         begin
-          if Assigned(Node^.Dtor) then
+          Node := PLazAsyncTask(GAsyncPending[I]);
+          GAsyncPending.Delete(I);
+          if Node <> nil then
           begin
-            try Node^.Dtor(Node^.UserData); except end;
+            if Assigned(Node^.Dtor) then
+            begin
+              try Node^.Dtor(Node^.UserData); except end;
+            end;
+            Dispose(Node);
           end;
-          Dispose(Node);
         end;
       end;
+      FreeAndNil(GAsyncPending);
+      FreeAndNil(GSyncPending);
+      FreeAndNil(GAsyncDispatcher);
     finally
       GAsyncLock.Release;
     end;
+    FreeAndNil(GAsyncLock);
   end;
-  FreeAndNil(GAsyncPending);
-  FreeAndNil(GAsyncDispatcher);
-  FreeAndNil(GAsyncLock);
 end;
 
 initialization
   GAsyncLock := SyncObjs.TCriticalSection.Create;
   GAsyncPending := TFPList.Create;
+  GSyncPending := TFPList.Create;
   GAsyncDispatcher := TAsyncDispatcher.Create;
 
 finalization
