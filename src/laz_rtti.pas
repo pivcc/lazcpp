@@ -216,6 +216,10 @@ var
   end;
 begin
   if QCoreApplication_instance() = nil then Exit;
+  // Flush pending deleteLater() widgets before re-polishing palettes/stylesheets
+  // so Qt5/Qt6 never calls QWidget::style() on a half-destroyed widget (chaos_fuzz step=107).
+  if (Application = nil) or (Application.ModalLevel = 0) then
+    QCoreApplication_sendPostedEvents(nil, Integer(QEventDeferredDelete));
   if GOrigQtPalette = nil then
   begin
     GOrigQtPalette := QPalette_Create();
@@ -720,8 +724,7 @@ begin
             'QPushButton:pressed { background-color: #404654; }' +
             'QLineEdit, QPlainTextEdit, QTextEdit, QSpinBox, QDoubleSpinBox, QComboBox, QAbstractItemView { background-color: #181A20; color: #E4E7EE; border: 1px solid #3A3F4C; selection-background-color: #2D5C9C; selection-color: #FFFFFF; }' +
             'QHeaderView::section { background-color: #262931; color: #E4E7EE; border: none; border-right: 1px solid #3A3F4C; border-bottom: 1px solid #3A3F4C; padding: 4px 8px; }' +
-            'QGroupBox { border: 1px solid #3A3F4C; border-radius: 4px; color: #E4E7EE; }' +
-            'QGroupBox::title { subcontrol-origin: margin; left: 10px; padding: 0 4px; color: #E4E7EE; }' +
+            'QGroupBox { color: #E4E7EE; }' +
             'QProgressBar { background-color: #262931; border: 1px solid #3A3F4C; border-radius: 4px; text-align: center; color: #E4E7EE; }' +
             'QProgressBar::chunk { background-color: #4C9AFF; border-radius: 3px; }' +
             'QScrollBar:vertical { background: #181A20; width: 12px; margin: 0; }' +
@@ -735,21 +738,17 @@ begin
             'QScrollBar::corner { background: #181A20; }';
           WS := WideString(S);
           QApplication_setStyleSheet(QApplicationH(QCoreApplication_instance()), @WS);
-          if Screen <> nil then
-            for I := 0 to Screen.FormCount - 1 do
-              Screen.Forms[I].Realign;
         end
         else
         begin
           WS := '';
+          if (Application = nil) or (Application.ModalLevel = 0) then
+            QCoreApplication_sendPostedEvents(nil, Integer(QEventDeferredDelete));
           QApplication_setStyleSheet(QApplicationH(QCoreApplication_instance()), @WS);
           ApplyQtDarkPalette(False);
           if (GOrigQtPalette <> nil) and (Screen <> nil) then
             for I := 0 to Screen.FormCount - 1 do
-            begin
               ResetQtChildPalettes(Screen.Forms[I], GOrigQtPalette);
-              Screen.Forms[I].Realign;
-            end;
         end;
       end;
     except

@@ -670,6 +670,10 @@ var
   Attempt: Integer;
   S: string;
 {$ENDIF}
+{$IFDEF LCLGTK3}
+var
+  Dpy: PGdkDisplay;
+{$ENDIF}
 begin
   Result := PChar('');
   LazClearError;
@@ -697,6 +701,12 @@ begin
   end;
   {$ELSE}
   try
+    {$IFDEF LCLGTK3}
+    // LAB-17: On headless Pure Wayland (no GdkSeat), GTK3 clipboard calls crash in libgdk-3.
+    Dpy := gdk_display_get_default();
+    if (Dpy = nil) or (gdk_display_get_default_seat(Dpy) = nil) then
+      Exit;
+    {$ENDIF}
     Result := LazRetStr(Clipboard.AsText);
   except
     on E: Exception do
@@ -710,6 +720,10 @@ procedure laz_clipboard_set_text(Text: PChar); LAZ_CALL;
 var
   Attempt: Integer;
   Want, WantNorm, GotNorm: string;
+{$ENDIF}
+{$IFDEF LCLGTK3}
+var
+  Dpy: PGdkDisplay;
 {$ENDIF}
 begin
   LazClearError;
@@ -737,6 +751,13 @@ begin
   end;
   {$ELSE}
   try
+    {$IFDEF LCLGTK3}
+    // LAB-17: On headless Pure Wayland (no GdkSeat), gtk_clipboard_set_with_data crashes in
+    // gdk_wayland_selection_add_targets_libgtk_only.
+    Dpy := gdk_display_get_default();
+    if (Dpy = nil) or (gdk_display_get_default_seat(Dpy) = nil) then
+      Exit;
+    {$ENDIF}
     if Text <> nil then
       Clipboard.AsText := string(Text)
     else
