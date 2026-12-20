@@ -98,7 +98,6 @@ laz_cocoa_fix_apply() {
   mkdir -p "$_LAZ_COCOA_FIX_BACKUP"
   # Register restore trap BEFORE mutating $cocoa_unit_dir.
   trap laz_cocoa_fix_restore EXIT INT TERM
-  ls -la "${cocoa_unit_dir}"/*scroller* 2>/dev/null || true
   for fname in cocoawsscrollers.ppu cocoawsscrollers.o libpcocoawsscrollers.a; do
     [[ -f "${cocoa_unit_dir}/${fname}" ]] && cp -p "${cocoa_unit_dir}/${fname}" "${_LAZ_COCOA_FIX_BACKUP}/"
     if [[ -f "${fix_dir}/units/${fname}" ]]; then
