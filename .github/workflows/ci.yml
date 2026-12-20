@@ -6,6 +6,8 @@ on:
     tags: ['v*']
   pull_request:
     branches: [master, main]
+  schedule:
+    - cron: "0 20 * * *" # Daily 04:00 CST Nightly full-preset & plugin matrix
   workflow_dispatch:
 
 concurrency:
@@ -268,6 +270,7 @@ jobs:
           test ! -e build/linux-single-exe-qt5/liblazcpp.so
           env -u WAYLAND_DISPLAY GDK_BACKEND=x11 QT_QPA_PLATFORM=xcb xvfb-run -a -s "-screen 0 1920x1080x24" \
             ./build/linux-single-exe-qt5/lazcpp_single_exe --inspect build/linux-single-exe-qt5/preview.png
+          bash scripts/lfm-inspect.sh examples/scada-studio/forms/ScadaStudio.lfm build/lfm-inspect-qt5
           bash scripts/test-linux.sh gtk2
           bash scripts/gen-static-lib-linux.sh gtk2 ${{ matrix.arch }}
           echo "=== Verify Linux gtk2 lazcpp::sdk_static ==="
@@ -300,6 +303,7 @@ jobs:
             build/linux-test/gtk2/workbench_dark.png
             build/linux-test/gtk2/scada/*.png
             build/linux-single-exe-qt5/preview.png
+            build/lfm-inspect-qt5/*.png
           if-no-files-found: error
 
   linux-qt6:
@@ -665,6 +669,7 @@ jobs:
           cmake --build /tmp/st-smoke-mac/b
           ! otool -L /tmp/st-smoke-mac/b/static_smoke | tail -n +2 | grep -qi liblazcpp
           /tmp/st-smoke-mac/b/static_smoke
+          bash scripts/lfm-inspect.sh examples/scada-studio/forms/ScadaStudio.lfm build/lfm-inspect-mac
 
       - name: Package macOS release archive (${{ matrix.arch }})
         run: |
@@ -690,7 +695,138 @@ jobs:
             build/macos-test/${{ matrix.arch }}/workbench_dark.png
             build/macos-test/${{ matrix.arch }}/single-exe.png
             build/macos-test/${{ matrix.arch }}/scada/*.png
+            build/lfm-inspect-mac/*.png
           if-no-files-found: ignore
+
+  windows-plugin-and-full-matrix:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache Lazarus ${{ env.LAZARUS_VERSION }} (Win64 + Win32 cross)
+        id: cache-lazarus
+        uses: actions/cache@v4
+        with:
+          path: C:\lazarus
+          key: lazarus-${{ env.LAZARUS_VERSION }}-fpc-${{ env.FPC_VERSION }}-win64-win32-v1
+
+      - name: Install Lazarus ${{ env.LAZARUS_VERSION }} & FPC ${{ env.FPC_VERSION }} (if not cached)
+        if: steps.cache-lazarus.outputs.cache-hit != 'true'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (-not (Test-Path 'C:\lazarus\lazbuild.exe')) {
+            $url = "https://sourceforge.net/projects/lazarus/files/Lazarus%20Windows%2064%20bits/Lazarus%20${env:LAZARUS_VERSION}/lazarus-${env:LAZARUS_VERSION}-fpc-${env:FPC_VERSION}-win64.exe/download"
+            curl.exe -fsSL --retry 5 --retry-all-errors --retry-delay 5 -A "Wget/1.21" -o laz64.exe "$url"
+            $bytes = [System.IO.File]::ReadAllBytes((Resolve-Path laz64.exe))
+            if ($bytes.Length -lt 50MB -or $bytes[0] -ne 0x4D -or $bytes[1] -ne 0x5A) {
+              throw "Invalid Lazarus installer downloaded (size=$($bytes.Length))"
+            }
+            $proc = Start-Process -Wait -PassThru -FilePath .\laz64.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/DIR=C:\lazarus'
+            if ($proc.ExitCode -ne 0) { throw "Lazarus installer exited with code $($proc.ExitCode)" }
+            Remove-Item -Force laz64.exe
+          }
+          "C:\lazarus" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: LAB-19 & Plugin Matrix (minimal/NoThirdParty/ScanDir -Static, disabled & malformed JSON)
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          .\build.bat -Arch x64 -Preset minimal -Static
+          .\build.bat -Arch x64 -NoThirdParty -Static
+          .\build.bat -Arch x64 -ScanDir examples\scada-studio -Static
+
+          # Disabled plugin must be skipped cleanly
+          $disDir = Join-Path $PWD '3rd-party\_ci_disabled'
+          New-Item -ItemType Directory -Force -Path $disDir | Out-Null
+          try {
+            Set-Content -Path "$disDir\lazcpp_plugin.json" -Value '{"name":"_ci_disabled","enabled":false,"unit_paths":["src"],"units":[],"classes":[]}'
+            .\build.bat -Arch x64 -Preset minimal -Static
+          } finally {
+            Remove-Item -Recurse -Force $disDir -ErrorAction SilentlyContinue
+          }
+
+          # Malformed JSON plugin must fail loudly
+          $badDir = Join-Path $PWD '3rd-party\_ci_bad_json'
+          New-Item -ItemType Directory -Force -Path $badDir | Out-Null
+          $failedAsExpected = $false
+          try {
+            Set-Content -Path "$badDir\lazcpp_plugin.json" -Value '{ invalid json'
+            try {
+              & pwsh -NoProfile -File scripts\build.ps1 -Arch x64 -Preset minimal
+            } catch {
+              $failedAsExpected = $true
+            }
+            if ($LASTEXITCODE -ne 0) { $failedAsExpected = $true }
+          } finally {
+            Remove-Item -Recurse -Force $badDir -ErrorAction SilentlyContinue
+          }
+          if (-not $failedAsExpected) { throw 'Expected malformed lazcpp_plugin.json to fail build.ps1' }
+          Write-Host 'PASS: plugin negative matrix (disabled skipped, malformed JSON rejected)'
+
+      - name: LAB-20 & Full-Preset Cross-Repo Verification with lazcpp-lab (120 classes, FP1/FP2/FP7)
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          .\build.bat -Arch x64 -Preset full -Static
+          $fullSdk = (Resolve-Path build\sdk).Path
+
+          git clone --depth 1 https://github.com/pivcc/lazcpp-lab.git build\lab-full
+          cmake -S build\lab-full -B build\lab-full\b -A x64 -DLAZCPP_LINK_MODE=import -DCMAKE_PREFIX_PATH="$fullSdk"
+          cmake --build build\lab-full\b --config Release --target lazcpp_lab lab_exhaustive_rtti compat_ex3_all_widgets
+
+          $covDir = Join-Path $PWD 'build\lab-full\cov'
+          New-Item -ItemType Directory -Force -Path $covDir | Out-Null
+          $env:LAZCPP_LAB_COV_DIR = $covDir
+          $fpOut = & build\lab-full\b\Release\lazcpp_lab.exe --filter "feature_packs/*" --report-json build\lab-full\fp.json | Out-String
+          Write-Host $fpOut
+          if ($LASTEXITCODE -ne 0) { throw "lazcpp_lab feature_packs/* failed on full SDK" }
+          if ($fpOut -match '0 xfail') {
+            Write-Host 'PASS: zero xfail on full SDK (FP1 SynEdit + FP2 TAChart + FP7 TLazLedGauge all positive!)'
+          } else {
+            throw "Expected zero xfail on -Preset full SDK, got:`n$fpOut"
+          }
+          & build\lab-full\b\Release\compat_ex3_all_widgets.exe
+          & build\lab-full\b\Release\lab_exhaustive_rtti.exe --rounds 3
+
+          # Real static link smoke on -Preset full SDK (verifies LAB-20 winspool 5-part crc imports)
+          $stFull = Join-Path $PWD 'build\full-static-smoke'
+          New-Item -ItemType Directory -Force -Path $stFull | Out-Null
+          Set-Content -Path "$stFull\CMakeLists.txt" -Value @"
+          cmake_minimum_required(VERSION 3.15)
+          project(full_static_smoke LANGUAGES CXX)
+          set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded`$<`$<CONFIG:Debug>:Debug>")
+          find_package(lazcpp CONFIG REQUIRED)
+          add_executable(full_static_smoke main.cpp)
+          target_link_libraries(full_static_smoke PRIVATE lazcpp::sdk_static)
+          lazcpp_configure_app(full_static_smoke)
+          "@
+          Set-Content -Path "$stFull\main.cpp" -Value @'
+          #include "lazcpp.hpp"
+          #include <iostream>
+          int main() {
+              laz::Runtime rt;
+              auto app = laz::Application::instance().title("full-static").initialize();
+              auto f = laz::Form::createStandalone();
+              f->caption("Full Static").bounds(40, 40, 480, 320);
+              LazHandle syn = laz_create_control("TSynEdit", f->raw(), f->raw());
+              LazHandle chart = laz_create_control("TChart", f->raw(), f->raw());
+              LazHandle gauge = laz_create_control("TLazLedGauge", f->raw(), f->raw());
+              LazHandle pd = laz_create("TPrintDialog", f->raw());
+              f->show();
+              app.processMessages();
+              std::cout << "FULL_STATIC_OK syn=" << (syn != nullptr) << " chart=" << (chart != nullptr)
+                        << " gauge=" << (gauge != nullptr) << " pd=" << (pd != nullptr) << "\n";
+              return (syn && chart && gauge && pd) ? 0 : 1;
+          }
+          '@
+          cmake -S $stFull -B "$stFull\b" -A x64 -DCMAKE_PREFIX_PATH="$fullSdk"
+          cmake --build "$stFull\b" --config Release
+          & "$stFull\b\Release\full_static_smoke.exe"
 
   publish-release:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
