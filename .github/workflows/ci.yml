@@ -766,6 +766,7 @@ jobs:
             Remove-Item -Recurse -Force $badDir -ErrorAction SilentlyContinue
           }
           if (-not $failedAsExpected) { throw 'Expected malformed lazcpp_plugin.json to fail build.ps1' }
+          $global:LASTEXITCODE = 0
           Write-Host 'PASS: plugin negative matrix (disabled skipped, malformed JSON rejected)'
 
       - name: LAB-20 & Full-Preset Cross-Repo Verification with lazcpp-lab (120 classes, FP1/FP2/FP7)
