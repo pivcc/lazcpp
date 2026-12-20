@@ -11,9 +11,18 @@ if [[ -z "$ARCH" ]]; then
   esac
 fi
 
-DEFAULT_VER="1.2.0"
-[[ -f "$ROOT/VERSION" ]] && DEFAULT_VER="$(tr -d ' \r\n' < "$ROOT/VERSION")"
-VERSION="${2:-$DEFAULT_VER}"
+if [[ $# -ge 2 && -n "${2}" ]]; then
+  VERSION="$2"
+elif [[ -f "$ROOT/VERSION" ]]; then
+  VERSION="$(tr -d ' \r\n' < "$ROOT/VERSION")"
+  if [[ -z "$VERSION" ]]; then
+    echo "FAIL: $ROOT/VERSION is empty; pass version explicitly as 2nd argument." >&2
+    exit 1
+  fi
+else
+  echo "FAIL: $ROOT/VERSION not found; pass version explicitly as 2nd argument." >&2
+  exit 1
+fi
 
 DYLIB_SRC="$ROOT/build/bin/macos-${ARCH}-cocoa/liblazcpp.dylib"
 if [[ ! -f "$DYLIB_SRC" ]]; then

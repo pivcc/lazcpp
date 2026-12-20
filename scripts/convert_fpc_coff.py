@@ -165,14 +165,20 @@ def convert_coff(
 
         if sec_num == 0 and orig_name.startswith("_$dll$"):
             parts = orig_name.split("$")
+            dll_l = None
+            fn = None
             if len(parts) == 4:
                 dll_l, fn = parts[2].lower(), parts[3]
-                dll_set.add(dll_l)
+            elif len(parts) == 5 and parts[2].lower() == "crc":
+                dll_l, fn = "", parts[4]
+            if fn is not None:
+                if dll_l:
+                    dll_set.add(dll_l)
                 if is_x64:
                     name = fn
                 else:
                     assert x86_sym_map is not None
-                    mapped = x86_sym_map.get((dll_l, fn)) or x86_sym_map.get(fn)
+                    mapped = (x86_sym_map.get((dll_l, fn)) if dll_l else None) or x86_sym_map.get(fn)
                     if mapped:
                         name = mapped
                     else:

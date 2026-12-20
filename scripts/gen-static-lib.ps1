@@ -9,6 +9,7 @@ param(
     [string]$LazarusDir = '',
     [string[]]$PluginUnitPaths = @(),
     [string]$LpiRel = 'src\lazcpp.lpi',
+    [string]$CompiledSubDir = '',
     [string]$VsDir = '',
     [string]$MingwBin = 'C:\msys64\ucrt64\bin'
 )
@@ -99,26 +100,69 @@ Write-Host "=== [$Arch static] Step 1: Compile sysinit & lazcpp.lpr (-dLAZ_STATI
 if ($LASTEXITCODE -ne 0) { throw "FPC static sysinit ($Arch) failed" }
 
 # Ensure lazcpp.res exists (lpr uses {$IFDEF MSWINDOWS}{$R *.res}{$ENDIF})
-$unitPaths = @(
-    (Join-Path $root 'src'),
-    $genDir,
-    (Join-Path $LazarusDir "components\lazcontrols\lib\$uTag\win32"),
-    (Join-Path $LazarusDir "lcl\units\$uTag\win32"),
-    (Join-Path $LazarusDir "components\datetimectrls\lib\$uTag\win32"),
-    (Join-Path $LazarusDir "lcl\units\$uTag"),
-    (Join-Path $LazarusDir "components\freetype\lib\$uTag"),
-    (Join-Path $LazarusDir "components\lazutils\lib\$uTag"),
-    (Join-Path $LazarusDir "packager\units\$uTag")
-)
-if ($LpiRel -match 'full') {
-    $unitPaths += @(
-        (Join-Path $LazarusDir "components\printers\lib\$uTag\win32"),
-        (Join-Path $LazarusDir "components\synedit\units\$uTag\win32"),
-        (Join-Path $LazarusDir "components\tachart\lib\$uTag\win32")
+# Prefer exact -Fu unit paths recorded by lazbuild in lazcpp.compiled (prevents drift
+# across Lazarus versions and presets such as -Preset full's ideintf/lazedit/buildintf).
+$compiledSub = if ($CompiledSubDir) { $CompiledSubDir } elseif ($LpiRel -match 'full') { "$Arch-full" } else { $Arch }
+$compiledXml = Join-Path $root "build\obj\$compiledSub\lazcpp.compiled"
+$unitPaths = @()
+if (Test-Path -LiteralPath $compiledXml) {
+    $paramsVal = ''
+    try {
+        [xml]$compiledDoc = Get-Content -LiteralPath $compiledXml -Raw
+        $paramsVal = [string]$compiledDoc.CONFIG.Params.Value
+    } catch {
+        $xmlText = Get-Content -LiteralPath $compiledXml -Raw
+        $rawMatch = [regex]::Match($xmlText, '<Params\s+Value="([^"]+)"').Groups[1].Value
+        if ($rawMatch) { $paramsVal = [System.Net.WebUtility]::HtmlDecode($rawMatch) }
+    }
+    if ($paramsVal) {
+        $parsedFu = @()
+        $fuPattern = '(?:^|\s)(?:"-Fu([^"]+)"|-Fu"([^"]+)"|-Fu''([^'']+)''|-Fu(\S+))'
+        foreach ($m in [regex]::Matches($paramsVal, $fuPattern)) {
+            $p = ($m.Groups[1..4] | Where-Object { $_.Success } | Select-Object -First 1).Value
+            $p = $p.TrimEnd('\', '/')
+            if ($p -and (Test-Path -LiteralPath $p) -and ($parsedFu -notcontains $p)) {
+                $parsedFu += $p
+            }
+        }
+        if ($parsedFu.Count -gt 0) {
+            $unitPaths = @($genDir) + $parsedFu
+            Write-Host "Loaded $($parsedFu.Count) -Fu unit paths from $compiledXml"
+        }
+    }
+}
+if ($unitPaths.Count -eq 0) {
+    $unitPaths = @(
+        (Join-Path $root 'src'),
+        $genDir,
+        (Join-Path $LazarusDir "components\lazcontrols\lib\$uTag\win32"),
+        (Join-Path $LazarusDir "lcl\units\$uTag\win32"),
+        (Join-Path $LazarusDir "components\datetimectrls\lib\$uTag\win32"),
+        (Join-Path $LazarusDir "lcl\units\$uTag"),
+        (Join-Path $LazarusDir "components\freetype\lib\$uTag"),
+        (Join-Path $LazarusDir "components\lazutils\lib\$uTag"),
+        (Join-Path $LazarusDir "packager\units\$uTag")
     )
+    if ($LpiRel -match 'full') {
+        $unitPaths += @(
+            (Join-Path $LazarusDir "components\tachart\lib\$uTag\win32"),
+            (Join-Path $LazarusDir "components\printers\lib\$uTag\win32"),
+            (Join-Path $LazarusDir "components\ideintf\units\$uTag\win32"),
+            (Join-Path $LazarusDir "components\synedit\units\$uTag\win32"),
+            (Join-Path $LazarusDir "components\cairocanvas\lib\$uTag\win32"),
+            (Join-Path $LazarusDir "components\lazedit\lib\$uTag"),
+            (Join-Path $LazarusDir "components\debuggerintf\lib\$uTag"),
+            (Join-Path $LazarusDir "components\buildintf\units\$uTag"),
+            (Join-Path $LazarusDir "components\lazdebuggers\lazdebuggerintf\lib\$uTag")
+        )
+    }
 }
 foreach ($pp in $PluginUnitPaths) {
-    if ($pp -and (Test-Path $pp)) { $unitPaths += $pp }
+    if (-not $pp) { continue }
+    foreach ($sub in ($pp -split ';')) {
+        $sub = $sub.Trim().TrimEnd('\', '/')
+        if ($sub -and (Test-Path -LiteralPath $sub) -and ($unitPaths -notcontains $sub)) { $unitPaths += $sub }
+    }
 }
 
 $fpcArgs = @("-P$cpu", "-T$os", '-MObjFPC', '-Scghi', '-CX', '-O3', '-XX', '-vh-', '-vn-',

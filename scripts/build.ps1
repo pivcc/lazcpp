@@ -233,9 +233,18 @@ foreach ($a in $arches) {
     & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'gen-embedded-lib.ps1') -DllPath $dll -Arch $a -SignCommand $SignCommand
     if ($LASTEXITCODE -ne 0) { throw "Embedded static library generation failed for $a" }
     if ($Static) {
-        $lazarusDirArg = if ($env:LAZARUS_DIR) { $env:LAZARUS_DIR } else { '' }
-        & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'gen-static-lib.ps1') -Arch $a -LazarusDir $lazarusDirArg -PluginUnitPaths $pluginUnitPaths -LpiRel $lpiRel
-        if ($LASTEXITCODE -ne 0) { throw "Native static library generation failed for $a" }
+        $compiledSub = if ($Config -eq 'debug') { "$a-debug" } else { $a }
+        if ($lpiRel -match 'full') { $compiledSub += '-full' }
+        $staticArgs = @{
+            Arch           = $a
+            LpiRel         = $lpiRel
+            CompiledSubDir = $compiledSub
+        }
+        if ($env:LAZARUS_DIR) { $staticArgs.LazarusDir = $env:LAZARUS_DIR }
+        if ($pluginUnitPaths.Count -gt 0) {
+            $staticArgs.PluginUnitPaths = ($pluginUnitPaths -join ';')
+        }
+        & (Join-Path $PSScriptRoot 'gen-static-lib.ps1') @staticArgs
     }
 }
 

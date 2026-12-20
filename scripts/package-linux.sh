@@ -3,9 +3,18 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WS="${1:-qt5}"
-DEFAULT_VER="1.2.0"
-[[ -f "$ROOT/VERSION" ]] && DEFAULT_VER="$(tr -d ' \r\n' < "$ROOT/VERSION")"
-VERSION="${2:-$DEFAULT_VER}"
+if [[ $# -ge 2 && -n "${2}" ]]; then
+  VERSION="$2"
+elif [[ -f "$ROOT/VERSION" ]]; then
+  VERSION="$(tr -d ' \r\n' < "$ROOT/VERSION")"
+  if [[ -z "$VERSION" ]]; then
+    echo "FAIL: $ROOT/VERSION is empty; pass version explicitly as 2nd argument." >&2
+    exit 1
+  fi
+else
+  echo "FAIL: $ROOT/VERSION not found; pass version explicitly as 2nd argument." >&2
+  exit 1
+fi
 HOST_ARCH="$(uname -m)"
 case "$HOST_ARCH" in
   aarch64|arm64) ARCH="arm64" ;;

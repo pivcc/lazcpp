@@ -6,7 +6,13 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 if (-not $Version) {
     $verFile = Join-Path $root 'VERSION'
-    $Version = if (Test-Path -LiteralPath $verFile) { (Get-Content -LiteralPath $verFile -Raw).Trim() } else { '1.2.0' }
+    if (-not (Test-Path -LiteralPath $verFile)) {
+        throw "VERSION file not found at $verFile; pass -Version explicitly."
+    }
+    $Version = (Get-Content -LiteralPath $verFile -Raw).Trim()
+    if (-not $Version) {
+        throw "VERSION file at $verFile is empty; pass -Version explicitly."
+    }
 }
 $sdkDir = Join-Path $root 'build\sdk'
 if (-not (Test-Path -LiteralPath (Join-Path $sdkDir 'lazcppConfig.cmake'))) {
