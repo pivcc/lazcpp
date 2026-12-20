@@ -80,6 +80,9 @@ for a in "${FU_ARGS[@]}"; do
 done
 
 echo "=== [macOS ${ARCH} Cocoa static] Step 1: Compile lazcpp.lpr (-dLAZ_STATIC_LIB -sh) ==="
+# shellcheck source=scripts/cocoa-wsscrollers-fix.sh
+source "$ROOT/scripts/cocoa-wsscrollers-fix.sh"
+laz_cocoa_fix_apply "$ROOT" "$ARCH" "$FPC_CPU" "$LAZ_TAG" "$LAZ_DIR"
 (
   cd "$OUT_DIR/fpc"
   fpc "-P${FPC_CPU}" -Tdarwin -MObjFPC -Scghi -O2 -CX -XX -vh- -vn- \
@@ -199,6 +202,7 @@ PY
 
 rm -f "$ARCHIVE_OUT"
 libtool -static -o "$ARCHIVE_OUT" -filelist "$OUT_DIR/objs.list"
+laz_cocoa_fix_verify_artifact "$ARCHIVE_OUT"
 
 # Sync into build/sdk if already assembled so consumers find lazcpp::sdk_static immediately
 if [[ -d "$ROOT/build/sdk/macos-${ARCH}" ]]; then

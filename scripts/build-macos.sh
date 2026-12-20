@@ -37,8 +37,8 @@ if [[ -z "$ARCH" ]]; then
 fi
 
 case "$ARCH" in
-  arm64) BM="DarwinArm64Cocoa" ;;
-  x64)   BM="DarwinX64Cocoa" ;;
+  arm64) BM="DarwinArm64Cocoa"; FPC_CPU="aarch64"; LAZ_TAG="aarch64-darwin" ;;
+  x64)   BM="DarwinX64Cocoa";   FPC_CPU="x86_64";  LAZ_TAG="x86_64-darwin" ;;
   *) echo "Unsupported --arch '$ARCH' (expected arm64|x64)" >&2; exit 2 ;;
 esac
 
@@ -278,6 +278,12 @@ exec /usr/bin/ld "${args[@]}"
 SHIM
 chmod +x "$LD_SHIM_DIR/ld"
 
+# LAB-21: Patch upstream Lazarus 4.4 CocoaWSScrollers.TASyncLCLControlAdjustSizer
+# UAF in implementation only (preserving interface PPU CRC) and restore on exit.
+# shellcheck source=scripts/cocoa-wsscrollers-fix.sh
+source "$ROOT/scripts/cocoa-wsscrollers-fix.sh"
+laz_cocoa_fix_apply "$ROOT" "$ARCH" "$FPC_CPU" "$LAZ_TAG" "${LAZARUS_DIR:-}"
+
 LAZ_ARGS=(
   "--bm=$BM"
   "--ws=cocoa"
@@ -305,6 +311,8 @@ if [[ ! -f "$DYLIB_SRC" ]]; then
   exit 1
 fi
 
+laz_cocoa_fix_verify_artifact "$DYLIB_SRC"
+
 # Strip non-exported local symbols safely, set relocatable @rpath install_name,
 # and ad-hoc sign BEFORE embedding (required for Apple Silicon arm64 dlopen).
 strip -x "$DYLIB_SRC" 2>/dev/null || true
@@ -320,6 +328,7 @@ if [[ "$BUILD_STATIC" -eq 1 ]]; then
     STATIC_EXTRA+=("${opt#--opt=}")
   done
   bash "$ROOT/scripts/gen-static-lib-macos.sh" "$ARCH" "$LPI_REL" ${STATIC_EXTRA[@]+"${STATIC_EXTRA[@]}"}
+  laz_cocoa_fix_verify_artifact "$ROOT/build/bin/macos-${ARCH}-cocoa/liblazcpp_static.a"
 fi
 
 SDK_DIR="$ROOT/build/sdk"

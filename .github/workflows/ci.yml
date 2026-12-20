@@ -671,6 +671,55 @@ jobs:
           /tmp/st-smoke-mac/b/static_smoke
           bash scripts/lfm-inspect.sh examples/scada-studio/forms/ScadaStudio.lfm build/lfm-inspect-mac
 
+      - name: Verify LAB-21 Cocoa async scroll-adjust UAF fix (arm64/x64)
+        run: |
+          set -euo pipefail
+          rm -rf /tmp/lab21-verify && mkdir -p /tmp/lab21-verify
+          cat > /tmp/lab21-verify/lab21.cpp <<'CPP'
+          #include "lazcpp.hpp"
+          #include "lazcpp_widgets.hpp"
+          #include <iostream>
+          int main() {
+              laz::Runtime rt;
+              laz::Application::instance().title("lab21").initialize();
+              for (int r = 0; r < 10; ++r) {
+                  auto f = laz::Form::createStandalone();
+                  f->setStr("Position", "poDesigned").borderStyle("bsSizeable").bounds(60, 60, 420, 280);
+                  auto grid = f->add<laz::StringGrid>().bounds(8, 8, 190, 110);
+                  grid.cell(0, 0, "LAB-21");
+                  auto memo = f->add<laz::Memo>().bounds(210, 8, 190, 110);
+                  memo.lines().add("AsyncScrollAdjust");
+                  auto lb = f->add<laz::ListBox>().bounds(8, 128, 190, 110);
+                  lb.items().add("Row-0");
+                  auto sb = f->add<laz::ScrollBox>().bounds(210, 128, 190, 110);
+                  sb.add<laz::Panel>("Inner").bounds(10, 10, 320, 220);
+                  f->show();
+                  f->applyDarkTheme((r % 2) == 1);
+                  f->borderStyle("bsDialog");
+                  f->borderStyle("bsSizeable");
+                  f->bounds(50, 50, 354 + r * 5, 175 + r * 4);
+                  grid.bounds(8, 8, 160 + r * 3, 90 + r * 2);
+                  memo.bounds(180, 8, 150 + r * 2, 95 + r * 2);
+                  sb.bounds(180, 112, 155, 80);
+                  if ((r % 2) == 0) {
+                      laz_free(grid.raw());
+                      laz_free(memo.raw());
+                  }
+                  f->hide();
+                  f.reset();
+                  laz::Application::instance().processMessages();
+              }
+              std::cout << "LAB21_REPRO_PASS\n";
+              return 0;
+          }
+          CPP
+          clang++ -std=c++17 -O2 -fsanitize=address -fno-omit-frame-pointer -DLAZCPP_USE_IMPORT_LIB \
+            -I"$PWD/build/sdk/include" /tmp/lab21-verify/lab21.cpp \
+            "$PWD/build/sdk/macos-${{ matrix.arch }}/liblazcpp.dylib" \
+            -Wl,-rpath,"$PWD/build/sdk/macos-${{ matrix.arch }}" -o /tmp/lab21-verify/lab21
+          ASAN_OPTIONS="detect_leaks=0" /tmp/lab21-verify/lab21
+          rm -rf /tmp/lab21-verify
+
       - name: Package macOS release archive (${{ matrix.arch }})
         run: |
           PKG_VER=""
