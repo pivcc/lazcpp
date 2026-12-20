@@ -33,8 +33,19 @@ laz_cocoa_fix_apply() {
     return 0
   fi
 
-  if [[ -z "$laz_root" && -d "/Applications/Lazarus" ]]; then
-    laz_root="/Applications/Lazarus"
+  if [[ -z "$laz_root" ]]; then
+    local lazbuild_bin
+    lazbuild_bin="$(command -v lazbuild || true)"
+    if [[ -n "$lazbuild_bin" && -d "$(dirname "$lazbuild_bin")/lcl/units/${laz_tag}" ]]; then
+      laz_root="$(dirname "$lazbuild_bin")"
+    else
+      for cand in /Applications/Lazarus "$HOME/lazarus-4.4" /opt/lazarus; do
+        if [[ -d "${cand}/lcl/units/${laz_tag}" ]]; then
+          laz_root="$cand"
+          break
+        fi
+      done
+    fi
   fi
   if [[ -z "$laz_root" ]]; then
     return 0
@@ -66,9 +77,10 @@ laz_cocoa_fix_apply() {
   local fpc_bin
   fpc_bin="$(command -v fpc || echo /usr/local/bin/fpc)"
   "$fpc_bin" "-P${fpc_cpu}" -Tdarwin -MObjFPC -Scghi -O3 -CX -XX -vh- -vn- \
-    -dLCL -dLCLcocoa \
+    -dLCL -dLCLcocoa -dcocoa -dNoCarbon \
     "-Fu${cocoa_unit_dir}" \
     "-Fu${laz_root}/lcl/units/${laz_tag}" \
+    "-Fu${laz_root}/components/freetype/lib/${laz_tag}" \
     "-Fu${laz_root}/components/lazutils/lib/${laz_tag}" \
     "-Fu${laz_root}/packager/units/${laz_tag}" \
     "-FU${fix_dir}/units" \
@@ -84,6 +96,9 @@ laz_cocoa_fix_apply() {
   _LAZ_COCOA_FIX_OWNER=1
   export LAZCPP_COCOA_FIX_ACTIVE=1
   mkdir -p "$_LAZ_COCOA_FIX_BACKUP"
+  # Register restore trap BEFORE mutating $cocoa_unit_dir.
+  trap laz_cocoa_fix_restore EXIT INT TERM
+  ls -la "${cocoa_unit_dir}"/*scroller* 2>/dev/null || true
   for fname in cocoawsscrollers.ppu cocoawsscrollers.o libpcocoawsscrollers.a; do
     [[ -f "${cocoa_unit_dir}/${fname}" ]] && cp -p "${cocoa_unit_dir}/${fname}" "${_LAZ_COCOA_FIX_BACKUP}/"
     if [[ -f "${fix_dir}/units/${fname}" ]]; then
@@ -92,7 +107,6 @@ laz_cocoa_fix_apply() {
       rm -f "${cocoa_unit_dir}/${fname}"
     fi
   done
-  trap laz_cocoa_fix_restore EXIT
   echo "LAB-21: temporarily installed patched cocoawsscrollers.{ppu,o,a} for ${arch} build"
 }
 
@@ -101,12 +115,15 @@ laz_cocoa_fix_verify_artifact() {
   if [[ "${LAZCPP_COCOA_FIX_ACTIVE:-0}" != "1" ]]; then
     return 0
   fi
-  local hits
-  hits="$(nm "$artifact" | grep -c "TCONTROLFREEWATCHER" || true)"
-  if [[ "$hits" -gt 0 ]]; then
-    echo "PASS: verified LAB-21 TControlFreeWatcher linked into ${artifact} (syms=${hits})"
+  local nm_hits str_hits
+  nm_hits="$(nm "$artifact" 2>/dev/null | grep -c "TCONTROLFREEWATCHER" || true)"
+  str_hits="$(strings "$artifact" 2>/dev/null | grep -c "TControlFreeWatcher" || true)"
+  if [[ "$nm_hits" -gt 0 || "$str_hits" -gt 0 ]]; then
+    echo "PASS: verified LAB-21 TControlFreeWatcher in ${artifact} (nm=${nm_hits}, strings=${str_hits})"
   else
-    echo "FAIL: LAB-21 TControlFreeWatcher NOT found in ${artifact} (smartlink may have used stale unit)" >&2
+    echo "DIAG: nm scroller matches in ${artifact}:" >&2
+    nm "$artifact" 2>/dev/null | grep -i -E "scroller|asynclcl" | sed -n '1,20p' >&2 || true
+    echo "FAIL: LAB-21 TControlFreeWatcher NOT found in ${artifact}" >&2
     return 1
   fi
 }

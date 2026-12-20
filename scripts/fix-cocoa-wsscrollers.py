@@ -62,7 +62,7 @@ begin
     if FOwnerSizer._doing then
     begin
       FOwnerSizer._doing := False;
-      if Assigned(Application) then
+      if Assigned(Application) and not (AppDoNotCallAsyncQueue in Application.Flags) then
         Application.RemoveAsyncCalls(FOwnerSizer);
     end;
   end;
@@ -95,10 +95,15 @@ begin
   if Assigned(GControlFreeWatcher) then
     _control.FreeNotification(GControlFreeWatcher);
   _control.InvalidateClientRectCache(true);
-  if NOT _doing then
+  if (NOT _doing) and Assigned(Application) and not (AppDoNotCallAsyncQueue in Application.Flags) then
   begin
     _doing := True;
-    Application.QueueAsyncCall(@doAdjustSize, 0);
+    try
+      Application.QueueAsyncCall(@doAdjustSize, 0);
+    except
+      _doing := False;
+      raise;
+    end;
   end;
 end;
 
@@ -108,6 +113,15 @@ initialization
   GControlFreeWatcher.FOwnerSizer := ASyncLCLControlAdjustSizer;
 
 finalization
+  if Assigned(ASyncLCLControlAdjustSizer) then
+  begin
+    if Assigned(ASyncLCLControlAdjustSizer._control) and Assigned(GControlFreeWatcher) then
+      ASyncLCLControlAdjustSizer._control.RemoveFreeNotification(GControlFreeWatcher);
+    ASyncLCLControlAdjustSizer._control := nil;
+    ASyncLCLControlAdjustSizer._doing := False;
+    if Assigned(Application) and not (AppDoNotCallAsyncQueue in Application.Flags) then
+      Application.RemoveAsyncCalls(ASyncLCLControlAdjustSizer);
+  end;
   if Assigned(GControlFreeWatcher) then
     GControlFreeWatcher.FOwnerSizer := nil;
   FreeAndNil(GControlFreeWatcher);
@@ -132,7 +146,8 @@ def main() -> int:
     if "TControlFreeWatcher" in norm:
         print("OK: cocoawsscrollers.pas already contains LAB-21 FreeNotification guard")
         dst.parent.mkdir(parents=True, exist_ok=True)
-        dst.write_text(raw, encoding="utf-8")
+        with dst.open("w", encoding="utf-8", newline="") as f:
+            f.write(raw)
         return 0
 
     if OLD_BLOCK not in norm:
@@ -150,7 +165,8 @@ def main() -> int:
         return 1
 
     dst.parent.mkdir(parents=True, exist_ok=True)
-    dst.write_text(patched, encoding="utf-8")
+    with dst.open("w", encoding="utf-8", newline="") as f:
+        f.write(patched)
     print(f"OK: patched LAB-21 guard -> {dst}")
     return 0
 
