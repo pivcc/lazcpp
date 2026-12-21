@@ -76,7 +76,7 @@ bash scripts/test-macos.sh
 
 ## 4. Release Packaging & CI
 
-Version is centrally controlled by the root [VERSION](../../VERSION) file (currently `1.5.2`, automatically overridden by the git tag on `v*` tag pushes).
+Version is centrally controlled by the root [VERSION](../../VERSION) file (currently `1.5.3`, automatically overridden by the git tag on `v*` tag pushes).
 
 ```powershell
 # Windows archive: build/artifacts/lazcpp-v<version>-win64-win32.zip + .sha256
