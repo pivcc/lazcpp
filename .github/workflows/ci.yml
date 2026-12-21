@@ -362,6 +362,40 @@ jobs:
               write_bmp("/tmp/v150-smoke/spoof.png", 2, 1191182338u, 24, 0);
               if (laz_image_load_file(img, "/tmp/v150-smoke/spoof.png") != LAZ_ERR_INVALID) { std::cerr << "FAIL spoof.png\n"; return 9; }
 
+              // LAB-29: out-of-range enum ordinal must return LAZ_ERR_INVALID (not SIGSEGV)
+              if (laz_prop_set_int(f->raw(), "Align", 2147483647) != LAZ_ERR_INVALID) { std::cerr << "FAIL LAB-29 INT32_MAX\n"; return 12; }
+              if (laz_prop_set_int(f->raw(), "Align", -1) != LAZ_ERR_INVALID) { std::cerr << "FAIL LAB-29 -1\n"; return 13; }
+              if (laz_prop_set_int(f->raw(), "Align", 0) != LAZ_OK) { std::cerr << "FAIL LAB-29 valid Align\n"; return 14; }
+              if (laz_prop_set_int(f->raw(), "Color", static_cast<int64_t>(0x8000000Fu)) != LAZ_OK) { std::cerr << "FAIL LAB-29 valid TColor\n"; return 15; }
+
+              // LAB-28: malformed PNM headers (FPC 3.2.2 ReadInteger String[7] stack overflow) must return LAZ_ERR_INVALID
+              {
+                  const uint8_t badPnm[] = {
+                      'P','6',10,'2',' ','3',10,'2','5','5',0xF4,0x00,0xFF,0xFF,0xFF,0x00,0xFF,0xFF,0x00,0xFF,0xFF,0xFF,0xFF
+                  };
+                  std::ofstream out("/tmp/v150-smoke/bad.pnm", std::ios::binary);
+                  out.write(reinterpret_cast<const char *>(badPnm), sizeof(badPnm));
+              }
+              if (laz_image_load_file(img, "/tmp/v150-smoke/bad.pnm") != LAZ_ERR_INVALID) { std::cerr << "FAIL LAB-28 bad.pnm\n"; return 16; }
+              {
+                  std::ofstream out("/tmp/v150-smoke/maxval.pnm", std::ios::binary);
+                  const char data[] = "P6\n1 1\n99999\n\x00\x00\x00";
+                  out.write(data, sizeof(data) - 1);
+              }
+              if (laz_image_load_file(img, "/tmp/v150-smoke/maxval.pnm") != LAZ_ERR_INVALID) { std::cerr << "FAIL LAB-28 maxval.pnm\n"; return 17; }
+              {
+                  std::ofstream out("/tmp/v150-smoke/bad_p3.pnm", std::ios::binary);
+                  const char data[] = "P3\n1 1\n255\n12345678 0 0\n";
+                  out.write(data, sizeof(data) - 1);
+              }
+              if (laz_image_load_file(img, "/tmp/v150-smoke/bad_p3.pnm") != LAZ_ERR_INVALID) { std::cerr << "FAIL LAB-28 bad_p3.pnm\n"; return 18; }
+              {
+                  const char okP3[] = "P3\n2 1\n255\n255 0 0  0 255 0\n";
+                  std::ofstream out("/tmp/v150-smoke/ok.pnm", std::ios::binary);
+                  out.write(okP3, sizeof(okP3) - 1);
+              }
+              if (laz_image_load_file(img, "/tmp/v150-smoke/ok.pnm") != LAZ_OK) { std::cerr << "FAIL LAB-28 ok.pnm\n"; return 19; }
+
               // #1: full preset (SynEdit + TAChart + IDEIntf) must exit cleanly (RC=0)
               LazHandle syn = laz_create_control("TSynEdit", f->raw(), f->raw());
               LazHandle chart = laz_create_control("TChart", f->raw(), f->raw());

@@ -387,6 +387,7 @@ function laz_prop_set_int(Obj: TLazHandle; PropPath: PChar; Value: Int64): Int32
 var
   Target: TObject;
   Info: PPropInfo;
+  TD: PTypeData;
 begin
   LazClearError;
   if (Obj = nil) or (PropPath = nil) then
@@ -403,17 +404,54 @@ begin
     case Info^.PropType^.Kind of
       tkInteger, tkChar, tkEnumeration, tkSet, tkWChar, tkBool:
         begin
+          // LAB-29: Validate ordinal bounds before SetOrdProp so out-of-range enum ints
+          // (e.g. TForm.Align = INT32_MAX) return LAZ_ERR_INVALID instead of crashing LCL.
+          TD := GetTypeData(Info^.PropType);
+          case Info^.PropType^.Kind of
+            tkEnumeration:
+              if (TD = nil) or (Value < TD^.MinValue) or (Value > TD^.MaxValue) then
+              begin
+                LazSetError(LAZ_ERR_INVALID, 'Enum value out of range for property ' + string(PropPath));
+                Exit(LAZ_ERR_INVALID);
+              end;
+            tkChar:
+              if (Value < 0) or (Value > 255) then
+              begin
+                LazSetError(LAZ_ERR_INVALID, 'Char value out of range for property ' + string(PropPath));
+                Exit(LAZ_ERR_INVALID);
+              end;
+            tkWChar:
+              if (Value < 0) or (Value > 65535) then
+              begin
+                LazSetError(LAZ_ERR_INVALID, 'WideChar value out of range for property ' + string(PropPath));
+                Exit(LAZ_ERR_INVALID);
+              end;
+            tkInteger:
+              if (Value < Low(LongInt)) or (Value > High(LongWord)) then
+              begin
+                LazSetError(LAZ_ERR_INVALID, 'Ordinal value out of range for property ' + string(PropPath));
+                Exit(LAZ_ERR_INVALID);
+              end;
+            tkSet:
+              if (Value < 0) or (Value > High(LongWord)) then
+              begin
+                LazSetError(LAZ_ERR_INVALID, 'Set bitmask out of range for property ' + string(PropPath));
+                Exit(LAZ_ERR_INVALID);
+              end;
+            tkBool:
+              if Value <> 0 then Value := 1;
+          end;
           {$IF DEFINED(LCLQT5) OR DEFINED(LCLQT6)}
           // LAB-12: Work around upstream Lazarus Qt5/Qt6 QHeaderView::sectionSize NULL deref
           // when switching TCustomListView.ViewStyle on an allocated handle with columns.
           if (Info^.PropType^.Kind = tkEnumeration) and (Target is TCustomListView) and
              SameText(string(Info^.Name), 'ViewStyle') and TWinControl(Target).HandleAllocated then
           begin
-            if GetOrdProp(Target, Info) <> PtrInt(Value) then
+            if GetOrdProp(Target, Info) <> Value then
             begin
               TCustomListViewAccess(Target).DestroyHandle;
               try
-                SetOrdProp(Target, Info, PtrInt(Value));
+                SetOrdProp(Target, Info, Value);
               finally
                 TWinControl(Target).HandleNeeded;
               end;
@@ -421,7 +459,7 @@ begin
           end
           else
           {$ENDIF}
-            SetOrdProp(Target, Info, PtrInt(Value));
+            SetOrdProp(Target, Info, Value);
         end;
       tkInt64, tkQWord:
         SetInt64Prop(Target, Info, Value);

@@ -1957,6 +1957,169 @@ begin
             LongWord(Buf[Offset + 3]);
 end;
 
+function LazValidatePNMStream(S: TStream; out ErrMsg: string): Boolean;
+var
+  Buf: array[0..4095] of Byte;
+  BufPos, BufLen: Integer;
+  SubType: Integer;
+  PW, PH, PMaxVal: Int64;
+  OkEOF: Boolean;
+
+  function NextByte(out B: Byte): Boolean;
+  begin
+    if BufPos >= BufLen then
+    begin
+      BufLen := S.Read(Buf[0], SizeOf(Buf));
+      BufPos := 0;
+      if BufLen <= 0 then
+      begin
+        B := 0;
+        Exit(False);
+      end;
+    end;
+    B := Buf[BufPos];
+    Inc(BufPos);
+    Result := True;
+  end;
+
+  function IsWS(B: Byte): Boolean; inline;
+  begin
+    Result := (B = 9) or (B = 10) or (B = 13) or (B = 32);
+  end;
+
+  // LAB-28: Strictly mirror FPC 3.2.2 TFPReaderPNM.ReadInteger while preventing its
+  // String[7] stack buffer overflow (require pure ASCII digits, len 1..6, whitespace terminator).
+  function ReadPNMUInt(AllowEOF: Boolean; out Val: Int64; out HitEOF: Boolean): Boolean;
+  var
+    B: Byte;
+    Len: Integer;
+  begin
+    Result := False;
+    Val := 0;
+    HitEOF := False;
+    repeat
+      if not NextByte(B) then
+      begin
+        HitEOF := True;
+        Exit(AllowEOF);
+      end;
+      if B = Ord('#') then
+      begin
+        repeat
+          if not NextByte(B) then
+          begin
+            HitEOF := True;
+            Exit(AllowEOF);
+          end;
+        until B = 10;
+      end
+      else if not IsWS(B) then
+        Break;
+    until False;
+
+    if (B < Ord('0')) or (B > Ord('9')) then
+    begin
+      ErrMsg := 'invalid non-digit byte in PNM numeric token';
+      Exit;
+    end;
+    Val := B - Ord('0');
+    Len := 1;
+    repeat
+      if not NextByte(B) then
+      begin
+        HitEOF := True;
+        Exit(AllowEOF);
+      end;
+      if IsWS(B) then
+      begin
+        Result := True;
+        Exit;
+      end;
+      if (B < Ord('0')) or (B > Ord('9')) then
+      begin
+        ErrMsg := 'invalid non-digit byte in PNM numeric token';
+        Exit;
+      end;
+      Inc(Len);
+      if Len > 6 then
+      begin
+        ErrMsg := 'PNM numeric token exceeds safe length';
+        Exit;
+      end;
+      Val := Val * 10 + (B - Ord('0'));
+    until False;
+  end;
+
+var
+  Magic: array[0..2] of Byte;
+  DummyVal: Int64;
+  HitEOF: Boolean;
+begin
+  Result := False;
+  ErrMsg := '';
+  S.Position := 0;
+  BufPos := 0;
+  BufLen := 0;
+  if not (NextByte(Magic[0]) and NextByte(Magic[1]) and NextByte(Magic[2])) then
+  begin
+    ErrMsg := 'truncated PNM header';
+    Exit;
+  end;
+  SubType := Magic[1] - Ord('0');
+  if not (SubType in [1..6]) then
+  begin
+    ErrMsg := 'unsupported PNM subtype';
+    Exit;
+  end;
+  if not IsWS(Magic[2]) then
+  begin
+    ErrMsg := 'invalid PNM header separator';
+    Exit;
+  end;
+  if not ReadPNMUInt(False, PW, HitEOF) then
+  begin
+    if ErrMsg = '' then ErrMsg := 'truncated PNM width';
+    Exit;
+  end;
+  if not ReadPNMUInt(False, PH, HitEOF) then
+  begin
+    if ErrMsg = '' then ErrMsg := 'truncated PNM height';
+    Exit;
+  end;
+  if (PW <= 0) or (PH <= 0) or
+     (PW > LAZ_MAX_IMAGE_DIM) or (PH > LAZ_MAX_IMAGE_DIM) or
+     (PW * PH > LAZ_MAX_IMAGE_PIXELS) then
+  begin
+    ErrMsg := 'PNM dimensions exceed safety limit';
+    Exit;
+  end;
+  if SubType in [2, 3, 5, 6] then
+  begin
+    if not ReadPNMUInt(False, PMaxVal, HitEOF) then
+    begin
+      if ErrMsg = '' then ErrMsg := 'truncated PNM maxval';
+      Exit;
+    end;
+    if (PMaxVal <= 0) or (PMaxVal > 65535) then
+    begin
+      ErrMsg := 'invalid PNM maxval';
+      Exit;
+    end;
+  end;
+  // ASCII PNM subtypes (P1/P2/P3) also invoke TFPReaderPNM.ReadInteger per sample.
+  if SubType in [1, 2, 3] then
+  begin
+    OkEOF := False;
+    while not OkEOF do
+    begin
+      if not ReadPNMUInt(True, DummyVal, OkEOF) then
+        Exit;
+    end;
+  end;
+  S.Position := 0;
+  Result := True;
+end;
+
 function LazValidateImageStream(S: TStream; out ErrMsg: string): Boolean;
 var
   Hdr: array[0..127] of Byte;
@@ -2136,6 +2299,13 @@ begin
       ErrMsg := 'GIF dimensions exceed safety limit';
       Exit;
     end;
+  end
+  else if (N >= 3) and
+          (Hdr[0] = Ord('P')) and (Hdr[1] >= Ord('1')) and (Hdr[1] <= Ord('7')) and
+          ((Hdr[2] = 9) or (Hdr[2] = 10) or (Hdr[2] = 13) or (Hdr[2] = 32)) then
+  begin
+    if not LazValidatePNMStream(S, ErrMsg) then
+      Exit;
   end;
 
   Result := True;
