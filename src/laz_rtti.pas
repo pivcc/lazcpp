@@ -427,10 +427,27 @@ begin
                 Exit(LAZ_ERR_INVALID);
               end;
             tkInteger:
-              if (Value < Low(LongInt)) or (Value > High(LongWord)) then
               begin
-                LazSetError(LAZ_ERR_INVALID, 'Ordinal value out of range for property ' + string(PropPath));
-                Exit(LAZ_ERR_INVALID);
+                if (Value < Low(LongInt)) or (Value > High(LongWord)) then
+                begin
+                  LazSetError(LAZ_ERR_INVALID, 'Ordinal value out of range for property ' + string(PropPath));
+                  Exit(LAZ_ERR_INVALID);
+                end;
+                // LAB-31: Reject >100000 control/constraint dimensions before LCL
+                // TControl.DoSetBounds triggers RaiseGDBException (intentional div-0 SIGFPE).
+                if (Value > 100000) and
+                   (((Target is TControl) and
+                     (SameText(string(Info^.Name), 'Width') or
+                      SameText(string(Info^.Name), 'Height') or
+                      SameText(string(Info^.Name), 'ClientWidth') or
+                      SameText(string(Info^.Name), 'ClientHeight'))) or
+                    ((Target is TSizeConstraints) and
+                     (SameText(string(Info^.Name), 'MinWidth') or
+                      SameText(string(Info^.Name), 'MinHeight')))) then
+                begin
+                  LazSetError(LAZ_ERR_INVALID, 'Dimension exceeds LCL limit (100000) for property ' + string(PropPath));
+                  Exit(LAZ_ERR_INVALID);
+                end;
               end;
             tkSet:
               if (Value < 0) or (Value > High(LongWord)) then

@@ -849,7 +849,15 @@ begin
   LazClearError;
   try
     if (Ctrl <> nil) and (TObject(Ctrl) is TControl) then
+    begin
+      // LAB-31: Guard LCL TControl.DoSetBounds (>100000 triggers RaiseGDBException SIGFPE).
+      if (Width > 100000) or (Height > 100000) then
+      begin
+        LazSetError(LAZ_ERR_INVALID, 'laz_set_bounds: dimensions exceed LCL limit (100000)');
+        Exit;
+      end;
       TControl(Ctrl).SetBounds(Left, Top, Width, Height);
+    end;
   except
     on E: Exception do
       LazSetError(LAZ_ERR_EXCEPTION, E.Message);
@@ -906,6 +914,12 @@ begin
   try
     if (Ctrl <> nil) and (TObject(Ctrl) is TControl) then
     begin
+      // LAB-31: Guard LCL TControl.DoSetBounds (>100000 triggers RaiseGDBException SIGFPE).
+      if (Width > 100000) or (Height > 100000) then
+      begin
+        LazSetError(LAZ_ERR_INVALID, 'laz_set_client_size: dimensions exceed LCL limit (100000)');
+        Exit;
+      end;
       C := TControl(Ctrl);
       // Before handle creation on TCustomForm, FClientWidth/FClientHeight can lag behind
       // Width/Height (e.g. right after loading an .lfm), causing SetClientSize to inflate
@@ -2120,6 +2134,306 @@ begin
   Result := True;
 end;
 
+function LazValidateGIFStream(S: TStream; out ErrMsg: string): Boolean;
+  function SkipSubBlocks(Stream: TStream; FileSize: Int64): Boolean;
+  var
+    SubLen: Byte;
+  begin
+    Result := False;
+    SubLen := 0;
+    while Stream.Position < FileSize do
+    begin
+      if Stream.Read(SubLen, 1) <> 1 then Exit;
+      if SubLen = 0 then Exit(True);
+      if Stream.Position + Int64(SubLen) > FileSize then Exit;
+      Stream.Seek(Int64(SubLen), soCurrent);
+    end;
+  end;
+
+var
+  Hdr: array[0..12] of Byte;
+  Desc: array[0..8] of Byte;
+  SubBuf: array[0..254] of Byte;
+  Prefix: array[0..4095] of Word;
+  FileSize, PalBytes, Remaining: Int64;
+  CoreW, CoreH, ImgW, ImgH: Word;
+  Introducer, ExtLabel, BlockSize, LzwMin, SubLen: Byte;
+  ClearCode, EOICode, FreeCode, OldCode, CodeSize, CodeMask, Code, Cur: Cardinal;
+  Data, Bits: Cardinal;
+  I, Steps: Integer;
+begin
+  Result := False;
+  ErrMsg := '';
+  Introducer := 0;
+  ExtLabel := 0;
+  BlockSize := 0;
+  LzwMin := 0;
+  SubLen := 0;
+  FillChar(Hdr, SizeOf(Hdr), 0);
+  FillChar(Desc, SizeOf(Desc), 0);
+  FillChar(SubBuf, SizeOf(SubBuf), 0);
+  FileSize := S.Size;
+  if FileSize < 14 then
+  begin
+    ErrMsg := 'truncated GIF header';
+    Exit;
+  end;
+  S.Position := 0;
+  if S.Read(Hdr[0], 13) <> 13 then
+  begin
+    ErrMsg := 'truncated GIF header';
+    Exit;
+  end;
+  CoreW := ReadLE16(Hdr, 6);
+  CoreH := ReadLE16(Hdr, 8);
+  if (CoreW = 0) or (CoreH = 0) or
+     (CoreW > LAZ_MAX_IMAGE_DIM) or (CoreH > LAZ_MAX_IMAGE_DIM) or
+     (Int64(CoreW) * Int64(CoreH) > LAZ_MAX_IMAGE_PIXELS) then
+  begin
+    ErrMsg := 'GIF dimensions exceed safety limit';
+    Exit;
+  end;
+  if (Hdr[10] and $80) <> 0 then
+  begin
+    PalBytes := (Int64(1) shl ((Hdr[10] and 7) + 1)) * 3;
+    if S.Position + PalBytes > FileSize then
+    begin
+      ErrMsg := 'GIF global color table extends past end of file';
+      Exit;
+    end;
+    S.Seek(PalBytes, soCurrent);
+  end;
+
+  // LAB-30: Walk extensions/sub-blocks with strict EOF checks (guards FPC 3.2.2
+  // TFPReaderGif.SkipBlock infinite loop) and validate the first image's LZW stream
+  // (guards FPC #42244 uninitialized Prefix/Suffix and FScanLine overflow).
+  while S.Position < FileSize do
+  begin
+    if S.Read(Introducer, 1) <> 1 then Break;
+    if Introducer = $3B then
+    begin
+      S.Position := 0;
+      Result := True;
+      Exit;
+    end
+    else if Introducer = $21 then
+    begin
+      if S.Read(ExtLabel, 1) <> 1 then
+      begin
+        ErrMsg := 'truncated GIF extension block';
+        Exit;
+      end;
+      if ExtLabel = $F9 then
+      begin
+        if (S.Read(BlockSize, 1) <> 1) or (BlockSize <> 4) or
+           (S.Position + 5 > FileSize) then
+        begin
+          ErrMsg := 'invalid GIF graphics control extension';
+          Exit;
+        end;
+        S.Seek(4, soCurrent);
+        if (S.Read(SubLen, 1) <> 1) or (SubLen <> 0) then
+        begin
+          ErrMsg := 'unterminated GIF graphics control extension';
+          Exit;
+        end;
+      end
+      else if ExtLabel = $01 then
+      begin
+        if (S.Read(BlockSize, 1) <> 1) or (S.Position + Int64(BlockSize) > FileSize) then
+        begin
+          ErrMsg := 'truncated GIF plain text extension';
+          Exit;
+        end;
+        S.Seek(Int64(BlockSize), soCurrent);
+        if not SkipSubBlocks(S, FileSize) then
+        begin
+          ErrMsg := 'unterminated GIF plain text extension';
+          Exit;
+        end;
+      end
+      else
+      begin
+        if not SkipSubBlocks(S, FileSize) then
+        begin
+          ErrMsg := 'unterminated GIF extension block';
+          Exit;
+        end;
+      end;
+    end
+    else if Introducer = $2C then
+    begin
+      if S.Position + 9 > FileSize then
+      begin
+        ErrMsg := 'truncated GIF image descriptor';
+        Exit;
+      end;
+      if S.Read(Desc[0], 9) <> 9 then
+      begin
+        ErrMsg := 'truncated GIF image descriptor';
+        Exit;
+      end;
+      ImgW := ReadLE16(Desc, 4);
+      ImgH := ReadLE16(Desc, 6);
+      if (ImgW = 0) or (ImgH = 0) or
+         (ImgW > LAZ_MAX_IMAGE_DIM) or (ImgH > LAZ_MAX_IMAGE_DIM) or
+         (Int64(ImgW) * Int64(ImgH) > LAZ_MAX_IMAGE_PIXELS) then
+      begin
+        ErrMsg := 'GIF frame dimensions exceed safety limit';
+        Exit;
+      end;
+      if (Desc[8] and $80) <> 0 then
+      begin
+        PalBytes := (Int64(1) shl ((Desc[8] and 7) + 1)) * 3;
+        if S.Position + PalBytes > FileSize then
+        begin
+          ErrMsg := 'GIF local color table extends past end of file';
+          Exit;
+        end;
+        S.Seek(PalBytes, soCurrent);
+      end;
+      if (S.Read(LzwMin, 1) <> 1) or (LzwMin < 2) or (LzwMin > 8) then
+      begin
+        ErrMsg := 'invalid GIF LZW minimum code size';
+        Exit;
+      end;
+
+      ClearCode := Cardinal(1) shl LzwMin;
+      EOICode := ClearCode + 1;
+      FreeCode := ClearCode + 2;
+      CodeSize := Cardinal(LzwMin) + 1;
+      CodeMask := (Cardinal(1) shl CodeSize) - 1;
+      OldCode := 4096;
+      Remaining := Int64(ImgW) * Int64(ImgH);
+      FillChar(Prefix, SizeOf(Prefix), 0);
+      Data := 0;
+      Bits := 0;
+
+      while True do
+      begin
+        if S.Position >= FileSize then
+        begin
+          ErrMsg := 'unterminated GIF image data';
+          Exit;
+        end;
+        if S.Read(SubLen, 1) <> 1 then
+        begin
+          ErrMsg := 'truncated GIF image sub-block';
+          Exit;
+        end;
+        if SubLen = 0 then Break;
+        if S.Position + Int64(SubLen) > FileSize then
+        begin
+          ErrMsg := 'truncated GIF image sub-block';
+          Exit;
+        end;
+        if S.Read(SubBuf[0], SubLen) <> SubLen then
+        begin
+          ErrMsg := 'truncated GIF image sub-block';
+          Exit;
+        end;
+        // Mirror FPC TFPReaderGif.ReadScanLine: loop exits when Remaining = 0 or sub-blocks end,
+        // and EOICode only breaks the INNER while loop (NOT the outer byte loop!).
+        if Remaining <= 0 then Continue;
+        for I := 0 to SubLen - 1 do
+        begin
+          if Remaining <= 0 then Break;
+          Data := Data or (Cardinal(SubBuf[I]) shl Bits);
+          Inc(Bits, 8);
+          while Bits >= CodeSize do
+          begin
+            Code := Data and CodeMask;
+            Data := Data shr CodeSize;
+            Dec(Bits, CodeSize);
+            if Code = EOICode then
+              Break;
+            if Code = ClearCode then
+            begin
+              CodeSize := Cardinal(LzwMin) + 1;
+              CodeMask := (Cardinal(1) shl CodeSize) - 1;
+              FreeCode := ClearCode + 2;
+              OldCode := 4096;
+              Continue;
+            end;
+            if Code > FreeCode then
+            begin
+              ErrMsg := 'GIF LZW code out of range';
+              Exit;
+            end;
+            if OldCode = 4096 then
+            begin
+              if Code >= ClearCode then
+              begin
+                ErrMsg := 'GIF LZW initial code invalid';
+                Exit;
+              end;
+              if Remaining <= 0 then
+              begin
+                ErrMsg := 'GIF LZW output exceeds frame dimensions';
+                Exit;
+              end;
+              Dec(Remaining);
+              OldCode := Code;
+              Continue;
+            end;
+            Cur := Code;
+            Steps := 0;
+            if Cur = FreeCode then
+            begin
+              Cur := OldCode;
+              Inc(Steps);
+            end;
+            while Cur > ClearCode do
+            begin
+              if (Cur >= FreeCode) or (Steps >= 4096) then
+              begin
+                ErrMsg := 'GIF LZW dictionary chain invalid';
+                Exit;
+              end;
+              Cur := Prefix[Cur];
+              Inc(Steps);
+            end;
+            if Cur >= ClearCode then
+            begin
+              ErrMsg := 'GIF LZW dictionary base invalid';
+              Exit;
+            end;
+            Inc(Steps);
+            if Remaining < Int64(Steps) then
+            begin
+              ErrMsg := 'GIF LZW output exceeds frame dimensions';
+              Exit;
+            end;
+            Dec(Remaining, Int64(Steps));
+            if FreeCode < 4096 then
+            begin
+              Prefix[FreeCode] := Word(OldCode);
+              if (FreeCode = CodeMask) and (CodeSize < 12) then
+              begin
+                Inc(CodeSize);
+                CodeMask := (Cardinal(1) shl CodeSize) - 1;
+              end;
+              Inc(FreeCode);
+            end;
+            OldCode := Code;
+          end;
+        end;
+      end;
+
+      S.Position := 0;
+      Result := True;
+      Exit;
+    end
+    else
+    begin
+      ErrMsg := 'invalid GIF block introducer';
+      Exit;
+    end;
+  end;
+
+  ErrMsg := 'truncated GIF stream';
+end;
+
 function LazValidateImageStream(S: TStream; out ErrMsg: string): Boolean;
 var
   Hdr: array[0..127] of Byte;
@@ -2285,20 +2599,13 @@ begin
       Exit;
     end;
   end
-  else if (N >= 10) and
+  else if (N >= 6) and
           (Hdr[0] = Ord('G')) and (Hdr[1] = Ord('I')) and (Hdr[2] = Ord('F')) and
           (Hdr[3] = Ord('8')) and ((Hdr[4] = Ord('7')) or (Hdr[4] = Ord('9'))) and
           (Hdr[5] = Ord('a')) then
   begin
-    CoreW := ReadLE16(Hdr, 6);
-    CoreH := ReadLE16(Hdr, 8);
-    if (CoreW = 0) or (CoreH = 0) or
-       (CoreW > LAZ_MAX_IMAGE_DIM) or (CoreH > LAZ_MAX_IMAGE_DIM) or
-       (Int64(CoreW) * Int64(CoreH) > LAZ_MAX_IMAGE_PIXELS) then
-    begin
-      ErrMsg := 'GIF dimensions exceed safety limit';
+    if not LazValidateGIFStream(S, ErrMsg) then
       Exit;
-    end;
   end
   else if (N >= 3) and
           (Hdr[0] = Ord('P')) and (Hdr[1] >= Ord('1')) and (Hdr[1] <= Ord('7')) and
