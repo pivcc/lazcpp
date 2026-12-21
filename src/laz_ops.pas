@@ -20,6 +20,15 @@ uses
   {$IFDEF LAZ_FEAT_DATETIME}, DateTimePicker{$ENDIF},
   InterfaceBase, LCLProc, LCLType, laz_types;
 
+const
+  LAZ_MAX_CONTROL_DIM    = 100000;
+  LAZ_MAX_CONTROL_COORD  = 100000;
+  LAZ_MAX_CONTROL_PIXELS = Int64(67108864); // 64 MP (blocks 16384x65535 4 GiB Qt QPixmap OOM)
+  LAZ_MAX_FONT_SIZE      = 1024;
+  LAZ_MAX_FONT_HEIGHT    = 1024;
+
+function LazCheckControlBounds(Left, Top, Width, Height: Int64; out ErrMsg: string): Boolean;
+
 // Application & UI thread dispatch
 procedure laz_app_init; LAZ_CALL;
 procedure laz_app_run; LAZ_CALL;
@@ -844,16 +853,43 @@ begin
     Result := TControl(Ctrl).Parent;
 end;
 
+function LazCheckControlBounds(Left, Top, Width, Height: Int64; out ErrMsg: string): Boolean;
+begin
+  Result := False;
+  ErrMsg := '';
+  if (Left < -LAZ_MAX_CONTROL_COORD) or (Left > LAZ_MAX_CONTROL_COORD) or
+     (Top < -LAZ_MAX_CONTROL_COORD) or (Top > LAZ_MAX_CONTROL_COORD) then
+  begin
+    ErrMsg := 'Control coordinates exceed LCL safe range (-100000..100000)';
+    Exit;
+  end;
+  if (Width < -LAZ_MAX_CONTROL_DIM) or (Width > LAZ_MAX_CONTROL_DIM) or
+     (Height < -LAZ_MAX_CONTROL_DIM) or (Height > LAZ_MAX_CONTROL_DIM) then
+  begin
+    ErrMsg := 'Control dimensions exceed LCL safe range (-100000..100000)';
+    Exit;
+  end;
+  if (Width > 0) and (Height > 0) and (Width * Height > LAZ_MAX_CONTROL_PIXELS) then
+  begin
+    ErrMsg := 'Control area exceeds safe pixel limit (64 MP)';
+    Exit;
+  end;
+  Result := True;
+end;
+
 procedure laz_set_bounds(Ctrl: TLazHandle; Left, Top, Width, Height: Int32); LAZ_CALL;
+var
+  ErrMsg: string;
 begin
   LazClearError;
   try
     if (Ctrl <> nil) and (TObject(Ctrl) is TControl) then
     begin
-      // LAB-31: Guard LCL TControl.DoSetBounds (>100000 triggers RaiseGDBException SIGFPE).
-      if (Width > 100000) or (Height > 100000) then
+      // LAB-31: Guard LCL TControl.DoSetBounds (>100000 RaiseGDBException SIGFPE),
+      // extreme coordinates (ChangeBounds overflow), and >64 MP Qt QPixmap OOM.
+      if not LazCheckControlBounds(Left, Top, Width, Height, ErrMsg) then
       begin
-        LazSetError(LAZ_ERR_INVALID, 'laz_set_bounds: dimensions exceed LCL limit (100000)');
+        LazSetError(LAZ_ERR_INVALID, 'laz_set_bounds: ' + ErrMsg);
         Exit;
       end;
       TControl(Ctrl).SetBounds(Left, Top, Width, Height);
@@ -909,21 +945,39 @@ end;
 procedure laz_set_client_size(Ctrl: TLazHandle; Width, Height: Int32); LAZ_CALL;
 var
   C: TControl;
+  ErrMsg: string;
+  FrameW, FrameH, CheckW, CheckH: Int64;
 begin
   LazClearError;
   try
     if (Ctrl <> nil) and (TObject(Ctrl) is TControl) then
     begin
-      // LAB-31: Guard LCL TControl.DoSetBounds (>100000 triggers RaiseGDBException SIGFPE).
-      if (Width > 100000) or (Height > 100000) then
-      begin
-        LazSetError(LAZ_ERR_INVALID, 'laz_set_client_size: dimensions exceed LCL limit (100000)');
-        Exit;
-      end;
       C := TControl(Ctrl);
       // Before handle creation on TCustomForm, FClientWidth/FClientHeight can lag behind
       // Width/Height (e.g. right after loading an .lfm), causing SetClientSize to inflate
       // Width by (Width - staleClientWidth). Setting bounds directly avoids inflation.
+      if (C is TCustomForm) and (not TCustomForm(C).HandleAllocated) then
+      begin
+        CheckW := Width;
+        CheckH := Height;
+      end
+      else
+      begin
+        FrameW := Int64(C.Width) - Int64(C.ClientWidth);
+        FrameH := Int64(C.Height) - Int64(C.ClientHeight);
+        if FrameW < 0 then FrameW := 0;
+        if FrameH < 0 then FrameH := 0;
+        CheckW := Int64(Width) + FrameW;
+        CheckH := Int64(Height) + FrameH;
+      end;
+      // LAB-31: Guard LCL TControl.DoSetBounds (>100000 RaiseGDBException SIGFPE)
+      // and >64 MP Qt QPixmap OOM, accounting for window frame chrome.
+      if (not LazCheckControlBounds(0, 0, Width, Height, ErrMsg)) or
+         (not LazCheckControlBounds(0, 0, CheckW, CheckH, ErrMsg)) then
+      begin
+        LazSetError(LAZ_ERR_INVALID, 'laz_set_client_size: ' + ErrMsg);
+        Exit;
+      end;
       if (C is TCustomForm) and (not TCustomForm(C).HandleAllocated) then
         C.SetBounds(C.Left, C.Top, Width, Height)
       else

@@ -29,7 +29,7 @@ procedure LazGtk3InstallCompactCss;
 implementation
 
 uses
-  Controls, Forms, ExtCtrls, ComCtrls, InterfaceBase, LCLIntf, laz_ops
+  Controls, Forms, ExtCtrls, ComCtrls, StdCtrls, Graphics, InterfaceBase, LCLIntf, laz_ops
   {$IFDEF LCLQT5}, LCLVersion, qt5, qtwidgets{$ENDIF}
   {$IFDEF LCLQT6}, qt6, qtwidgets{$ENDIF}
   {$IFDEF LCLGTK2}, BaseUnix, Gtk2, GLib2{$ENDIF}
@@ -39,6 +39,7 @@ uses
 
 type
   TGraphicControlAccess = class(TGraphicControl);
+  TCustomLabelAccess = class(TCustomLabel);
   {$IF DEFINED(LCLQT5) OR DEFINED(LCLQT6)}
   TCustomListViewAccess = class(TCustomListView);
   {$ENDIF}
@@ -273,20 +274,22 @@ begin
     Result := TCustomForm(Obj).Canvas;
 end;
 
-function ResolvePropPath(Root: TObject; const Path: string;
-  out Target: TObject; out PropInfo: PPropInfo): Boolean;
+function ResolvePropPathEx(Root: TObject; const Path: string;
+  out PrevObj, Target: TObject; out PropInfo: PPropInfo): Boolean;
 var
-  Cur, NextObj: TObject;
+  Cur, Prev, NextObj: TObject;
   Rem, Seg: string;
   DotPos: SizeInt;
   Info: PPropInfo;
 begin
   Result := False;
+  PrevObj := nil;
   Target := nil;
   PropInfo := nil;
   if (Root = nil) or (Path = '') then
     Exit;
 
+  Prev := nil;
   Cur := Root;
   Rem := Path;
   while True do
@@ -297,6 +300,7 @@ begin
       Info := GetPropInfo(Cur, Rem);
       if Info = nil then
         Exit;
+      PrevObj := Prev;
       Target := Cur;
       PropInfo := Info;
       Exit(True);
@@ -307,16 +311,27 @@ begin
     begin
       NextObj := TryGetPublicCanvas(Cur);
       if NextObj = nil then Exit;
+      Prev := Cur;
       Cur := NextObj;
       Continue;
     end;
     Info := GetPropInfo(Cur, Seg);
     if (Info = nil) or (Info^.PropType^.Kind <> tkClass) then
       Exit;
-    Cur := GetObjectProp(Cur, Info);
-    if Cur = nil then
+    NextObj := GetObjectProp(Cur, Info);
+    if NextObj = nil then
       Exit;
+    Prev := Cur;
+    Cur := NextObj;
   end;
+end;
+
+function ResolvePropPath(Root: TObject; const Path: string;
+  out Target: TObject; out PropInfo: PPropInfo): Boolean;
+var
+  DummyPrev: TObject;
+begin
+  Result := ResolvePropPathEx(Root, Path, DummyPrev, Target, PropInfo);
 end;
 
 function laz_prop_exists(Obj: TLazHandle; PropPath: PChar): Int32; LAZ_CALL;
@@ -383,11 +398,58 @@ begin
   end;
 end;
 
+function LazCheckLabelAutoSize(Lbl: TCustomLabel; const NewCaption: string;
+  NewFontSize, NewFontHeight: Integer; NewAutoSize, NewWordWrap: Boolean; out ErrMsg: string): Boolean;
+var
+  I, CurLen, MaxRunLen: SizeInt;
+  EffPt: Int64;
+  IsBreak: Boolean;
+begin
+  Result := True;
+  ErrMsg := '';
+  if (Lbl = nil) or (not NewAutoSize) or (NewCaption = '') then
+    Exit;
+  MaxRunLen := 0;
+  CurLen := 0;
+  for I := 1 to Length(NewCaption) do
+  begin
+    IsBreak := (NewCaption[I] = #10) or (NewCaption[I] = #13) or
+      (NewWordWrap and ((NewCaption[I] = ' ') or (NewCaption[I] = #9)));
+    if IsBreak then
+    begin
+      if CurLen > MaxRunLen then MaxRunLen := CurLen;
+      CurLen := 0;
+    end
+    else
+      Inc(CurLen);
+  end;
+  if CurLen > MaxRunLen then MaxRunLen := CurLen;
+  if NewFontSize <> 0 then
+    EffPt := Abs(Int64(NewFontSize))
+  else if NewFontHeight <> 0 then
+    EffPt := (Abs(Int64(NewFontHeight)) * 72 + 95) div 96
+  else
+    EffPt := 12;
+  if EffPt < 8 then EffPt := 8;
+  // LCL TCustomLabel.CalculateSize does not clamp DrawText width/height (even
+  // with WordWrap=True, an unbroken token can exceed 100000 px and trigger
+  // RaiseGDBException SIGFPE in TControl.DoSetBounds).
+  if ((MaxRunLen > 0) and (EffPt > 30000 div MaxRunLen)) or
+     (NewWordWrap and (EffPt > 500000 div Length(NewCaption))) then
+  begin
+    ErrMsg := 'TLabel AutoSize text exceeds LCL safe bounds limit';
+    Result := False;
+  end;
+end;
+
 function laz_prop_set_int(Obj: TLazHandle; PropPath: PChar; Value: Int64): Int32; LAZ_CALL;
 var
-  Target: TObject;
+  PrevObj, Target: TObject;
   Info: PPropInfo;
   TD: PTypeData;
+  ErrMsg: string;
+  NewFontSize, NewFontHeight: Integer;
+  FrameW, FrameH, CheckW, CheckH, Partner: Int64;
 begin
   LazClearError;
   if (Obj = nil) or (PropPath = nil) then
@@ -396,7 +458,7 @@ begin
     Exit(LAZ_ERR_INVALID);
   end;
   try
-    if not ResolvePropPath(TObject(Obj), string(PropPath), Target, Info) then
+    if not ResolvePropPathEx(TObject(Obj), string(PropPath), PrevObj, Target, Info) then
     begin
       LazSetError(LAZ_ERR_NOT_FOUND, 'Property not found: ' + string(PropPath));
       Exit(LAZ_ERR_NOT_FOUND);
@@ -428,25 +490,131 @@ begin
               end;
             tkInteger:
               begin
-                if (Value < Low(LongInt)) or (Value > High(LongWord)) then
+                if (TD <> nil) and (TD^.OrdType = otULong) then
+                begin
+                  if (Value < 0) or (Value > High(LongWord)) then
+                  begin
+                    LazSetError(LAZ_ERR_INVALID, 'Ordinal value out of range for property ' + string(PropPath));
+                    Exit(LAZ_ERR_INVALID);
+                  end;
+                end
+                else if (Value < Low(LongInt)) or (Value > High(LongInt)) then
                 begin
                   LazSetError(LAZ_ERR_INVALID, 'Ordinal value out of range for property ' + string(PropPath));
                   Exit(LAZ_ERR_INVALID);
                 end;
-                // LAB-31: Reject >100000 control/constraint dimensions before LCL
-                // TControl.DoSetBounds triggers RaiseGDBException (intentional div-0 SIGFPE).
-                if (Value > 100000) and
-                   (((Target is TControl) and
-                     (SameText(string(Info^.Name), 'Width') or
-                      SameText(string(Info^.Name), 'Height') or
-                      SameText(string(Info^.Name), 'ClientWidth') or
-                      SameText(string(Info^.Name), 'ClientHeight'))) or
-                    ((Target is TSizeConstraints) and
-                     (SameText(string(Info^.Name), 'MinWidth') or
-                      SameText(string(Info^.Name), 'MinHeight')))) then
+                // LAB-31 (tightened in v1.5.3): Guard control/constraint bounds, coords,
+                // pixel area (64 MP, blocks 4 GiB Qt QPixmap OOM), TFont size, and TLabel AutoSize SIGFPE.
+                if Target is TControl then
                 begin
-                  LazSetError(LAZ_ERR_INVALID, 'Dimension exceeds LCL limit (100000) for property ' + string(PropPath));
-                  Exit(LAZ_ERR_INVALID);
+                  if SameText(string(Info^.Name), 'Left') or SameText(string(Info^.Name), 'Top') then
+                  begin
+                    if (Value < -LAZ_MAX_CONTROL_COORD) or (Value > LAZ_MAX_CONTROL_COORD) then
+                    begin
+                      LazSetError(LAZ_ERR_INVALID, 'Coordinate exceeds LCL safe range (-100000..100000) for property ' + string(PropPath));
+                      Exit(LAZ_ERR_INVALID);
+                    end;
+                  end
+                  else if SameText(string(Info^.Name), 'Width') then
+                  begin
+                    if not LazCheckControlBounds(0, 0, Value, TControl(Target).Height, ErrMsg) then
+                    begin
+                      LazSetError(LAZ_ERR_INVALID, ErrMsg + ' for property ' + string(PropPath));
+                      Exit(LAZ_ERR_INVALID);
+                    end;
+                  end
+                  else if SameText(string(Info^.Name), 'Height') then
+                  begin
+                    if not LazCheckControlBounds(0, 0, TControl(Target).Width, Value, ErrMsg) then
+                    begin
+                      LazSetError(LAZ_ERR_INVALID, ErrMsg + ' for property ' + string(PropPath));
+                      Exit(LAZ_ERR_INVALID);
+                    end;
+                  end
+                  else if SameText(string(Info^.Name), 'ClientWidth') then
+                  begin
+                    FrameW := Int64(TControl(Target).Width) - Int64(TControl(Target).ClientWidth);
+                    if FrameW < 0 then FrameW := 0;
+                    CheckW := Value + FrameW;
+                    if (not LazCheckControlBounds(0, 0, Value, TControl(Target).Height, ErrMsg)) or
+                       (not LazCheckControlBounds(0, 0, CheckW, TControl(Target).Height, ErrMsg)) then
+                    begin
+                      LazSetError(LAZ_ERR_INVALID, ErrMsg + ' for property ' + string(PropPath));
+                      Exit(LAZ_ERR_INVALID);
+                    end;
+                  end
+                  else if SameText(string(Info^.Name), 'ClientHeight') then
+                  begin
+                    FrameH := Int64(TControl(Target).Height) - Int64(TControl(Target).ClientHeight);
+                    if FrameH < 0 then FrameH := 0;
+                    CheckH := Value + FrameH;
+                    if (not LazCheckControlBounds(0, 0, TControl(Target).Width, Value, ErrMsg)) or
+                       (not LazCheckControlBounds(0, 0, TControl(Target).Width, CheckH, ErrMsg)) then
+                    begin
+                      LazSetError(LAZ_ERR_INVALID, ErrMsg + ' for property ' + string(PropPath));
+                      Exit(LAZ_ERR_INVALID);
+                    end;
+                  end;
+                end
+                else if Target is TSizeConstraints then
+                begin
+                  if SameText(string(Info^.Name), 'MinWidth') or
+                     SameText(string(Info^.Name), 'MinHeight') or
+                     SameText(string(Info^.Name), 'MaxWidth') or
+                     SameText(string(Info^.Name), 'MaxHeight') then
+                  begin
+                    if (Value < 0) or (Value > LAZ_MAX_CONTROL_DIM) then
+                    begin
+                      LazSetError(LAZ_ERR_INVALID, 'Constraint dimension exceeds LCL safe range (0..100000) for property ' + string(PropPath));
+                      Exit(LAZ_ERR_INVALID);
+                    end;
+                    if SameText(string(Info^.Name), 'MinWidth') then
+                      Partner := TSizeConstraints(Target).MinHeight
+                    else if SameText(string(Info^.Name), 'MinHeight') then
+                      Partner := TSizeConstraints(Target).MinWidth
+                    else if SameText(string(Info^.Name), 'MaxWidth') then
+                      Partner := TSizeConstraints(Target).MaxHeight
+                    else
+                      Partner := TSizeConstraints(Target).MaxWidth;
+                    if (Value > 0) and (Partner > 0) and (Value * Partner > LAZ_MAX_CONTROL_PIXELS) then
+                    begin
+                      LazSetError(LAZ_ERR_INVALID, 'Constraint area exceeds safe pixel limit (64 MP) for property ' + string(PropPath));
+                      Exit(LAZ_ERR_INVALID);
+                    end;
+                  end;
+                end
+                else if (Target is TFont) and
+                        (SameText(string(Info^.Name), 'Size') or SameText(string(Info^.Name), 'Height')) then
+                begin
+                  if (SameText(string(Info^.Name), 'Size') and (Abs(Value) > LAZ_MAX_FONT_SIZE)) or
+                     (SameText(string(Info^.Name), 'Height') and (Abs(Value) > LAZ_MAX_FONT_HEIGHT)) then
+                  begin
+                    LazSetError(LAZ_ERR_INVALID, 'Font size/height exceeds safe limit (1024) for property ' + string(PropPath));
+                    Exit(LAZ_ERR_INVALID);
+                  end;
+                  if (PrevObj is TCustomLabel) or ((PrevObj = nil) and (TObject(Obj) is TCustomLabel)) then
+                  begin
+                    if PrevObj = nil then PrevObj := TObject(Obj);
+                    NewFontSize := TFont(Target).Size;
+                    NewFontHeight := TFont(Target).Height;
+                    if SameText(string(Info^.Name), 'Size') then
+                    begin
+                      NewFontSize := LongInt(Value);
+                      NewFontHeight := 0;
+                    end
+                    else
+                    begin
+                      NewFontHeight := LongInt(Value);
+                      NewFontSize := 0;
+                    end;
+                    if not LazCheckLabelAutoSize(TCustomLabel(PrevObj), TCustomLabel(PrevObj).Caption,
+                      NewFontSize, NewFontHeight, TCustomLabel(PrevObj).AutoSize,
+                      TCustomLabelAccess(PrevObj).WordWrap, ErrMsg) then
+                    begin
+                      LazSetError(LAZ_ERR_INVALID, ErrMsg + ' for property ' + string(PropPath));
+                      Exit(LAZ_ERR_INVALID);
+                    end;
+                  end;
                 end;
               end;
             tkSet:
@@ -456,7 +624,28 @@ begin
                 Exit(LAZ_ERR_INVALID);
               end;
             tkBool:
-              if Value <> 0 then Value := 1;
+              begin
+                if Value <> 0 then Value := 1;
+                if Target is TCustomLabel then
+                begin
+                  if (Value = 1) and SameText(string(Info^.Name), 'AutoSize') and
+                     (not LazCheckLabelAutoSize(TCustomLabel(Target), TCustomLabel(Target).Caption,
+                       TCustomLabel(Target).Font.Size, TCustomLabel(Target).Font.Height,
+                       True, TCustomLabelAccess(Target).WordWrap, ErrMsg)) then
+                  begin
+                    LazSetError(LAZ_ERR_INVALID, ErrMsg + ' for property ' + string(PropPath));
+                    Exit(LAZ_ERR_INVALID);
+                  end
+                  else if (Value = 0) and SameText(string(Info^.Name), 'WordWrap') and
+                     (not LazCheckLabelAutoSize(TCustomLabel(Target), TCustomLabel(Target).Caption,
+                       TCustomLabel(Target).Font.Size, TCustomLabel(Target).Font.Height,
+                       TCustomLabel(Target).AutoSize, False, ErrMsg)) then
+                  begin
+                    LazSetError(LAZ_ERR_INVALID, ErrMsg + ' for property ' + string(PropPath));
+                    Exit(LAZ_ERR_INVALID);
+                  end;
+                end;
+              end;
           end;
           {$IF DEFINED(LCLQT5) OR DEFINED(LCLQT6)}
           // LAB-12: Work around upstream Lazarus Qt5/Qt6 QHeaderView::sectionSize NULL deref
@@ -689,7 +878,7 @@ function laz_prop_set_str(Obj: TLazHandle; PropPath: PChar; Value: PChar): Int32
 var
   Target: TObject;
   Info: PPropInfo;
-  S: string;
+  S, ErrMsg: string;
   {$IF DEFINED(LCLQT5) OR DEFINED(LCLQT6)}
   WS: WideString;
   I: Integer;
@@ -919,7 +1108,19 @@ begin
     end;
     case Info^.PropType^.Kind of
       tkSString, tkLString, tkAString:
-        SetStrProp(Target, Info, S);
+        begin
+          if (Target is TCustomLabel) and SameText(string(Info^.Name), 'Caption') then
+          begin
+            if not LazCheckLabelAutoSize(TCustomLabel(Target), S,
+              TCustomLabel(Target).Font.Size, TCustomLabel(Target).Font.Height,
+              TCustomLabel(Target).AutoSize, TCustomLabelAccess(Target).WordWrap, ErrMsg) then
+            begin
+              LazSetError(LAZ_ERR_INVALID, ErrMsg + ' for property ' + string(PropPath));
+              Exit(LAZ_ERR_INVALID);
+            end;
+          end;
+          SetStrProp(Target, Info, S);
+        end;
       tkWString:
         SetWideStrProp(Target, Info, UTF8Decode(S));
       tkUString:
