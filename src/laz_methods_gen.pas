@@ -22,7 +22,7 @@ implementation
 uses
   StdCtrls, Controls, Forms, ComCtrls
   {$IFDEF LAZ_FEAT_EXT}, ExtCtrls, CheckLst{$ENDIF}
-  {$IFDEF LAZ_FEAT_GRIDS}, Grids{$ENDIF}
+  {$IFDEF LAZ_FEAT_GRIDS}, Grids, LCLVersion{$ENDIF}
   {$IFDEF LAZ_FEAT_SHELL}, ShellCtrls{$ENDIF}
   {$IFDEF LAZ_FEAT_SYNEDIT}, SynEdit{$ENDIF}
   {$IFDEF LAZ_FEAT_TACHART}, TAGraph, TASeries, TACustomSeries{$ENDIF}
@@ -32,6 +32,111 @@ uses
 {$IFDEF LAZ_FEAT_GRIDS}
 type
   TLazListViewAccess = class(TCustomListView);
+{$IF lcl_major < 4}
+  TLazTreeUpdateEntry = record
+    TV: TCustomTreeView;
+    Depth: Integer;
+  end;
+  TLazTreeUpdateTracker = class(TComponent)
+  private
+    FItems: array of TLazTreeUpdateEntry;
+    function FindIdx(TV: TCustomTreeView): Integer;
+    procedure RemoveAt(Idx: Integer);
+  protected
+    procedure Notification(AComponent: TComponent; Operation: TOperation); override;
+  public
+    procedure BeginUpd(TV: TCustomTreeView);
+    procedure EndUpd(TV: TCustomTreeView);
+  end;
+
+var
+  GTvTracker: TLazTreeUpdateTracker = nil;
+
+function TLazTreeUpdateTracker.FindIdx(TV: TCustomTreeView): Integer;
+var
+  I: Integer;
+begin
+  for I := 0 to High(FItems) do
+    if FItems[I].TV = TV then Exit(I);
+  Result := -1;
+end;
+
+procedure TLazTreeUpdateTracker.RemoveAt(Idx: Integer);
+var
+  Last: Integer;
+begin
+  Last := High(FItems);
+  if Idx < Last then FItems[Idx] := FItems[Last];
+  SetLength(FItems, Last);
+end;
+
+procedure TLazTreeUpdateTracker.Notification(AComponent: TComponent; Operation: TOperation);
+var
+  Idx: Integer;
+begin
+  inherited Notification(AComponent, Operation);
+  if (Operation = opRemove) and (AComponent is TCustomTreeView) then
+  begin
+    Idx := FindIdx(TCustomTreeView(AComponent));
+    if Idx >= 0 then RemoveAt(Idx);
+  end;
+end;
+
+procedure TLazTreeUpdateTracker.BeginUpd(TV: TCustomTreeView);
+var
+  Idx, N: Integer;
+begin
+  TV.BeginUpdate;
+  Idx := FindIdx(TV);
+  if Idx >= 0 then
+    Inc(FItems[Idx].Depth)
+  else
+  begin
+    N := Length(FItems);
+    SetLength(FItems, N + 1);
+    FItems[N].TV := TV;
+    FItems[N].Depth := 1;
+    TV.FreeNotification(Self);
+  end;
+end;
+
+procedure TLazTreeUpdateTracker.EndUpd(TV: TCustomTreeView);
+var
+  Idx: Integer;
+begin
+  Idx := FindIdx(TV);
+  if Idx < 0 then Exit;
+  Dec(FItems[Idx].Depth);
+  if FItems[Idx].Depth <= 0 then
+  begin
+    RemoveAt(Idx);
+    TV.RemoveFreeNotification(Self);
+  end;
+  TV.EndUpdate;
+end;
+
+procedure LazTreeBeginUpdate(TV: TCustomTreeView);
+begin
+  if GTvTracker = nil then GTvTracker := TLazTreeUpdateTracker.Create(nil);
+  GTvTracker.BeginUpd(TV);
+end;
+
+procedure LazTreeEndUpdate(TV: TCustomTreeView);
+begin
+  if GTvTracker <> nil then GTvTracker.EndUpd(TV);
+end;
+{$ELSE}
+procedure LazTreeBeginUpdate(TV: TCustomTreeView);
+begin
+  TV.BeginUpdate;
+end;
+
+procedure LazTreeEndUpdate(TV: TCustomTreeView);
+begin
+  if TV.Items.IsUpdating then
+    TV.EndUpdate;
+end;
+{$ENDIF}
 {$ENDIF}
 
 function laz_call_method(Obj: TLazHandle; MethodName: PChar; ArgArr: PLazVal;
@@ -220,12 +325,12 @@ begin
       end
       else if SameText(MName, 'BeginUpdate') then
       begin
-        TCustomTreeView(Obj).BeginUpdate;
+        LazTreeBeginUpdate(TCustomTreeView(Obj));
         Matched := True;
       end
       else if SameText(MName, 'EndUpdate') then
       begin
-        if TCustomTreeView(Obj).Items.IsUpdating then TCustomTreeView(Obj).EndUpdate;
+        LazTreeEndUpdate(TCustomTreeView(Obj));
         Matched := True;
       end;
     end;
@@ -374,5 +479,10 @@ begin
     end;
   end;
 end;
+
+{$IFDEF LAZ_FEAT_GRIDS}{$IF lcl_major < 4}
+finalization
+  FreeAndNil(GTvTracker);
+{$ENDIF}{$ENDIF}
 
 end.

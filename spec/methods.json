@@ -230,7 +230,7 @@
       "id": "BeginUpdate",
       "args": [],
       "ret": "void",
-      "pascal": "TCustomTreeView(Obj).BeginUpdate;"
+      "pascal": "LazTreeBeginUpdate(TCustomTreeView(Obj));"
     },
     {
       "class": "TCustomTreeView",
@@ -240,7 +240,7 @@
       "id": "EndUpdate",
       "args": [],
       "ret": "void",
-      "pascal": "if TCustomTreeView(Obj).Items.IsUpdating then TCustomTreeView(Obj).EndUpdate;"
+      "pascal": "LazTreeEndUpdate(TCustomTreeView(Obj));"
     },
     {
       "class": "TCustomListView",
