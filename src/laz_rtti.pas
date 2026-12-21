@@ -490,15 +490,10 @@ begin
               end;
             tkInteger:
               begin
-                if (TD <> nil) and (TD^.OrdType = otULong) then
-                begin
-                  if (Value < 0) or (Value > High(LongWord)) then
-                  begin
-                    LazSetError(LAZ_ERR_INVALID, 'Ordinal value out of range for property ' + string(PropPath));
-                    Exit(LAZ_ERR_INVALID);
-                  end;
-                end
-                else if (Value < Low(LongInt)) or (Value > High(LongInt)) then
+                // Preserve Low(LongInt)..High(LongWord) so unsigned-cast TColor values
+                // like clBtnFace (0x8000000F) remain accepted; property-specific checks
+                // below validate signed ranges for coordinates, dimensions, and TFont.
+                if (Value < Low(LongInt)) or (Value > High(LongWord)) then
                 begin
                   LazSetError(LAZ_ERR_INVALID, 'Ordinal value out of range for property ' + string(PropPath));
                   Exit(LAZ_ERR_INVALID);
