@@ -40,7 +40,7 @@ Copy-Item -LiteralPath (Join-Path $root 'examples') -Destination (Join-Path $sta
 if (Test-Path -LiteralPath (Join-Path $root '3rd-party')) {
     Copy-Item -LiteralPath (Join-Path $root '3rd-party') -Destination (Join-Path $stageDir '3rd-party') -Recurse -Force
 }
-foreach ($f in @('README.md', 'README.zh-CN.md', 'AGENTS.md', 'LICENSE', 'COPYING.LGPL')) {
+foreach ($f in @('README.md', 'README.zh-CN.md', 'AGENTS.md', 'LICENSE', 'COPYING.LGPL', 'THIRD_PARTY_NOTICES.md')) {
     $p = Join-Path $root $f
     if (Test-Path -LiteralPath $p) { Copy-Item -LiteralPath $p -Destination $stageDir -Force }
 }

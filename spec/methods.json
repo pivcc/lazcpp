@@ -240,7 +240,7 @@
       "id": "EndUpdate",
       "args": [],
       "ret": "void",
-      "pascal": "TCustomTreeView(Obj).EndUpdate;"
+      "pascal": "if TCustomTreeView(Obj).Items.IsUpdating then TCustomTreeView(Obj).EndUpdate;"
     },
     {
       "class": "TCustomListView",
@@ -260,7 +260,7 @@
       "id": "EndUpdate",
       "args": [],
       "ret": "void",
-      "pascal": "TCustomListView(Obj).EndUpdate;"
+      "pascal": "if TLazListViewAccess(Obj).GetUpdateCount > 0 then TCustomListView(Obj).EndUpdate;"
     },
     {
       "class": "TCustomListView",

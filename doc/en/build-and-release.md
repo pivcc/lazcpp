@@ -46,10 +46,10 @@ pwsh -NoProfile -File scripts\build.ps1 -Arch all -SignCommand 'signtool sign /f
 | `full` (`SynEdit`/`TAChart`/`Printers`) | 119–120 | **7.11 MB** / — | — | **9.80 MB** / — | — | — |
 
 ### Generated SDK Layout (`build/sdk/`)
-- `include/`: `lazcpp.h`, `lazcpp.hpp`, `lazcpp_embedded.hpp` (zero-dependency RFC 1951 DEFLATE + 256-entry table CRC32 loader), `lazcpp_widgets.hpp` (auto-generated 104 classes, 100 enums, 3,390 RTTI props/events, 52 declarative methods + 9 split category headers and `enums.hpp` under `include/lazcpp/widgets/` = 10 files), `lazcpp_inspect.hpp`.
+- `include/`: `lazcpp.h`, `lazcpp.hpp`, `lazcpp_embedded.hpp` (zero-dependency RFC 1951 DEFLATE + 256-entry table CRC32 loader), `lazcpp_widgets.hpp` (auto-generated 104 classes, 100 enums, 3,390 RTTI props/events, 52 expanded method bindings across 40 declarations + 9 split category headers and `enums.hpp` under `include/lazcpp/widgets/` = 10 files), `lazcpp_inspect.hpp`.
 - `x64/` & `x86/` (Windows): `lazcpp.dll`, `lazcpp.lib`, `lazcpp.def`, `lazcpp_embedded.lib` (pure `.rdata` COFF archive — zero CRT binding, compatible with MSVC `/MT`/`/MD`/`/MTd`/`/MDd` and MinGW-w64 `-static`; x86 includes SafeSEH `@feat.00`); with `-Static`: `lazcpp_static.lib`, `lazcpp_lcl.res` (linked by MSVC/`clang-cl`), and `lazcpp_lcl_res.obj` (linked by MinGW-w64; `RT_VERSION` stripped to avoid conflicts with the host app's `VERSIONINFO`; single x64 `.lib` works across MSVC `/MT`/`/MTd`/`/MD`/`/MDd`, `clang-cl` + `lld-link`, and MinGW-w64; x86 static lib uses `/SAFESEH:NO`).
 - `linux-x64/` & `linux-arm64/` (Linux): `liblazcpp.so`, `liblazcpp_embedded.a` (Qt5/Qt6 automatically embed `libQt5Pas.so.1` / `libQt6Pas.so.6`); with `--static`: `liblazcpp_static.a` & `lazcpp_static_deps.cmake`.
-- `macos-arm64/` & `macos-x64/` (macOS): `liblazcpp.dylib` (`@rpath` install name, ad-hoc signed), `liblazcpp_embedded.a`; with `--static`: `liblazcpp_static.a` & `lazcpp_static_deps.cmake` (CMake auto-selects `-Wl,-ld_classic`).
+- `macos-arm64/` & `macos-x64/` (macOS): `liblazcpp.dylib` (`@rpath` install name, ad-hoc signed), `liblazcpp_embedded.a`; with `--static`: `liblazcpp_static.a` & `lazcpp_static_deps.cmake` (CMake auto-selects `-Wl,-ld_classic` when supported by the toolchain).
 - `lazcppConfig.cmake`, `lazcpp_app.manifest` (MSVC), & `lazcpp_app.rc` (MinGW `windres` PerMonitorV2 HiDPI + ComCtl32 v6).
 - *(Note: `build/rtti_catalog.json` lives at `build/` root and stores runtime-exported RTTI metadata for all registered classes.)*
 
@@ -64,19 +64,19 @@ pwsh -NoProfile -File scripts\lfm-inspect.ps1 examples\scada-studio\forms\ScadaS
 ```
 
 ```bash
-# Linux (x64 or ARM64): builds .so + .a, runs dlopen + link + embedded (memfd + disk) + 26/26 stress + workbench + scada under Xvfb
+# Linux (x64 or ARM64): builds .so + .a, runs dlopen + link + embedded (memfd + disk) + full stress suite + workbench + scada under Xvfb
 bash scripts/test-linux.sh qt6
 bash scripts/test-linux.sh qt5
 bash scripts/test-linux.sh gtk3
 bash scripts/test-linux.sh gtk2
 
-# macOS (ARM64 Apple Silicon or Intel x64): builds .dylib + .a, runs dlopen + link + embedded + 26/26 stress + workbench + single-exe + scada
+# macOS (ARM64 Apple Silicon or Intel x64): builds .dylib + .a, runs dlopen + link + embedded + full stress suite + workbench + single-exe + scada
 bash scripts/test-macos.sh
 ```
 
 ## 4. Release Packaging & CI
 
-Version is centrally controlled by the root [VERSION](../../VERSION) file (currently `1.4.0`, automatically overridden by the git tag on `v*` tag pushes).
+Version is centrally controlled by the root [VERSION](../../VERSION) file (currently `1.5.0`, automatically overridden by the git tag on `v*` tag pushes).
 
 ```powershell
 # Windows archive: build/artifacts/lazcpp-v<version>-win64-win32.zip + .sha256
@@ -94,4 +94,4 @@ bash scripts/package-linux.sh gtk2
 bash scripts/package-macos.sh
 ```
 
-GitHub Actions ([.github/workflows/ci.yml](../../.github/workflows/ci.yml)) automatically runs all **11 build/smoke CI jobs** (plus `publish-release` on tags = 12 total) on every push and pull request — Windows (`x64` + `x86` MSVC & **MinGW-w64**), Linux `ubuntu:22.04` (`x64` + `arm64`, `qt5` + `gtk2` + `gtk3` on Lazarus 5.0 RC1, built on glibc 2.35 with max imported symbol **`GLIBC_2.34`**), Linux modern `qt6` (`x64` + `arm64`), **openEuler 24.03 LTS** out-of-the-box smoke (`x64` + `arm64`, zero Lazarus / zero `libQt5Pas`), and macOS (`arm64` Apple Silicon + `x64` Intel, native Cocoa) — including native **`lazcpp::sdk_static`** consumer smoke checks across all 3 desktop OSes. Pushing a version tag (`git tag v<version> && git push origin v<version>`) automatically publishes all 11 platform archives and `.sha256` checksums (22 release assets) to GitHub Releases once every job passes.
+GitHub Actions ([.github/workflows/ci.yml](../../.github/workflows/ci.yml)) automatically runs all **11 push/PR build/smoke CI jobs** (plus `publish-release` on tags and `windows-plugin-and-full-matrix` on schedule/manual dispatch = 13 job definitions total) — Windows (`x64` + `x86` MSVC & **MinGW-w64**), Linux `ubuntu:22.04` (`x64` + `arm64`, `qt5` + `gtk2` + `gtk3` on Lazarus 5.0 RC1, built on glibc 2.35 with max imported symbol **`GLIBC_2.34`**), Linux modern `qt6` (`x64` + `arm64`, built on `ubuntu-24.04`), **openEuler 24.03 LTS** out-of-the-box smoke (`x64` + `arm64`, zero Lazarus / zero `libQt5Pas`), and macOS (`arm64` Apple Silicon + `x64` Intel, native Cocoa) — including native **`lazcpp::sdk_static`** consumer smoke checks across all 3 desktop OSes. Pushing a version tag (`git tag v<version> && git push origin v<version>`) automatically publishes all 11 platform archives and `.sha256` checksums (22 release assets) to GitHub Releases once every job passes.

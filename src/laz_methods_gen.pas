@@ -29,6 +29,11 @@ uses
   {$IFDEF LAZ_PLUGIN_LAZ_GAUGE}, laz_led_gauge{$ENDIF}
   ;
 
+{$IFDEF LAZ_FEAT_GRIDS}
+type
+  TLazListViewAccess = class(TCustomListView);
+{$ENDIF}
+
 function laz_call_method(Obj: TLazHandle; MethodName: PChar; ArgArr: PLazVal;
   ArgCount: Int32; OutRet: PLazVal): Int32; LAZ_CALL;
 var
@@ -192,7 +197,7 @@ begin
       end
       else if SameText(MName, 'EndUpdate') then
       begin
-        TCustomListView(Obj).EndUpdate;
+        if TLazListViewAccess(Obj).GetUpdateCount > 0 then TCustomListView(Obj).EndUpdate;
         Matched := True;
       end
       else if SameText(MName, 'SetItemCount') then
@@ -220,7 +225,7 @@ begin
       end
       else if SameText(MName, 'EndUpdate') then
       begin
-        TCustomTreeView(Obj).EndUpdate;
+        if TCustomTreeView(Obj).Items.IsUpdating then TCustomTreeView(Obj).EndUpdate;
         Matched := True;
       end;
     end;

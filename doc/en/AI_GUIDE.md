@@ -4,7 +4,7 @@
 
 > Designed for C++17 developers and AI Coding Agents building native Windows (Win64 / Win32), Linux (`x86_64`/`ARM64` Qt6 / Qt5 / GTK3 / GTK2), and macOS (`arm64`/`x64` Cocoa) desktop UIs. Every API listed below is verified against the codebase — do not invent unlisted method names.
 
-## 1. 4-Line CMake Integration
+## 1. 4-Core-Directive CMake Integration
 
 Build the SDK once (`.\build.bat -Arch all` on Windows — add `-Static` for `sdk_static`; `bash scripts/build-linux.sh --ws qt6|qt5|gtk3|gtk2 [--static]` on Linux; `bash scripts/build-macos.sh [--static]` on macOS) to generate `build/sdk/`, then integrate into any C++17 project (automatically configures `/utf-8`, PerMonitorV2 HiDPI + ComCtl32 v6 manifest, RPATH, and binary deployment):
 
@@ -35,13 +35,14 @@ lazcpp_configure_app(myapp)
 
 ```cpp
 // Runtime, exception barrier & cross-thread dispatch
-laz::Runtime rt(dllPath = nullptr);               // No arg for sdk_import / sdk_static / sdk_embedded; pass path for dynamic
+laz::Runtime rt;                                  // Default nullptr for sdk_import / sdk_static / sdk_embedded; pass dllPath for dynamic
 rt.abiVersion(); rt.versionString();
 rt.lastErrorCode(); rt.lastErrorMessage(); rt.clearError();
 laz::Runtime::setExceptionHandler([](const std::exception&){});
+laz::Runtime::setErrorHandler([](int32_t code, const std::string& msg){}); // Optional RTTI/method failure hook (or define LAZCPP_STRICT_RTTI)
 laz::Runtime::isUIThread();
 auto v = laz::Runtime::runOnUI([&]{ return 42; });           // Sync marshal to UI thread
-laz::Runtime::postToUI([=]{ /* non-blocking async */ });     // Lock-free QueueAsyncCall
+laz::Runtime::postToUI([=]{ /* non-blocking async */ });     // Thread-safe QueueAsyncCall
 auto tok = form.aliveToken();                                // Thread-safe destroy watcher
 laz::Runtime::postToUI(tok, [=]{ /* skipped if closed */ }); // Dangling-handle-safe async post
 laz::Runtime::activeCallbackCount();                         // Leak-check counter (all events re-entrant safe)

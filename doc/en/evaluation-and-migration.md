@@ -14,17 +14,17 @@
 
 ## 1. Objective Positioning & Trade-Offs
 
-The underlying **Lazarus + Free Pascal LCL** stack has been developed for 25+ years and is used by desktop utilities such as Cheat Engine, Double Commander, PeaZip, and CudaText; `lazcpp` itself is a newer C++17 wrapper layer (`v1.4.0`) that bridges LCL via **140 C ABI v1 exports** (Additive-only within v1.x), universal `TypInfo` RTTI reflection, declarative method dispatch, re-entrant-safe event slots, `AliveToken` async dispatch, native **`sdk_static`** linking, and single-binary `sdk_embedded` packaging — tested across **11 public GitHub Actions CI build/smoke jobs** (**Windows Win64/Win32 MSVC & MinGW-w64**, **Linux `x86_64` & `ARM64` Qt6 / low-glibc Qt5 / GTK2 / GTK3 + `openEuler 24.03 LTS`**, and **macOS 15 `ARM64` & `x86_64` Cocoa**) with 1,000-cycle / 16-thread / 500k-row stress and leak gates.
+The underlying **Lazarus + Free Pascal LCL** stack has been developed for 25+ years and is used by desktop utilities such as Cheat Engine, Double Commander, PeaZip, and CudaText; `lazcpp` itself is a newer C++11–C++23 wrapper layer (see root [VERSION](../../VERSION), currently `1.5.0`) that bridges LCL via **140 C ABI v1 exports** (Additive-only within v1.x), universal `TypInfo` RTTI reflection, declarative method dispatch, re-entrant-safe event slots, `AliveToken` async dispatch, native **`sdk_static`** linking, and single-binary `sdk_embedded` packaging — tested across **11 push/PR build/smoke CI jobs** (plus `publish-release` on tags and `windows-plugin-and-full-matrix` on schedule/manual dispatch) with 1,000-cycle / 16-thread / 500k-row stress and leak gates.
 
 ### Where `lazcpp` Fits Well
 - **Lightweight C++ integration**: C++ consumers do not need Lazarus or FPC installed; 4 lines of CMake handle UTF-8, HiDPI manifests, linking, and single-file embedding.
-- **Four linking modes**: Dynamic load (`lazcpp::sdk`), import-lib / direct link (`lazcpp::sdk_import`), **native true static link (`lazcpp::sdk_static`, zero sidecar lib & zero runtime extraction on Windows/Linux/macOS)**, and **single-file static embedded (`lazcpp::sdk_embedded`)** producing ~1.7–2.0 MB Windows `/MT` zero-dependency EXEs or ~2.7 MB Linux Qt5 standalone binaries (`memfd_create` in-memory + bundled `libQt5Pas.so.1`).
+- **Four linking modes**: Dynamic load (`lazcpp::sdk`), import-lib / direct link (`lazcpp::sdk_import`), **native true static link (`lazcpp::sdk_static`, no sidecar `lazcpp` lib or runtime extraction on Windows/Linux/macOS; Linux Qt still dynamically links `libQt*Pas`)**, and **single-file static embedded (`lazcpp::sdk_embedded`)** producing ~1.7–2.0 MB Windows `/MT` EXEs (no `lazcpp.dll` or VC++ runtime DLL) or ~2.7 MB Linux Qt5 standalone binaries (`memfd_create` in-memory + bundled `libQt5Pas.so.1`).
 - **Compiler-agnostic ABI**: 140-export C ABI v1 works across MSVC 2019–2026 (`/MT` & `/MD`), Clang, MinGW, and GCC.
 - **Compact, prunable deployment**: `3.09–4.74 MB` DLL on Win64 (`3.48 MB` Win32, `1.57 MB` embedded `.lib`), `4.13–6.90 MB` `.so` on Linux x64 Qt5/Qt6 (`2.44–2.54 MB` embedded `.a`), `3.45–5.16 MB` `.dylib` on macOS Cocoa (`1.48–1.59 MB` `.a`), or `full` (`7.11 MB` Win64 / `9.80 MB` Linux Qt5 with `SynEdit` + `TAChart` + `Printers`).
 - **Dual-mode authoring**: Write pure C++17 code (`FormLayout`/`VBox`/`HBox`/`align`) for small tools, or co-author pure-text `.lfm` layouts (humans in Lazarus IDE + AI directly editing `.lfm` with zero-recompile visual inspection).
 - **Manifest-based `3rd-party/` plugins**: Add a Pascal LCL component under `3rd-party/<name>/` with a short `lazcpp_plugin.json` to get automatic `.lfm` loading, RTTI access, strongly-typed `enum class`, and C++17 headers without hand-written C exports.
 - **Native handle interop**: `widget.hwnd()` returns native `HWND` on Windows (and toolkit handles `TQtWidget*`/`PGtkWidget*`/`NSView*` on Unix) so Windows apps can embed Edge WebView2, DirectX, OpenGL, Vulkan, or FFmpeg viewports directly inside any `Panel`.
-- **Commercial-friendly license**: Lazarus **modified LGPL** permits closed-source commercial software *(note: Linux Qt5/Qt6 `sdk_embedded` bundles LGPL v3 `libQt5Pas.so.1` / `libQt6Pas.so.6`; see the license note in root `README.md`)*.
+- **Commercial-friendly license**: Lazarus **modified LGPL** permits closed-source commercial software *(note: Linux Qt5/Qt6 dynamically links LGPL v3 `libQt5Pas.so.1` / `libQt6Pas.so.6`, and `sdk_embedded` bundles them; see [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md))*.
 
 ### Honest Limitations & Production Boundaries
 1. **Classic native aesthetic**: Uses native Win32 / Qt6 / Qt5 / GTK2 / Cocoa controls — no built-in QSS/CSS stylesheet engine, rounded drop shadows, or GPU transition animations. For modern dashboards, either embed Edge WebView2 in a `Panel::hwnd()` or add `BGRAControls` via `3rd-party/`.
@@ -39,13 +39,13 @@ The underlying **Lazarus + Free Pascal LCL** stack has been developed for 25+ ye
 | Dimension | **lazcpp** | **Qt 6 Widgets** | **wxWidgets** | **Dear ImGui** | **FLTK** | **WinUI 3 (C++/WinRT)** |
 |---|---|---|---|---|---|---|
 | **Verified Platforms** | **Win64/Win32 (MSVC+MinGW), Linux x64/ARM64 (Qt6/Qt5/GTK3/GTK2 + openEuler), macOS ARM64/x64 (Cocoa)** | Cross-platform | Cross-platform | Cross-platform (GPU) | Cross-platform | Win10 1809+ / Win11 only |
-| **Release Runtime Size** *(others are typical estimates)* | **3.09–4.74 MB DLL / ~1.7–2.0 MB single EXE (Win64)**<br>**3.48 MB (Win32) / 2.7 MB single binary (Linux Qt5)**<br>**3.45–5.16 MB `.dylib` / 1.48–1.59 MB `.a` (macOS Cocoa)** | ~30–45 MB+ (multi-DLL) | ~8–12 MB | ~1.5 MB (+ backend) | ~1.2 MB (static) | ~50–80+ MB |
+| **Release Runtime Size** *(others are typical estimates; excludes Linux system Qt/GTK)* | **3.09–4.74 MB DLL / ~1.7–2.0 MB single EXE (Win64)**<br>**3.48 MB (Win32) / 2.7 MB single binary (Linux Qt5)**<br>**3.45–5.16 MB `.dylib` / 1.48–1.59 MB `.a` (macOS Cocoa)** | ~30–45 MB+ (multi-DLL) | ~8–12 MB | ~1.5 MB (+ backend) | ~1.2 MB (static) | ~50–80+ MB (self-contained WinAppSDK) |
 | **C++ Setup** | Prebuilt SDK + CMake `find_package`, no Lazarus/FPC | Install Qt / MOC | Build or link wx | Header/source + backend | Lightweight CMake/static | WinAppSDK / WinRT |
 | **C++17 Ergonomics** | Header wrapper + `std::function` + typed enums | Mature signals/meta-object | Classic macro/OOP style | Concise immediate-mode API | Dated C/C++ style | Coroutines / XAML bindings |
 | **Native Controls / IME / HiDPI** | Native OS backend (Win32/Cocoa/Qt/GTK) | Native/custom hybrid, mature | Native OS backend | Manual IME/theme integration | Basic widget set | Modern OS-native controls |
-| **Visual Designer + AI Loop** | Pure-text `.lfm` direct load + zero-recompile PNG audit | Qt Designer `.ui` + `uic` | 3rd-party tools | None | FLUID (basic) | XAML designer |
+| **Visual Designer + AI Loop** | Pure-text `.lfm` direct load + zero-recompile PNG audit | Qt Designer `.ui` + `uic` / `QUiLoader` / QML reload | 3rd-party tools | None | FLUID (basic) | XAML designer |
 | **Modern Styling / Animations** | Classic native look (use WebView2 / `BGRAControls`) | Qt Quick / QSS | Classic native look | Flexible custom drawing | Basic styling | Fluent materials & motion |
-| **Commercial License** | **modified LGPL (friendly)** | LGPLv3 / Commercial | **wxWindows** | **MIT** | **LGPL + exc.** | **MIT** |
+| **Commercial License** | **modified LGPL** *(Qt backends: LGPLv3 `libQt*Pas`)* | LGPLv3 / Commercial | **wxWindows** | **MIT** | **LGPL + exc.** | **MIT SDK / MS binary license** |
 
 ---
 
@@ -93,7 +93,7 @@ The underlying **Lazarus + Free Pascal LCL** stack has been developed for 25+ ye
 ## 5. Qt → `lazcpp` Migration Assessment & Code Equivalents
 
 ### 5.1 Great Fit for Migration (High ROI)
-Expect runtime size to drop from **40+ MB to 1.7–4.7 MB**, faster cold startup, zero Qt LGPLv3/commercial licensing friction, and zero-recompile `.lfm` UI iteration:
+Expect runtime size to drop from **40+ MB to 1.7–4.7 MB**, faster cold startup, reduced Qt LGPLv3/commercial licensing friction on Win32/Cocoa/GTK *(Linux Qt5/Qt6 backends still dynamically link Qt/LGPLv3 `libQt*Pas`)*, and zero-recompile `.lfm` UI iteration:
 - **Standard forms & admin consoles**: `QMainWindow`, `QDialog`, `QTabWidget`, `QSplitter`, standard inputs, menus, toolbars, status bars, tray icons, file dialogs.
 - **Data tables, trees & real-time telemetry**: `QTableWidget`, `QTreeWidget`, `QListView` (100k+ virtual rows), property grids, oscilloscopes/plots (`PaintBox` or `TAChart`).
 - **Heavy C++ backend + lightweight native shell**: Serial/Modbus/CAN/PLC SCADA hosts, test instrument controllers, audio/video/image tools, packet/protocol analyzers, driver panels.

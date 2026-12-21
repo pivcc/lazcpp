@@ -10,11 +10,11 @@
 
 | Backend | `minimal` (23 classes) | `lcl-all` + `3rd-party` (104 classes) | `sdk_embedded` `.a` | Functional & Stress Suites | `ScadaStudio.lfm` (145 widgets / 5 Tabs) | Typical Use Case |
 |---|---:|---:|---:|---|---|---|
-| **Linux Qt6** | **4.31 MB** (`x64`) / **4.67 MB** (`ARM64`) | **6.90 MB** (`x64`) / **7.40 MB** (`ARM64`) | **2.54 MB** (`x64`, incl. `libQt6Pas.so.6`) | **PASS** (`dlopen`, link, `memfd`, `disk`, 26/26 stress) | **5/5 Tabs `issues=0`**, Qt6 Fusion & HiDPI rendering | Modern distros (Ubuntu 24.04+ / Fedora / Arch) |
-| **Linux Qt5** | **4.13 MB** (`x64`) / **4.52 MB** (`ARM64`) | **6.78 MB** (`x64`) / **7.28 MB** (`ARM64`) | **2.44 MB** (`x64`, incl. `libQt5Pas.so.1`) | **PASS** (incl. `openEuler 24.03 LTS` smoke, 26/26 stress) | **5/5 Tabs `issues=0`**, `GLIBC_2.34` max imported symbol | Broad glibc / enterprise distro compatibility |
-| **Linux GTK2** | **4.39 MB** | **6.78 MB** | **1.89 MB** | **PASS** (`dlopen`, link, `memfd`, `disk`, 26/26 stress) | **5/5 Tabs `issues=0`**, zero Qt deps & zero console warnings | No-Qt / legacy hosts |
-| **Linux GTK3** *(Lazarus 5.0 RC1)* | **4.39 MB** (`x64`) / **4.82 MB** (`ARM64`) | **7.05 MB** (`x64`) / **7.60 MB** (`ARM64`) | **1.94 MB** (`x64` & `ARM64`, zero QtPas) | **PASS** (`dlopen`, link, `memfd`, `disk`, `openEuler` smoke, 26/26 stress) | **5/5 Tabs `issues=0`**, compact CSS + `GtkCssProvider` dark mode | Zero-QtPas modern GTK3 (Wayland & X11 via GDK) |
-| *(Ref)* Windows Win64 | 3.09 MB | 4.74 MB | 1.57 MB | **PASS** (Win64 + Win32 + MinGW-w64, 27/27 stress) | **5/5 Tabs `issues=0`** | Windows baseline reference |
+| **Linux Qt6** | **4.31 MB** (`x64`) / **4.67 MB** (`ARM64`) | **6.90 MB** (`x64`) / **7.40 MB** (`ARM64`) | **2.54 MB** (`x64`, incl. `libQt6Pas.so.6`) | **PASS** (`dlopen`, link, `memfd`, `disk`, full stress suite) | **5/5 Tabs `issues=0`**, Qt6 Fusion & HiDPI rendering | Modern distros (Ubuntu 24.04+ / Fedora / Arch) |
+| **Linux Qt5** | **4.13 MB** (`x64`) / **4.52 MB** (`ARM64`) | **6.78 MB** (`x64`) / **7.28 MB** (`ARM64`) | **2.44 MB** (`x64`, incl. `libQt5Pas.so.1`) | **PASS** (incl. `openEuler 24.03 LTS` smoke, full stress suite) | **5/5 Tabs `issues=0`**, `GLIBC_2.34` max imported symbol | Broad glibc / enterprise distro compatibility |
+| **Linux GTK2** | **4.39 MB** | **6.78 MB** | **1.89 MB** | **PASS** (`dlopen`, link, `memfd`, `disk`, full stress suite) | **5/5 Tabs `issues=0`**, zero Qt deps & zero console warnings | No-Qt / legacy hosts |
+| **Linux GTK3** *(Lazarus 5.0 RC1)* | **4.39 MB** (`x64`) / **4.82 MB** (`ARM64`) | **7.05 MB** (`x64`) / **7.60 MB** (`ARM64`) | **1.94 MB** (`x64` & `ARM64`, zero QtPas) | **PASS** (`dlopen`, link, `memfd`, `disk`, `openEuler` smoke, full stress suite) | **5/5 Tabs `issues=0`**, compact CSS + `GtkCssProvider` dark mode | Zero-QtPas modern GTK3 (Wayland & X11 via GDK) |
+| *(Ref)* Windows Win64 | 3.09 MB | 4.74 MB | 1.57 MB | **PASS** (Win64 + Win32 + MinGW-w64, full stress suite) | **5/5 Tabs `issues=0`** | Windows baseline reference |
 
 ### Same-LFM Multi-Backend Rendering Comparison (Qt6 / Qt5 / GTK2)
 
@@ -80,7 +80,7 @@ bash scripts/build-linux.sh --ws qt5 --preset minimal                  # 4.13 MB
 bash scripts/build-linux.sh --ws qt5 --scan-dir examples/scada-studio  # 5.24 MB (34–35 classes)
 bash scripts/build-linux.sh --ws qt5 --preset full                     # 9.80 MB (SynEdit + TAChart + Printers)
 
-# Full test suite under Xvfb (dlopen + direct link + embedded memfd/disk + 26/26 stress + workbench + scada)
+# Full test suite under Xvfb (dlopen + direct link + embedded memfd/disk + full stress suite + workbench + scada)
 bash scripts/test-linux.sh qt6
 bash scripts/test-linux.sh qt5
 bash scripts/test-linux.sh gtk3
@@ -104,10 +104,10 @@ bash scripts/package-linux.sh gtk2
 
 | # | Backend | Root Cause | Built-In Fix |
 |---|---|---|---|
-| 1 | **Qt5** | `TQtWidgetSet.Destroy` lazily constructed `QtDefaultContext` during teardown, segfaulting `libQt5Gui` | [src/laz_ops.pas](../../src/laz_ops.pas): pre-initialize `QtDefaultContext` / `QtScreenContext` in `laz_app_init` (`{$IFDEF LCLQT5}`) |
-| 2 | **Qt5 / Qt6** | ELF `.fini_array` destroyed `libQt5Core`/`libQt6Core` statics and `QThreadStorage` before `TQtWidgetSet.Destroy` ran, segfaulting in `QStatusBar::reformat()` or `QImage::paintEngine()` | [include/lazcpp.hpp](../../include/lazcpp.hpp) & [src/laz_rtti.pas](../../src/laz_rtti.pas): `dlopen(..., RTLD_NODELETE)` + `laz::Runtime` destructor frees `laz_app_main_form()` and invokes `__laz_teardown` for both Qt5 and Qt6 before `main()` returns |
-| 3 | **Qt5 `memfd`** | Closing `memfd` fd=3 after preloading `libQt5Pas.so.1` caused the next `memfd_create` to reuse `/proc/self/fd/3`, hitting glibc's cached DSO handle | [include/lazcpp_embedded.hpp](../../include/lazcpp_embedded.hpp): keep all `memfd` descriptors open until every `dlopen` completes, then close all |
-| 4 | **GTK3** | Upstream Lazarus 4.4 `TGtk3SpinEdit.CreateWidget` calls `Round(Increment)`, producing `0` for `Increment < 1.0` and causing stack overflow | [src/laz_rtti.pas](../../src/laz_rtti.pas) & [src/laz_lfm.pas](../../src/laz_lfm.pas): safely clamp `< 1.0` to `1.0` only under `{$IFDEF LCLGTK3}` |
+| 1 | **Qt5 / Qt6** | `TQtWidgetSet.Destroy` lazily constructed `QtDefaultContext` during teardown, segfaulting `libQt5Gui` | [src/laz_ops.pas](../../src/laz_ops.pas): pre-initialize `QtDefaultContext` / `QtScreenContext` in `laz_app_init` (`{$IF DEFINED(LCLQT5) OR DEFINED(LCLQT6)}`) |
+| 2 | **Qt5 / Qt6** | ELF `.fini_array` destroyed `libQt5Core`/`libQt6Core` statics and `QThreadStorage` before `TQtWidgetSet.Destroy` ran, segfaulting in `QStatusBar::reformat()` or `QImage::paintEngine()` | [include/lazcpp.hpp](../../include/lazcpp.hpp) & [src/laz_rtti.pas](../../src/laz_rtti.pas): `dlopen(..., RTLD_NODELETE)` + `laz::Runtime` destructor frees `laz_app_main_form()` and invokes `__laz_teardown` (freeing `IDEIntf` layout globals before `Screen` in `full` builds) for both Qt5 and Qt6 before `main()` returns |
+| 3 | **Qt5 / Qt6 `memfd`** | Closing `memfd` fd=3 after preloading `libQt5Pas.so.1` / `libQt6Pas.so.6` caused the next `memfd_create` to reuse `/proc/self/fd/3`, hitting glibc's cached DSO handle | [include/lazcpp_embedded.hpp](../../include/lazcpp_embedded.hpp): keep all `memfd` descriptors open until every `dlopen` completes, then close all |
+| 4 | **GTK3** | Upstream Lazarus 4.4 `TGtk3SpinEdit.CreateWidget` casts `TCustomFloatSpinEdit` to `TCustomSpinEdit` (`Round(Increment) = 0` → GTK3 segfault) | [src/laz_rtti.pas](../../src/laz_rtti.pas) & [src/laz_lfm.pas](../../src/laz_lfm.pas): safely clamp `< 1.0` to `1.0` only under `{$IFDEF LCLGTK3}` and `{$IF lcl_major < 5}` |
 | 5 | **GTK3 / WSLg** | `WAYLAND_DISPLAY` caused GTK3 to bypass `xvfb-run` and render black frames under headless Xvfb | [scripts/test-linux.sh](../../scripts/test-linux.sh) forces `env -u WAYLAND_DISPLAY GDK_BACKEND=x11 QT_QPA_PLATFORM=xcb`; [include/lazcpp_inspect.hpp](../../include/lazcpp_inspect.hpp) pumps frame clock before `capturePng` |
 | 6 | **GTK2 / GTK3** | Default Linux sans-serif fonts are wider than Windows `Segoe UI`, and GTK3 Adwaita enforces `34 px` minimum edit height | Widened `Calibration Date` / `Signal Filter` in [ScadaStudio.lfm](../../examples/scada-studio/forms/ScadaStudio.lfm) and adjusted form row spacing in [test_lazcpp.cpp](../../tests/test_lazcpp.cpp) for uniform `issues=0` across all platforms |
 

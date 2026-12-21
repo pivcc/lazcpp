@@ -48,7 +48,7 @@ DEPS_SRC="$ROOT/build/bin/linux-${ARCH}-${WS}/lazcpp_static_deps.cmake"
 cp -r "$ROOT/doc" "$STAGE_DIR/docs"
 cp -r "$ROOT/examples" "$STAGE_DIR/examples"
 [[ -d "$ROOT/3rd-party" ]] && cp -r "$ROOT/3rd-party" "$STAGE_DIR/3rd-party"
-for f in README.md README.zh-CN.md AGENTS.md LICENSE COPYING.LGPL; do
+for f in README.md README.zh-CN.md AGENTS.md LICENSE COPYING.LGPL THIRD_PARTY_NOTICES.md; do
   [[ -f "$ROOT/$f" ]] && cp -f "$ROOT/$f" "$STAGE_DIR/$f"
 done
 

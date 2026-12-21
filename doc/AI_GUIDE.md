@@ -4,7 +4,7 @@
 
 > 专为 AI / Coding Agent 与 C++ 开发者编写 Windows（Win64 / Win32）、Linux（`x86_64`/`ARM64` Qt6 / Qt5 / GTK3 / GTK2）和 macOS（`arm64`/`x64` Cocoa）原生桌面界面设计。全文仅列真实存在的精准 API 与规则，禁止猜测未列出的方法名。
 
-## 1. 4 行 CMake 一键接入
+## 1. 4 行核心 CMake 指令接入
 
 先运行根目录 `.\build.bat -Arch all`（若需 `sdk_static` 加 `-Static`；Linux 下 `bash scripts/build-linux.sh --ws qt6|qt5|gtk3|gtk2 [--static]`；macOS 下 `bash scripts/build-macos.sh [--static]`）生成 `build/sdk/`，外部工程即可一键接入（自动带 `/utf-8`、PerMonitorV2 高 DPI + ComCtl32 v6 清单、RPATH 与运行库部署）：
 
@@ -35,10 +35,11 @@ lazcpp_configure_app(myapp)
 
 ```cpp
 // 运行时、异常隔离与跨线程调度
-laz::Runtime rt(dllPath = nullptr);               // sdk_import / sdk_static / sdk_embedded 可无参；动态模式传库路径
+laz::Runtime rt;                                  // sdk_import / sdk_static / sdk_embedded 可无参；动态模式传 dllPath
 rt.abiVersion(); rt.versionString();
 rt.lastErrorCode(); rt.lastErrorMessage(); rt.clearError();
 laz::Runtime::setExceptionHandler([](const std::exception&){});
+laz::Runtime::setErrorHandler([](int32_t code, const std::string& msg){}); // 可选 RTTI/方法失败钩子（或定义 LAZCPP_STRICT_RTTI）
 laz::Runtime::isUIThread();
 auto v = laz::Runtime::runOnUI([&]{ return 42; }); // 同步切回 UI 线程（支持 void 与任意返回值）
 laz::Runtime::postToUI([=]{ /* 非阻塞异步投递 */ }); // 底层 Application.QueueAsyncCall，零阻塞防死锁

@@ -91,8 +91,8 @@ This document is the authoritative architectural specification for `lazcpp`. All
 ### 3.6 Threading & Cross-Thread UI Dispatch (`laz_ops.pas`)
 - All widget operations must run on the UI thread (`laz_is_ui_thread()`).
 - `laz_app_init()` records the UI thread ID and enables `Application.Scaled := True` for PerMonitorV2 HiDPI scaling.
-- **Synchronous**: `laz::Runtime::runOnUI(fn)` (`TThread.Synchronize`) returns values and rethrows C++ exceptions back to the caller thread.
-- **Non-Blocking Asynchronous**: `laz::Runtime::postToUI(token, fn)` (`Application.QueueAsyncCall`) dispatches lock-free from worker threads without deadlocking UI shutdown, and automatically skips execution if `token` has expired.
+- **Synchronous**: `laz::Runtime::runOnUI(fn)` (`Application.QueueAsyncCall` + `TEventObject` with `GAsyncLock: TCriticalSection` and bidirectional `std::atomic<int>` fences) returns values and rethrows C++ exceptions back to the caller thread.
+- **Non-Blocking Asynchronous**: `laz::Runtime::postToUI(token, fn)` (`Application.QueueAsyncCall`, synchronized with `GAsyncLock: TCriticalSection`) dispatches safely from worker threads without deadlocking UI shutdown, and automatically skips execution if `token` has expired.
 
 ---
 
@@ -110,8 +110,8 @@ This document is the authoritative architectural specification for `lazcpp`. All
 lazcpp/
 ├── README.md / README.zh-CN.md  # Bilingual overview & quick start
 ├── AGENTS.md                    # Coding Agent quick guide
-├── VERSION                      # Central release version (currently 1.4.0)
-├── LICENSE / COPYING.LGPL       # Lazarus modified LGPL & LGPL text
+├── VERSION                      # Central release version (currently 1.5.0)
+├── LICENSE / COPYING.LGPL / THIRD_PARTY_NOTICES.md # Lazarus modified LGPL, LGPL v2 text & third-party notices
 ├── build.bat                    # Windows build entry point (scripts/build.ps1)
 ├── spec/
 │   └── methods.json             # Declarative high-frequency public methods

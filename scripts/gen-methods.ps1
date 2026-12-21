@@ -64,6 +64,11 @@ foreach ($pg in $pluginMethodGroups) {
 }
 [void]$sb.AppendLine('  ;')
 [void]$sb.AppendLine('')
+[void]$sb.AppendLine('{$IFDEF LAZ_FEAT_GRIDS}')
+[void]$sb.AppendLine('type')
+[void]$sb.AppendLine('  TLazListViewAccess = class(TCustomListView);')
+[void]$sb.AppendLine('{$ENDIF}')
+[void]$sb.AppendLine('')
 [void]$sb.AppendLine('function laz_call_method(Obj: TLazHandle; MethodName: PChar; ArgArr: PLazVal;')
 [void]$sb.AppendLine('  ArgCount: Int32; OutRet: PLazVal): Int32; LAZ_CALL;')
 [void]$sb.AppendLine('var')

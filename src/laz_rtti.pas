@@ -34,7 +34,8 @@ uses
   {$IFDEF LCLQT6}, qt6, qtwidgets{$ENDIF}
   {$IFDEF LCLGTK2}, BaseUnix, Gtk2, GLib2{$ENDIF}
   {$IFDEF LCLCocoa}, CocoaAll, cocoa_extra{$ENDIF}
-  {$IFDEF LCLGTK3}, LCLVersion, LazGtk3, LazGdk3, LazGObject2, gtk3widgets{$IFDEF LAZ_FEAT_EXT}, Spin{$ENDIF}{$ENDIF};
+  {$IFDEF LCLGTK3}, LCLVersion, LazGtk3, LazGdk3, LazGObject2, gtk3widgets{$IFDEF LAZ_FEAT_EXT}, Spin{$ENDIF}{$ENDIF}
+  {$IF DEFINED(LCLQT5) OR DEFINED(LCLQT6)}{$IFDEF LAZ_FEAT_TACHART}, IDEWindowIntf{$ENDIF}{$ENDIF};
 
 type
   TGraphicControlAccess = class(TGraphicControl);
@@ -658,6 +659,16 @@ begin
         GOrigQtPalette := nil;
       end;
       GQtDarkThemeState := -1;
+      {$IFDEF LAZ_FEAT_TACHART}
+      // In full/TAChart builds, IDEWindowIntf's finalization frees IDEDialogLayoutList,
+      // whose destructor calls Screen.RemoveHandlerRemoveForm without checking Screen <> nil.
+      // Free these globals while Screen is still alive before tearing down Screen.
+      if Screen <> nil then
+      begin
+        FreeAndNil(IDEWindowCreators);
+        FreeAndNil(IDEDialogLayoutList);
+      end;
+      {$ENDIF}
       if WidgetSet <> nil then
         Forms.FreeWidgetSet;
       if Screen <> nil then

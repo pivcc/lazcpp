@@ -8,7 +8,7 @@
 [![ABI](https://img.shields.io/badge/C%20ABI%20v1-140%20%E5%86%BB%E7%BB%93%E7%AC%A6%E5%8F%B7-blue)](doc/架构设计.md)
 [![License](https://img.shields.io/badge/license-Lazarus%20modified%20LGPL-lightgrey)](LICENSE)
 
-轻量级、原生的 **C++ + `.lfm` 跨平台桌面 GUI 框架**（直接基于 **Lazarus LCL / FPC 3.2.2**），支持 **Windows（Win64/Win32，MSVC 与 MinGW-w64）**、**Linux（`x86_64` 与 `ARM64`，Qt6 / Qt5 / GTK3 / GTK2 + 欧拉 `openEuler 24.03 LTS`）** 与 **macOS（Apple Silicon 与 Intel，原生 Cocoa）**——**4 行 CMake 接入**、**C++ 业务开发无需安装 Lazarus/FPC**，整个动态库通过通用 FPC RTTI 冻结在 **140 个正交 C ABI v1 符号**。
+轻量级、原生的 **C++ + `.lfm` 跨平台桌面 GUI 框架**（直接基于 **Lazarus LCL（`4.4` 基线；GTK3 为 `5.0 RC1`）/ FPC `3.2.2`**），支持 **Windows（Win64/Win32，MSVC 与 MinGW-w64）**、**Linux（`x86_64` 与 `ARM64`，Qt6 / Qt5 / GTK3 / GTK2 + 欧拉 `openEuler 24.03 LTS`）** 与 **macOS（Apple Silicon 与 Intel，原生 Cocoa）**——**4 行核心 CMake 指令接入**、**C++ 业务开发无需安装 Lazarus/FPC**，整个动态库通过通用 FPC RTTI 冻结在 **140 个正交 C ABI v1 符号**。许可协议：modified LGPL v2 + Lazarus 静态链接豁免（见 [LICENSE](LICENSE) 与 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)）。
 
 ## 跨平台真实渲染预览（同一份 C++ / `.lfm` 代码，零改动跨三端）
 
@@ -40,7 +40,7 @@ add_executable(myapp main.cpp)                    # Windows 隐藏控制台可�
 target_link_libraries(myapp PRIVATE lazcpp::sdk_import)
 # 四种接入模式任选其一（C++ 业务代码零改动）：
 # - lazcpp::sdk_import   : 导入库/直接链接动态库（默认，体积最小）
-# - lazcpp::sdk_static   : 原生真静态链接（零外置动态库、零运行期解压，适用于严格杀软与 macOS Hardened Runtime 环境）
+# - lazcpp::sdk_static   : 原生真静态链接（零外置 lazcpp 库、零运行期解压；Linux Qt 后端仍动态链接 libQt*Pas）
 # - lazcpp::sdk_embedded : 自包含单文件分发（内嵌压缩运行时，可搭配 MSVC /MT 或 MinGW -static）
 # - lazcpp::sdk          : 动态加载 lazcpp.dll / liblazcpp.so / liblazcpp.dylib（支持 UTF-8/中文路径）
 lazcpp_configure_app(myapp)
@@ -107,20 +107,22 @@ int main() {
 
 ## 核心特性
 
-- **140 个冻结 C ABI v1 符号与四档按需裁剪**：通过 FPC `TypInfo` 通用 RTTI 反射 + 单入口声明式方法分发，避免大量重复导出函数；四档构建（`minimal` / `-ScanDir` / `lcl-all` / `full`）实测体积为 Windows DLL **3.09–7.11 MB**、Linux `.so` **4.13–7.60 MB**（`x64`/`ARM64`，`GLIBC_2.34` 基线）、macOS Cocoa `.dylib` **3.45–5.16 MB**（`arm64`/`x64`）。详细体积表见 [构建与发布](doc/构建与发布.md)。
-- **强类型 C++11–C++23 SDK 与 `3rd-party/` 清单式插件**：手写核心头 `include/lazcpp.hpp` + 自动生成 `include/lazcpp_widgets.hpp`（**104 类：103 内置 + 1 插件、100 个 `enum class`、3,390 个 RTTI 属性/事件、52 个声明式方法**），并提供 `include/lazcpp/widgets/` 下 9 个分类头文件 + `enums.hpp` 加速单文件编译。第三方 Pascal LCL 控件只需放入 `3rd-party/<name>/` 并编写简短 `lazcpp_plugin.json` 即可自动接入（无需手写 C 导出，内置 `TLazLedGauge`）。
-- **纯文本 `.lfm` 人机共编与视觉自检**：人可用 Lazarus IDE 拖拽布局，AI 可直接编辑同一份纯文本 `.lfm`（无需重编 C++ 即可加载生效），配合 `scripts/lfm-inspect.ps1`（Windows）/ `scripts/lfm-inspect.sh`（Linux/macOS）完成逐标签页重叠/越界巡检与高 DPI PNG 截图。
+- **140 个冻结 C ABI v1 符号与四档按需裁剪**：通过 FPC `TypInfo` 通用 RTTI 反射 + 单入口声明式方法分发，避免大量重复导出函数；四档构建（`minimal` / `-ScanDir` / `lcl-all` / `full`）实测体积为 Windows DLL **3.09–7.11 MB**、Linux `.so` **4.13–9.80 MB**（`x64`/`ARM64`；`qt5`/`gtk2`/`gtk3` 为 `GLIBC_2.34` 基线，`qt6` 在 Ubuntu 24.04 构建）、macOS Cocoa `.dylib` **3.45–5.16 MB**（`arm64`/`x64`，`minimal`–`lcl-all`）。详细体积表见 [构建与发布](doc/构建与发布.md)。
+- **强类型 C++11–C++23 SDK 与 `3rd-party/` 清单式插件**：手写核心头 `include/lazcpp.hpp` + 自动生成 `include/lazcpp_widgets.hpp`（**104 类：103 内置 + 1 插件、100 个 `enum class`、3,390 个 RTTI 属性/事件、52 个展开后的声明式方法绑定（40 条原始声明，不含 `full`）**），并提供 `include/lazcpp/widgets/` 下 9 个分类头文件 + `enums.hpp` 加速单文件编译。第三方 Pascal LCL 控件只需放入 `3rd-party/<name>/` 并编写简短 `lazcpp_plugin.json` 即可自动接入（无需手写 C 导出，内置 `TLazLedGauge`）。开发期可选开启 `laz::Runtime::setErrorHandler(...)` / `LAZCPP_STRICT_RTTI` 捕获 RTTI 拼写与类型错误。
+- **纯文本 `.lfm` 人机共编与视觉自检**：人可用 Lazarus IDE 拖拽布局，AI 可直接编辑同一份纯文本 `.lfm`（无需重编 C++即可加载生效），配合 `scripts/lfm-inspect.ps1`（Windows）/ `scripts/lfm-inspect.sh`（Linux/macOS）完成逐标签页重叠/越界巡检与高 DPI PNG 截图。
 - **生命周期防护与独立验证套件（[`pivcc/lazcpp-lab`](https://github.com/pivcc/lazcpp-lab)）**：
   - 内置重入安全事件槽（压测门禁下无持续泄漏）、`AliveToken` + `postToUI` 跨线程投递、C++ 异常 FFI 防火墙与跨后端 `LC_NUMERIC=C` 保护。
-  - 在推送至 `main`/`master`/`v*` 标签、PR 与手动触发时由 **11 个公开 GitHub Actions 任务**（Win64/Win32 MSVC & MinGW-w64、Linux Qt5/Qt6/GTK3/GTK2 `x64`/`ARM64`、`openEuler 24.03 LTS`、macOS `arm64`/`x64`）与独立黑盒验证仓库 **[`pivcc/lazcpp-lab`](https://github.com/pivcc/lazcpp-lab)**（140/140 C ABI 覆盖门禁、103 类 RTTI 穷举、混沌模糊测试、ASan/UBSan、HiDPI、纯 Wayland Weston、ABI v1 向前兼容与长时 GDI/USER/FD/RSS 压测）联合校验。详细压测读数见 [Linux 跨平台实测与后端指南](doc/Linux跨平台实测与后端指南.md)。
+  - 在推送至 `main`/`master`/`v*` 标签、PR 与手动触发时由 **11 个 push/PR 构建/冒烟 CI 任务**（打 tag 时另加 `publish-release`，定时/手动触发另加 `windows-plugin-and-full-matrix`，共 13 个定义任务；`v1.5.0` 另新增 Linux Qt5 `full` 回归任务）与独立黑盒验证仓库 **[`pivcc/lazcpp-lab`](https://github.com/pivcc/lazcpp-lab)**（140/140 C ABI 覆盖门禁、103 类 RTTI 穷举、混沌模糊测试、ASan/UBSan/TSan、HiDPI、纯 Wayland Weston、ABI v1 向前兼容与长时 GDI/USER/FD/RSS 压测）联合校验。详细压测读数见 [Linux 跨平台实测与后端指南](doc/Linux跨平台实测与后端指南.md)。
 
 ## 分发模式选型与客观边界
 
 - **四种接入模式如何选择（`sdk_import` / `sdk_static` / `sdk_embedded` / `sdk`）**：
   - **`lazcpp::sdk_import`** *（默认模式）*：将 `lazcpp.dll` / `liblazcpp.so` / `liblazcpp.dylib` 与主程序同目录打包分发（Windows DLL 内置 PE `VERSIONINFO`），构建配置少，便于动态链接替换与合规。
   - **`lazcpp::sdk_static`** *（三端原生真静态链接：Windows Win64/Win32、Linux `x64`/`ARM64`、macOS `arm64`/`x64`）*：直接将 `lazcpp_static.lib` / `liblazcpp_static.a` 静态编入可执行程序，**零外置 `lazcpp` 动态库、零运行期临时目录解压**。Windows 上同一份 `x64` `.lib` 支持 MSVC（`/MT`、`/MTd`、`/MD`、`/MDd`）、`clang-cl` + `lld-link` 与 MinGW-w64（已剥离 `RT_VERSION`，避免与宿主资源冲突）；macOS 避免临时 `.dylib` 加载，适配 Hardened Runtime `.app` 签名（CMake 自动启用 `-Wl,-ld_classic`；`lazcpp` 主仓 CI 运行未签名 `static_smoke`，Hardened Runtime 签名由 `lazcpp-lab` 覆盖验证）。
-  - **`lazcpp::sdk_embedded`**：将压缩后的运行时（`.lib`/`.a` 约 **1.5–2.5 MB**）内嵌进单文件可执行程序，启动时 CRC32 校验原子展开（Linux 优先 `memfd_create` 内存加载，失败再回退磁盘缓存）。在受限目录环境中可通过环境变量 `LAZCPP_EMBED_CACHE_DIR` 指定缓存目录，或直接改用 `lazcpp::sdk_static` / `lazcpp::sdk_import`。
+  - **`lazcpp::sdk_embedded`**：将压缩后的运行时（`.lib`/`.a` 约 **1.08–2.54 MB**）内嵌进单文件可执行程序，启动时 CRC32 校验原子展开（Linux 优先 `memfd_create` 内存加载，失败再回退磁盘缓存）。在受限目录环境中可通过环境变量 `LAZCPP_EMBED_CACHE_DIR` 指定缓存目录，或直接改用 `lazcpp::sdk_static` / `lazcpp::sdk_import`。
   - **`lazcpp::sdk`**：运行期动态加载 `lazcpp.dll` / `liblazcpp.so` / `liblazcpp.dylib`（不绑导入库，支持 UTF-8/中文路径与显式指定库路径），适合插件宿主、按需延迟加载或动态库缺失时的优雅降级。
+- **图像头预检边界（`laz_image_load_file`）**：通过单次 `TFileStream` 按魔数（忽略伪造扩展名）校验文件大小（上限 128 MiB）、尺寸（上限 16384 px / 64 MP）及 BMP DIB 头 / `biClrUsed` / `INT32_MIN` 边界，当前覆盖 **BMP、PNG、GIF**。`.lfm` 内嵌图像（`Picture.Data`/`Glyph.Data`/`Icon.Data`/`ImageList`）与其他格式（JPEG/TIFF/ICO/PNM/XPM）暂未做尺寸预检；请勿加载不可信来源的 `.lfm` 文件。
+- **第三方许可告知**：见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)（列明 FPC、Lazarus LCL/可选包与 LGPL v3 `libQt5Pas`/`libQt6Pas` 在 `sdk_import`、`sdk_static` 及 `sdk_embedded` 下的合规差异；Linux Qt 下 `sdk_static` 仍动态链接 `libQt*Pas`）。
 - **C ABI 演进原则与客观边界**：
   - **老的不动、新的追加（Additive-only）**：v1.x 系列内保持现有 140 个 C ABI v1 导出签名、`LazVal`/`LazAbiInfo` 结构体布局与枚举值不变，使 `v1.1.0` 等既有二进制继续链接新版动态库。新控件/新能力优先走通用 RTTI 与 `laz_call_method`；未来确有刚需的强类型回调只做向后兼容追加。
   - **关于跨平台加固（FAQ）**：LCL 的稳定性口碑建立在「单一 Pascal `.exe` + Win32/GTK2 主力后端 + 编译期静态 `.lfm`」假设之上；`lazcpp` 将其封装为 C++ 库并横跨 6 套后端、外来 `std::thread`、`processMessages()` 轮询、动态主题与运行期 `.lfm` 解析后暴露的边界问题，会按发现逐项修复并沉淀为 `lazcpp` 与 `lazcpp-lab` 的回归测试。
@@ -134,7 +136,7 @@ int main() {
 |---|---|---|
 | [doc/架构设计.md](doc/架构设计.md) | [architecture.md](doc/en/architecture.md) | **核心规范**：5 层架构、ABI v1、通用 RTTI 引擎、重入安全事件槽、`AliveToken` 与 `.lfm` 直载 |
 | [doc/AI_GUIDE.md](doc/AI_GUIDE.md) | [AI_GUIDE.md](doc/en/AI_GUIDE.md) | 给 AI / Coding Agent 与 C++ 开发者的高密度速查手册（4 行 CMake、精准 API、`.lfm` 规范与视觉自检） |
-| [doc/选型与迁移.md](doc/选型与迁移.md) | [evaluation-and-migration.md](doc/en/evaluation-and-migration.md) | C++ 友好度客观评价、全部 119 个内置类与 3rd-party 清单、Qt/wxWidgets 逐项对标与迁移建议 |
+| [doc/选型与迁移.md](doc/选型与迁移.md) | [evaluation-and-migration.md](doc/en/evaluation-and-migration.md) | C++ 友好度客观评价、`lcl-all` 104 类（`full` 119 个内置类）与 3rd-party 清单、Qt/wxWidgets 对标与迁移建议 |
 | [doc/Linux跨平台实测与后端指南.md](doc/Linux跨平台实测与后端指南.md) | [linux-backends.md](doc/en/linux-backends.md) | **Linux 跨平台与多后端压测实测**：Qt6 / Qt5 / GTK3 / GTK2 对比、openEuler 与 Win11 压测报告与避坑清单 |
 | [doc/第三方控件接入.md](doc/第三方控件接入.md) | [third-party-controls.md](doc/en/third-party-controls.md) | `3rd-party/` 清单式插件接入规范、内置 `TLazLedGauge` 范例与开源控件集成 |
 | [doc/构建与发布.md](doc/构建与发布.md) | [build-and-release.md](doc/en/build-and-release.md) | Win64/Win32、Linux（x64/ARM64）与 macOS（ARM64/x64）构建、档位裁剪、`sdk_embedded` 与 CI 发布 |

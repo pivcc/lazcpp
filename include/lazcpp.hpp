@@ -138,6 +138,7 @@ struct RuntimeState {
     std::atomic<int64_t> activeCallbacks{0};
     std::unordered_map<std::string, void *> procCache;
     std::function<void(const std::exception &)> exceptionHandler;
+    std::function<void(int32_t, const std::string &)> errorHandler;
 
     static RuntimeState &get() {
         static RuntimeState st;
@@ -186,6 +187,22 @@ struct RuntimeState {
         if (handler) {
             try { handler(ex); } catch (...) {}
         }
+    }
+
+    void reportError(int32_t code, const std::string &context, const std::string &msg) {
+        if (code == LAZ_OK) return;
+        std::function<void(int32_t, const std::string &)> handler;
+        {
+            std::lock_guard<std::recursive_mutex> lock(mu);
+            handler = errorHandler;
+        }
+        std::string full = context + ": " + (msg.empty() ? "error code " + std::to_string(code) : msg);
+        if (handler) {
+            try { handler(code, full); } catch (...) {}
+        }
+#ifdef LAZCPP_STRICT_RTTI
+        throw std::runtime_error(full);
+#endif
     }
 };
 
@@ -488,6 +505,14 @@ public:
         st.exceptionHandler = std::move(fn);
     }
 
+    // B-05: Optional diagnostic hook invoked when RTTI property/method calls return non-LAZ_OK.
+    // Define LAZCPP_STRICT_RTTI to additionally throw std::runtime_error on RTTI/method failure.
+    static void setErrorHandler(std::function<void(int32_t, const std::string &)> fn) {
+        auto &st = detail::RuntimeState::get();
+        std::lock_guard<std::recursive_mutex> lock(st.mu);
+        st.errorHandler = std::move(fn);
+    }
+
     static bool isUIThread() { return LAZ_INVOKE0(laz_is_ui_thread) != 0; }
     static int64_t activeCallbackCount() noexcept {
         return detail::RuntimeState::get().activeCallbacks.load(std::memory_order_relaxed);
@@ -533,16 +558,28 @@ public:
 private:
     template <typename Fn>
     static void runOnUIImpl(Fn &&fn, std::true_type) {
+        using FnObj = typename std::remove_reference<Fn>::type;
         struct Ctx {
-            Fn *fn;
+            FnObj *fn;
+            std::atomic<int> ready{0};
+            std::atomic<int> done{0};
             std::exception_ptr ex;
+            explicit Ctx(FnObj *f) noexcept : fn(f), ex(nullptr) {}
             static void LAZ_CALL invoke(void *ud) {
                 auto *c = static_cast<Ctx *>(ud);
+                (void)c->ready.load(std::memory_order_acquire);
+                struct DoneGuard {
+                    std::atomic<int> &flag;
+                    explicit DoneGuard(std::atomic<int> &f) noexcept : flag(f) {}
+                    ~DoneGuard() noexcept { flag.store(1, std::memory_order_release); }
+                } guard{c->done};
                 try { (*(c->fn))(); } catch (...) { c->ex = std::current_exception(); }
             }
-        } ctx{&fn, nullptr};
+        } ctx(&fn);
+        ctx.ready.store(1, std::memory_order_release);
         int32_t rc = LAZ_INVOKE(laz_run_on_ui, &Ctx::invoke, &ctx);
-        if (ctx.ex) std::rethrow_exception(ctx.ex);
+        const bool didRun = (ctx.done.load(std::memory_order_acquire) != 0);
+        if (didRun && ctx.ex) std::rethrow_exception(ctx.ex);
         if (rc != LAZ_OK) {
             std::string msg = detail::copyStr(LAZ_INVOKE0(laz_last_error_message));
             throw std::runtime_error(msg.empty() ? "laz_run_on_ui failed" : msg);
@@ -552,17 +589,29 @@ private:
     template <typename Fn>
     static auto runOnUIImpl(Fn &&fn, std::false_type) -> decltype(fn()) {
         using Ret = decltype(fn());
+        using FnObj = typename std::remove_reference<Fn>::type;
         struct Ctx {
-            Fn *fn;
+            FnObj *fn;
             Ret value;
+            std::atomic<int> ready{0};
+            std::atomic<int> done{0};
             std::exception_ptr ex;
+            explicit Ctx(FnObj *f) : fn(f), value(), ex(nullptr) {}
             static void LAZ_CALL invoke(void *ud) {
                 auto *c = static_cast<Ctx *>(ud);
+                (void)c->ready.load(std::memory_order_acquire);
+                struct DoneGuard {
+                    std::atomic<int> &flag;
+                    explicit DoneGuard(std::atomic<int> &f) noexcept : flag(f) {}
+                    ~DoneGuard() noexcept { flag.store(1, std::memory_order_release); }
+                } guard{c->done};
                 try { c->value = (*(c->fn))(); } catch (...) { c->ex = std::current_exception(); }
             }
-        } ctx{&fn, Ret(), nullptr};
+        } ctx(&fn);
+        ctx.ready.store(1, std::memory_order_release);
         int32_t rc = LAZ_INVOKE(laz_run_on_ui, &Ctx::invoke, &ctx);
-        if (ctx.ex) std::rethrow_exception(ctx.ex);
+        const bool didRun = (ctx.done.load(std::memory_order_acquire) != 0);
+        if (didRun && ctx.ex) std::rethrow_exception(ctx.ex);
         if (rc != LAZ_OK) {
             std::string msg = detail::copyStr(LAZ_INVOKE0(laz_last_error_message));
             throw std::runtime_error(msg.empty() ? "laz_run_on_ui failed" : msg);
@@ -584,6 +633,7 @@ private:
         st.initialized = false;
         st.procCache.clear();
         st.exceptionHandler = nullptr;
+        st.errorHandler = nullptr;
         st.generation.fetch_add(1, std::memory_order_release);
 #ifdef _WIN32
         if (st.ownsModule && st.module) {
@@ -847,44 +897,69 @@ public:
     // Universal RTTI property access (supports dotted paths like "Font.Size", "BorderSpacing.Around")
     bool hasProp(const char *path) const { return LAZ_INVOKE(laz_prop_exists, h_, path) != 0; }
 
-    Derived &setInt(const char *path, int64_t v) { LAZ_INVOKE(laz_prop_set_int, h_, path, v); return self(); }
+    Derived &setInt(const char *path, int64_t v) {
+        int32_t rc = LAZ_INVOKE(laz_prop_set_int, h_, path, v);
+        if (rc != LAZ_OK) detail::RuntimeState::get().reportError(rc, path ? path : "", detail::copyStr(LAZ_INVOKE0(laz_last_error_message)));
+        return self();
+    }
     int64_t getInt(const char *path) const {
         int64_t out = 0;
-        LAZ_INVOKE(laz_prop_get_int, h_, path, &out);
+        int32_t rc = LAZ_INVOKE(laz_prop_get_int, h_, path, &out);
+        if (rc != LAZ_OK) detail::RuntimeState::get().reportError(rc, path ? path : "", detail::copyStr(LAZ_INVOKE0(laz_last_error_message)));
         return out;
     }
 
     Derived &setBool(const char *path, bool v) { return setInt(path, v ? 1 : 0); }
     bool getBool(const char *path) const { return getInt(path) != 0; }
 
-    Derived &setFloat(const char *path, double v) { LAZ_INVOKE(laz_prop_set_float, h_, path, v); return self(); }
+    Derived &setFloat(const char *path, double v) {
+        int32_t rc = LAZ_INVOKE(laz_prop_set_float, h_, path, v);
+        if (rc != LAZ_OK) detail::RuntimeState::get().reportError(rc, path ? path : "", detail::copyStr(LAZ_INVOKE0(laz_last_error_message)));
+        return self();
+    }
     double getFloat(const char *path) const {
         double out = 0.0;
-        LAZ_INVOKE(laz_prop_get_float, h_, path, &out);
+        int32_t rc = LAZ_INVOKE(laz_prop_get_float, h_, path, &out);
+        if (rc != LAZ_OK) detail::RuntimeState::get().reportError(rc, path ? path : "", detail::copyStr(LAZ_INVOKE0(laz_last_error_message)));
         return out;
     }
 
     Derived &setStr(const char *path, const std::string &v) {
-        LAZ_INVOKE(laz_prop_set_str, h_, path, v.c_str());
+        int32_t rc = LAZ_INVOKE(laz_prop_set_str, h_, path, v.c_str());
+        if (rc != LAZ_OK) detail::RuntimeState::get().reportError(rc, path ? path : "", detail::copyStr(LAZ_INVOKE0(laz_last_error_message)));
         return self();
     }
     std::string getStr(const char *path) const {
-        return detail::copyStr(LAZ_INVOKE(laz_prop_get_str, h_, path));
+        std::string res = detail::copyStr(LAZ_INVOKE(laz_prop_get_str, h_, path));
+        int32_t rc = LAZ_INVOKE0(laz_last_error_code);
+        if (rc != LAZ_OK) detail::RuntimeState::get().reportError(rc, path ? path : "", detail::copyStr(LAZ_INVOKE0(laz_last_error_message)));
+        return res;
     }
 
-    Derived &setObj(const char *path, LazHandle v) { LAZ_INVOKE(laz_prop_set_obj, h_, path, v); return self(); }
-    LazHandle getObj(const char *path) const { return LAZ_INVOKE(laz_prop_get_obj, h_, path); }
+    Derived &setObj(const char *path, LazHandle v) {
+        int32_t rc = LAZ_INVOKE(laz_prop_set_obj, h_, path, v);
+        if (rc != LAZ_OK) detail::RuntimeState::get().reportError(rc, path ? path : "", detail::copyStr(LAZ_INVOKE0(laz_last_error_message)));
+        return self();
+    }
+    LazHandle getObj(const char *path) const {
+        LazHandle res = LAZ_INVOKE(laz_prop_get_obj, h_, path);
+        int32_t rc = LAZ_INVOKE0(laz_last_error_code);
+        if (rc != LAZ_OK) detail::RuntimeState::get().reportError(rc, path ? path : "", detail::copyStr(LAZ_INVOKE0(laz_last_error_message)));
+        return res;
+    }
 
     // Declarative public method invocation (backed by spec/methods.json via laz_call_method)
     void callMethodVoid(const char *methodId, const LazVal *args = nullptr, int32_t argc = 0) const {
-        LAZ_INVOKE(laz_call_method, h_, methodId, args, argc, nullptr);
+        int32_t rc = LAZ_INVOKE(laz_call_method, h_, methodId, args, argc, nullptr);
+        if (rc != LAZ_OK) detail::RuntimeState::get().reportError(rc, methodId ? methodId : "", detail::copyStr(LAZ_INVOKE0(laz_last_error_message)));
     }
     int64_t callMethodInt(const char *methodId, const LazVal *args = nullptr, int32_t argc = 0) const {
         LazVal ret{};
-        if (LAZ_INVOKE(laz_call_method, h_, methodId, args, argc, &ret) == LAZ_OK &&
-            (ret.kind == LAZ_ARG_INT || ret.kind == LAZ_ARG_BOOL)) {
+        int32_t rc = LAZ_INVOKE(laz_call_method, h_, methodId, args, argc, &ret);
+        if (rc == LAZ_OK && (ret.kind == LAZ_ARG_INT || ret.kind == LAZ_ARG_BOOL)) {
             return ret.v.i;
         }
+        if (rc != LAZ_OK) detail::RuntimeState::get().reportError(rc, methodId ? methodId : "", detail::copyStr(LAZ_INVOKE0(laz_last_error_message)));
         return 0;
     }
     bool callMethodBool(const char *methodId, const LazVal *args = nullptr, int32_t argc = 0) const {
@@ -892,26 +967,31 @@ public:
     }
     double callMethodFloat(const char *methodId, const LazVal *args = nullptr, int32_t argc = 0) const {
         LazVal ret{};
-        if (LAZ_INVOKE(laz_call_method, h_, methodId, args, argc, &ret) == LAZ_OK) {
+        int32_t rc = LAZ_INVOKE(laz_call_method, h_, methodId, args, argc, &ret);
+        if (rc == LAZ_OK) {
             if (ret.kind == LAZ_ARG_FLOAT) return ret.v.f;
             if (ret.kind == LAZ_ARG_INT || ret.kind == LAZ_ARG_BOOL) return static_cast<double>(ret.v.i);
+        } else {
+            detail::RuntimeState::get().reportError(rc, methodId ? methodId : "", detail::copyStr(LAZ_INVOKE0(laz_last_error_message)));
         }
         return 0.0;
     }
     std::string callMethodStr(const char *methodId, const LazVal *args = nullptr, int32_t argc = 0) const {
         LazVal ret{};
-        if (LAZ_INVOKE(laz_call_method, h_, methodId, args, argc, &ret) == LAZ_OK &&
-            ret.kind == LAZ_ARG_STR) {
+        int32_t rc = LAZ_INVOKE(laz_call_method, h_, methodId, args, argc, &ret);
+        if (rc == LAZ_OK && ret.kind == LAZ_ARG_STR) {
             return detail::copyStr(ret.v.s);
         }
+        if (rc != LAZ_OK) detail::RuntimeState::get().reportError(rc, methodId ? methodId : "", detail::copyStr(LAZ_INVOKE0(laz_last_error_message)));
         return std::string();
     }
     LazHandle callMethodObj(const char *methodId, const LazVal *args = nullptr, int32_t argc = 0) const {
         LazVal ret{};
-        if (LAZ_INVOKE(laz_call_method, h_, methodId, args, argc, &ret) == LAZ_OK &&
-            ret.kind == LAZ_ARG_OBJ) {
+        int32_t rc = LAZ_INVOKE(laz_call_method, h_, methodId, args, argc, &ret);
+        if (rc == LAZ_OK && ret.kind == LAZ_ARG_OBJ) {
             return ret.v.obj;
         }
+        if (rc != LAZ_OK) detail::RuntimeState::get().reportError(rc, methodId ? methodId : "", detail::copyStr(LAZ_INVOKE0(laz_last_error_message)));
         return nullptr;
     }
 

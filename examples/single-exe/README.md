@@ -1,6 +1,6 @@
 # single-exe 示例（`lazcpp::sdk_embedded` 单文件分发）
 
-演示如何通过 **`lazcpp::sdk_embedded`** 将整个 GUI 运行时压缩静默内嵌进最终可执行文件，实现 **零外部 DLL / SO** 的单文件便携分发：
+演示如何通过 **`lazcpp::sdk_embedded`** 将整个 GUI 运行时压缩静默内嵌进最终可执行文件，实现 **零外置 DLL / SO / dylib** 的单文件便携分发：
 
 - **Windows（默认开启 `/MT` 静态 CRT）**：产出约 **~2.0 MB** 的纯单文件 `.exe`（同时无需 `lazcpp.dll` 与 `vcruntime140.dll`），首次运行自动原子解包至 `%LOCALAPPDATA%\lazcpp-cache\<hash>\` 并做 CRC32 校验，后续运行直接复用缓存；
 - **Linux（Qt6 / Qt5 / GTK3 / GTK2）**：`Qt5`/`Qt6` 内置 `libQt5Pas.so.1` / `libQt6Pas.so.6` 后单文件可执行程序约 **~2.7 MB**（`GTK2`/`GTK3` 零 QtPas，`.a` 为 `1.89–1.94 MB`，体积更小），运行期优先使用 Linux `memfd_create` 纯内存零落盘加载，受限环境自动降级至 `$XDG_CACHE_HOME/lazcpp/<tag>/`；

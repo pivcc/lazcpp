@@ -37,7 +37,7 @@ function laz_export_rtti_json: PChar; LAZ_CALL;
 implementation
 
 uses
-  fgl{$IFDEF MSWINDOWS}, Windows, Win32Proc{$ENDIF};
+  fgl{$IFDEF MSWINDOWS}, Windows, Win32Proc{$ENDIF}{$IFDEF LCLGTK3}, LCLVersion{$ENDIF};
 
 type
   TClassMap = specialize TFPGMap<string, TComponentClass>;
@@ -537,10 +537,14 @@ begin
       try
         Reader.ReadRootComponent(ARoot);
         {$IFDEF LCLGTK3}{$IFDEF LAZ_FEAT_EXT}
+        {$IF lcl_major < 5}
+        // Workaround for Lazarus 4.x GTK3 TGtk3SpinEdit.CreateWidget casting
+        // TCustomFloatSpinEdit to TCustomSpinEdit (Round(Increment) = 0 -> GTK3 segfault).
         for I := 0 to ARoot.ComponentCount - 1 do
           if (ARoot.Components[I] is TCustomFloatSpinEdit) and
              (Abs(TCustomFloatSpinEdit(ARoot.Components[I]).Increment) < 1.0) then
             TCustomFloatSpinEdit(ARoot.Components[I]).Increment := 1.0;
+        {$ENDIF}
         {$ENDIF}{$ENDIF}
         NotifyGlobalLoading;
       finally

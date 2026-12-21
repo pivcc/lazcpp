@@ -3,7 +3,7 @@
 
 // ============================================================================
 // AUTO-GENERATED umbrella header by scripts/gen-widgets.ps1.
-// Built-in LCL classes covered: 104, strongly-typed enums: 100 (C ABI v1).
+// Classes covered (built-in + enabled plugins): 104, strongly-typed enums: 100 (C ABI v1).
 // For faster single-TU builds, include only the category headers you need under
 // include/lazcpp/widgets/ (e.g. dialogs.hpp, grids.hpp, shell.hpp, lazctrls.hpp).
 // DO NOT EDIT BY HAND — regenerate with: pwsh -File scripts/gen-widgets.ps1

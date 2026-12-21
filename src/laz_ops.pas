@@ -1931,9 +1931,221 @@ begin
   Bmp.Free;
 end;
 
+const
+  LAZ_MAX_IMAGE_FILE_BYTES = Int64(128) * 1024 * 1024;
+  LAZ_MAX_IMAGE_DIM        = 16384;
+  LAZ_MAX_IMAGE_PIXELS     = Int64(64) * 1024 * 1024;
+
+function ReadLE16(const Buf: array of Byte; Offset: Integer): Word; inline;
+begin
+  Result := Word(Buf[Offset]) or (Word(Buf[Offset + 1]) shl 8);
+end;
+
+function ReadLE32(const Buf: array of Byte; Offset: Integer): LongWord; inline;
+begin
+  Result := LongWord(Buf[Offset]) or
+            (LongWord(Buf[Offset + 1]) shl 8) or
+            (LongWord(Buf[Offset + 2]) shl 16) or
+            (LongWord(Buf[Offset + 3]) shl 24);
+end;
+
+function ReadBE32(const Buf: array of Byte; Offset: Integer): LongWord; inline;
+begin
+  Result := (LongWord(Buf[Offset]) shl 24) or
+            (LongWord(Buf[Offset + 1]) shl 16) or
+            (LongWord(Buf[Offset + 2]) shl 8) or
+            LongWord(Buf[Offset + 3]);
+end;
+
+function LazValidateImageStream(S: TStream; out ErrMsg: string): Boolean;
+var
+  Hdr: array[0..127] of Byte;
+  N: Integer;
+  FileSize, AbsH, MaxPal: Int64;
+  BfOffBits, BiSize, Compression, ClrUsed, PW, PH: LongWord;
+  RawW, RawH: LongInt;
+  Planes, BitCount, CoreW, CoreH: Word;
+begin
+  Result := False;
+  ErrMsg := '';
+  if S = nil then
+  begin
+    ErrMsg := 'null stream';
+    Exit;
+  end;
+  FileSize := S.Size;
+  if FileSize <= 0 then
+  begin
+    ErrMsg := 'empty image file';
+    Exit;
+  end;
+  if FileSize > LAZ_MAX_IMAGE_FILE_BYTES then
+  begin
+    ErrMsg := 'image file exceeds 128 MiB limit';
+    Exit;
+  end;
+  FillChar(Hdr, SizeOf(Hdr), 0);
+  S.Position := 0;
+  N := S.Read(Hdr[0], SizeOf(Hdr));
+  S.Position := 0;
+
+  // Dispatch strictly by magic bytes (ignore spoofed file extensions).
+  if (N >= 2) and (Hdr[0] = Ord('B')) and (Hdr[1] = Ord('M')) then
+  begin
+    if (N < 26) or (FileSize < 26) then
+    begin
+      ErrMsg := 'truncated BMP header';
+      Exit;
+    end;
+    BfOffBits := ReadLE32(Hdr, 10);
+    BiSize := ReadLE32(Hdr, 14);
+    if (BfOffBits > 0) and (Int64(BfOffBits) > FileSize) then
+    begin
+      ErrMsg := 'BMP pixel offset exceeds file size';
+      Exit;
+    end;
+    if BiSize = 12 then
+    begin
+      // OS/2 v1 BITMAPCOREHEADER
+      CoreW := ReadLE16(Hdr, 18);
+      CoreH := ReadLE16(Hdr, 20);
+      Planes := ReadLE16(Hdr, 22);
+      BitCount := ReadLE16(Hdr, 24);
+      if (CoreW = 0) or (CoreH = 0) or
+         (CoreW > LAZ_MAX_IMAGE_DIM) or (CoreH > LAZ_MAX_IMAGE_DIM) or
+         (Int64(CoreW) * Int64(CoreH) > LAZ_MAX_IMAGE_PIXELS) then
+      begin
+        ErrMsg := 'BMP dimensions out of allowed range';
+        Exit;
+      end;
+      if (Planes <> 1) or not (BitCount in [1, 4, 8, 24]) then
+      begin
+        ErrMsg := 'unsupported BMP core format';
+        Exit;
+      end;
+    end
+    else if (BiSize = 40) or (BiSize = 52) or (BiSize = 56) or
+            (BiSize = 64) or (BiSize = 108) or (BiSize = 124) then
+    begin
+      if (N < 54) or (FileSize < 14 + Int64(BiSize)) then
+      begin
+        ErrMsg := 'truncated BMP info header';
+        Exit;
+      end;
+      RawW := LongInt(ReadLE32(Hdr, 18));
+      RawH := LongInt(ReadLE32(Hdr, 22));
+      Planes := ReadLE16(Hdr, 26);
+      BitCount := ReadLE16(Hdr, 28);
+      Compression := ReadLE32(Hdr, 30);
+      ClrUsed := ReadLE32(Hdr, 46);
+      // Guard INT32_MIN before negating top-down biHeight (TLazReaderDIB: -H overflow).
+      if (RawW <= 0) or (RawH = 0) or (RawH = Low(LongInt)) then
+      begin
+        ErrMsg := 'invalid BMP dimensions';
+        Exit;
+      end;
+      AbsH := Abs(Int64(RawH));
+      if (Int64(RawW) > LAZ_MAX_IMAGE_DIM) or (AbsH > LAZ_MAX_IMAGE_DIM) or
+         (Int64(RawW) * AbsH > LAZ_MAX_IMAGE_PIXELS) then
+      begin
+        ErrMsg := 'BMP dimensions exceed safety limit';
+        Exit;
+      end;
+      if (Planes <> 1) or not (BitCount in [1, 4, 8, 16, 24, 32]) then
+      begin
+        ErrMsg := 'unsupported BMP bit depth or planes';
+        Exit;
+      end;
+      // Match TLazReaderDIB supported compressions; reject BI_JPEG(4->only BCA_RLE24)/BI_PNG(5)/Huffman.
+      if not (Compression in [0, 1, 2, 3]) then
+      begin
+        ErrMsg := 'unsupported BMP compression';
+        Exit;
+      end;
+      if (Compression = 3) and not (BitCount in [16, 32]) then
+      begin
+        ErrMsg := 'unsupported BMP bitfields bit depth';
+        Exit;
+      end;
+      if (Compression = 1) and (BitCount <> 8) then
+      begin
+        ErrMsg := 'invalid BMP RLE8 bit depth';
+        Exit;
+      end;
+      if (Compression = 2) and (BitCount <> 4) then
+      begin
+        ErrMsg := 'invalid BMP RLE4 bit depth';
+        Exit;
+      end;
+      // Guard TLazReaderDIB FDibInfo.PaletteCount: Word (32->16 truncation) and palette overrun.
+      if ClrUsed > 65535 then
+      begin
+        ErrMsg := 'BMP color table count out of range';
+        Exit;
+      end;
+      if ClrUsed > 0 then
+      begin
+        if BitCount <= 8 then
+        begin
+          MaxPal := Int64(1) shl BitCount;
+          if Int64(ClrUsed) > MaxPal then
+          begin
+            ErrMsg := 'BMP biClrUsed exceeds bit depth palette size';
+            Exit;
+          end;
+        end;
+        if 14 + Int64(BiSize) + Int64(ClrUsed) * 4 > FileSize then
+        begin
+          ErrMsg := 'BMP palette extends past end of file';
+          Exit;
+        end;
+      end;
+    end
+    else
+    begin
+      ErrMsg := 'unsupported BMP DIB header size';
+      Exit;
+    end;
+  end
+  else if (N >= 24) and
+          (Hdr[0] = $89) and (Hdr[1] = $50) and (Hdr[2] = $4E) and (Hdr[3] = $47) and
+          (Hdr[4] = $0D) and (Hdr[5] = $0A) and (Hdr[6] = $1A) and (Hdr[7] = $0A) and
+          (Hdr[12] = Ord('I')) and (Hdr[13] = Ord('H')) and (Hdr[14] = Ord('D')) and (Hdr[15] = Ord('R')) then
+  begin
+    PW := ReadBE32(Hdr, 16);
+    PH := ReadBE32(Hdr, 20);
+    if (PW = 0) or (PH = 0) or
+       (PW > LAZ_MAX_IMAGE_DIM) or (PH > LAZ_MAX_IMAGE_DIM) or
+       (Int64(PW) * Int64(PH) > LAZ_MAX_IMAGE_PIXELS) then
+    begin
+      ErrMsg := 'PNG dimensions exceed safety limit';
+      Exit;
+    end;
+  end
+  else if (N >= 10) and
+          (Hdr[0] = Ord('G')) and (Hdr[1] = Ord('I')) and (Hdr[2] = Ord('F')) and
+          (Hdr[3] = Ord('8')) and ((Hdr[4] = Ord('7')) or (Hdr[4] = Ord('9'))) and
+          (Hdr[5] = Ord('a')) then
+  begin
+    CoreW := ReadLE16(Hdr, 6);
+    CoreH := ReadLE16(Hdr, 8);
+    if (CoreW = 0) or (CoreH = 0) or
+       (CoreW > LAZ_MAX_IMAGE_DIM) or (CoreH > LAZ_MAX_IMAGE_DIM) or
+       (Int64(CoreW) * Int64(CoreH) > LAZ_MAX_IMAGE_PIXELS) then
+    begin
+      ErrMsg := 'GIF dimensions exceed safety limit';
+      Exit;
+    end;
+  end;
+
+  Result := True;
+end;
+
 function laz_image_load_file(ImgObj: TLazHandle; FilePath: PChar): Int32; LAZ_CALL;
 var
   Pic: TPicture;
+  FS: TFileStream;
+  ErrMsg: string;
 begin
   LazClearError;
   if (ImgObj = nil) or (FilePath = nil) or not (TObject(ImgObj) is TImage) then
@@ -1942,8 +2154,19 @@ begin
     Exit(LAZ_ERR_INVALID);
   end;
   try
-    Pic := TImage(ImgObj).Picture;
-    Pic.LoadFromFile(string(FilePath));
+    // Single-handle open (matches TPicture.LoadFromFile sharing mode) to avoid TOCTOU.
+    FS := TFileStream.Create(string(FilePath), fmOpenRead or fmShareDenyWrite);
+    try
+      if not LazValidateImageStream(FS, ErrMsg) then
+      begin
+        LazSetError(LAZ_ERR_INVALID, 'laz_image_load_file: ' + ErrMsg);
+        Exit(LAZ_ERR_INVALID);
+      end;
+      Pic := TImage(ImgObj).Picture;
+      Pic.LoadFromStream(FS);
+    finally
+      FS.Free;
+    end;
     // LAB-11: TPicture.LoadFromFile clears Picture.Graphic without raising on 0-byte files.
     if (Pic.Graphic = nil) or (Pic.Width <= 0) or (Pic.Height <= 0) then
     begin
