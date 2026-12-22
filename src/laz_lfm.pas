@@ -37,7 +37,7 @@ function laz_export_rtti_json: PChar; LAZ_CALL;
 implementation
 
 uses
-  fgl{$IFDEF MSWINDOWS}, Windows, Win32Proc{$ENDIF}{$IFDEF LCLGTK3}, LCLVersion{$ENDIF};
+  fgl, ImgList, laz_ops{$IFDEF MSWINDOWS}, Windows, Win32Proc{$ENDIF}{$IFDEF LCLGTK3}, LCLVersion{$ENDIF};
 
 type
   TClassMap = specialize TFPGMap<string, TComponentClass>;
@@ -440,9 +440,1522 @@ begin
   end;
 end;
 
+function LazValidateTPF0BinaryProp(const AObjClassName, APropName: string;
+  AData: TMemoryStream; out AErrMsg: string): Boolean;
+const
+  MAX_BIN_PROP_BYTES = Int64(128) * 1024 * 1024;
+  MAX_IMGLIST_DIM    = 4096;
+  MAX_IMGLIST_COUNT  = 16384;
+  MAX_IMGLIST_BYTES  = Int64(64) * 1024 * 1024;
+  MAX_IMGLIST_RES    = 64;
+  MAX_TREE_NODES     = 100000;
+  MAX_TREE_DEPTH     = 256;
+  MAX_LIST_ITEMS     = 100000;
+  MAX_LIST_SUBITEMS  = 10000;
+  MAX_CHECKS_COUNT   = 1000000;
+  DELPHI_NODE_DATA_INFO_SIZE = 30;
+  LCL_TREE_STREAM_ID = -7;
+
+  function ReadBufLE16(const B: array of Byte; Off: Integer): Word; inline;
+  begin
+    Result := Word(B[Off]) or (Word(B[Off + 1]) shl 8);
+  end;
+
+  function ReadBufLE32(const B: array of Byte; Off: Integer): LongWord; inline;
+  begin
+    Result := LongWord(B[Off]) or
+              (LongWord(B[Off + 1]) shl 8) or
+              (LongWord(B[Off + 2]) shl 16) or
+              (LongWord(B[Off + 3]) shl 24);
+  end;
+
+  function ReadBufLE64(const B: array of Byte; Off: Integer): Int64; inline;
+  begin
+    Result := Int64(ReadBufLE32(B, Off)) or (Int64(ReadBufLE32(B, Off + 4)) shl 32);
+  end;
+
+  function ReadExact(S: TStream; var Buf; Count: Int64): Boolean;
+  begin
+    Result := (Count >= 0) and (Count <= High(LongInt)) and (S.Position >= 0) and
+              (S.Size - S.Position >= Count) and
+              ((Count = 0) or (S.Read(Buf, Integer(Count)) = Count));
+  end;
+
+  function ReadSlice(Src: TStream; Offset, Len: Int64; out Slice: TMemoryStream): Boolean;
+  begin
+    Slice := nil;
+    if (Offset < 0) or (Len < 0) or (Len > MAX_BIN_PROP_BYTES) or
+       (Offset > Src.Size) or (Len > Src.Size - Offset) then
+      Exit(False);
+    Slice := TMemoryStream.Create;
+    try
+      if Len > 0 then
+      begin
+        Src.Position := Offset;
+        Slice.CopyFrom(Src, Len);
+        Slice.Position := 0;
+      end;
+      Result := True;
+    except
+      Slice.Free;
+      Slice := nil;
+      raise;
+    end;
+  end;
+
+  function ValidatePictureData(S: TStream): Boolean;
+  var
+    NameLen: Byte;
+    GName: ShortString;
+    Prefix: array[0..3] of Byte;
+    ItemLen: LongWord;
+    BodyStart: Int64;
+    Sub: TMemoryStream;
+  begin
+    Result := False;
+    if S.Size = 0 then
+      Exit(True);
+    S.Position := 0;
+    if not ReadExact(S, NameLen, 1) then
+    begin
+      AErrMsg := 'truncated Picture.Data class name';
+      Exit;
+    end;
+    SetLength(GName, NameLen);
+    if (NameLen > 0) and not ReadExact(S, GName[1], NameLen) then
+    begin
+      AErrMsg := 'truncated Picture.Data class name body';
+      Exit;
+    end;
+    BodyStart := S.Position;
+    if SameText(string(GName), 'TIcnsIcon') then
+    begin
+      if not ReadSlice(S, BodyStart, S.Size - BodyStart, Sub) then
+      begin
+        AErrMsg := 'invalid ICNS Picture.Data slice';
+        Exit;
+      end;
+      try
+        Result := LazValidateIcnsStream(Sub, AErrMsg);
+      finally
+        Sub.Free;
+      end;
+      Exit;
+    end;
+    if S.Size - BodyStart >= 4 then
+    begin
+      S.Position := BodyStart;
+      if not ReadExact(S, Prefix[0], 4) then
+      begin
+        AErrMsg := 'truncated Picture.Data size prefix';
+        Exit;
+      end;
+      ItemLen := ReadBufLE32(Prefix, 0);
+      if (S.Size - S.Position = Int64(ItemLen)) then
+      begin
+        if ItemLen = 0 then
+          Exit(True);
+        if not ReadSlice(S, S.Position, Int64(ItemLen), Sub) then
+        begin
+          AErrMsg := 'Picture.Data size prefix out of range';
+          Exit;
+        end;
+        try
+          Result := LazValidateImageStream(Sub, AErrMsg);
+        finally
+          Sub.Free;
+        end;
+        Exit;
+      end;
+      // TPicture.ReadData tries FindByStreamFormat at BodyStart, and if nil,
+      // skips 4 bytes (size prefix) and retries. Validate both offsets so a
+      // mismatching 4-byte prefix cannot bypass image validation.
+      if not ReadSlice(S, BodyStart, S.Size - BodyStart, Sub) then
+      begin
+        AErrMsg := 'invalid Picture.Data payload';
+        Exit;
+      end;
+      try
+        if not LazValidateImageStream(Sub, AErrMsg) then
+          Exit;
+      finally
+        Sub.Free;
+      end;
+      if S.Size - (BodyStart + 4) > 0 then
+      begin
+        if not ReadSlice(S, BodyStart + 4, S.Size - (BodyStart + 4), Sub) then
+        begin
+          AErrMsg := 'invalid Picture.Data skipped payload';
+          Exit;
+        end;
+        try
+          if not LazValidateImageStream(Sub, AErrMsg) then
+            Exit;
+        finally
+          Sub.Free;
+        end;
+      end;
+      Result := True;
+      Exit;
+    end;
+    if S.Size - BodyStart = 0 then
+      Exit(True);
+    if not ReadSlice(S, BodyStart, S.Size - BodyStart, Sub) then
+    begin
+      AErrMsg := 'invalid Picture.Data payload';
+      Exit;
+    end;
+    try
+      Result := LazValidateImageStream(Sub, AErrMsg);
+    finally
+      Sub.Free;
+    end;
+  end;
+
+  function ValidateRasterData(S: TStream): Boolean;
+  var
+    Prefix: array[0..3] of Byte;
+    ItemLen: LongWord;
+    Sub: TMemoryStream;
+  begin
+    Result := False;
+    if S.Size = 0 then
+      Exit(True);
+    S.Position := 0;
+    if S.Size >= 4 then
+    begin
+      if not ReadExact(S, Prefix[0], 4) then
+      begin
+        AErrMsg := 'truncated graphic Data header';
+        Exit;
+      end;
+      ItemLen := ReadBufLE32(Prefix, 0);
+      if S.Size - S.Position = Int64(ItemLen) then
+      begin
+        if ItemLen = 0 then
+          Exit(True);
+        if not ReadSlice(S, S.Position, Int64(ItemLen), Sub) then
+        begin
+          AErrMsg := 'graphic Data size out of range';
+          Exit;
+        end;
+        try
+          Result := LazValidateImageStream(Sub, AErrMsg);
+        finally
+          Sub.Free;
+        end;
+        Exit;
+      end;
+      // Validate both raw stream (offset 0) and after skipping 4-byte size prefix.
+      if not LazValidateImageStream(S, AErrMsg) then
+        Exit;
+      if S.Size > 4 then
+      begin
+        if not ReadSlice(S, 4, S.Size - 4, Sub) then
+        begin
+          AErrMsg := 'invalid graphic Data skipped payload';
+          Exit;
+        end;
+        try
+          if not LazValidateImageStream(Sub, AErrMsg) then
+            Exit;
+        finally
+          Sub.Free;
+        end;
+      end;
+      Result := True;
+      Exit;
+    end;
+    Result := LazValidateImageStream(S, AErrMsg);
+  end;
+
+  function ValidateBmpAt(S: TStream; StartOff: Int64; RequireExactSize: Boolean; out NextOff: Int64): Boolean;
+  var
+    BmpHdr: array[0..13] of Byte;
+    BfSize: LongWord;
+    SliceLen: Int64;
+    Sub: TMemoryStream;
+  begin
+    Result := False;
+    NextOff := StartOff;
+    if S.Size - StartOff < 26 then
+    begin
+      AErrMsg := 'truncated BMP inside ImageList';
+      Exit;
+    end;
+    S.Position := StartOff;
+    if not ReadExact(S, BmpHdr[0], 14) then
+    begin
+      AErrMsg := 'short read on BMP inside ImageList';
+      Exit;
+    end;
+    if (BmpHdr[0] <> Ord('B')) or (BmpHdr[1] <> Ord('M')) then
+    begin
+      AErrMsg := 'expected BMP signature inside ImageList';
+      Exit;
+    end;
+    BfSize := ReadBufLE32(BmpHdr, 2);
+    if RequireExactSize then
+    begin
+      if (BfSize < 26) or (Int64(BfSize) > S.Size - StartOff) then
+      begin
+        AErrMsg := 'invalid BMP bfSize inside ImageList';
+        Exit;
+      end;
+      SliceLen := Int64(BfSize);
+    end
+    else if (BfSize >= 26) and (Int64(BfSize) <= S.Size - StartOff) then
+      SliceLen := Int64(BfSize)
+    else
+      SliceLen := S.Size - StartOff;
+    if not ReadSlice(S, StartOff, SliceLen, Sub) then
+    begin
+      AErrMsg := 'invalid BMP slice inside ImageList';
+      Exit;
+    end;
+    try
+      Result := LazValidateImageStream(Sub, AErrMsg);
+    finally
+      Sub.Free;
+    end;
+    NextOff := StartOff + SliceLen;
+  end;
+
+  function ValidateLaz3Or4At(S: TStream): Boolean;
+  var
+    Sig: array[0..1] of Byte;
+    Hdr12: array[0..11] of Byte;
+    Comp8: array[0..7] of Byte;
+    Cnt, W, H: LongWord;
+    UncompBytes, CompSize: Int64;
+    IsLaz4: Boolean;
+  begin
+    Result := False;
+    if not ReadExact(S, Sig[0], 2) then
+    begin
+      AErrMsg := 'truncated ImageList signature';
+      Exit;
+    end;
+    IsLaz4 := (Sig[0] = Ord('L')) and (Sig[1] = Ord('z'));
+    if not IsLaz4 and not ((Sig[0] = Ord('L')) and (Sig[1] = Ord('i'))) then
+    begin
+      AErrMsg := 'unexpected ImageList resolution signature';
+      Exit;
+    end;
+    if not ReadExact(S, Hdr12[0], 12) then
+    begin
+      AErrMsg := 'truncated ImageList header';
+      Exit;
+    end;
+    Cnt := ReadBufLE32(Hdr12, 0);
+    W := ReadBufLE32(Hdr12, 4);
+    H := ReadBufLE32(Hdr12, 8);
+    if (Cnt > MAX_IMGLIST_COUNT) or (W > MAX_IMGLIST_DIM) or (H > MAX_IMGLIST_DIM) then
+    begin
+      AErrMsg := 'ImageList dimensions or count exceed limit';
+      Exit;
+    end;
+    if Cnt > 0 then
+    begin
+      if (W = 0) or (H = 0) then
+      begin
+        AErrMsg := 'ImageList has zero width or height';
+        Exit;
+      end;
+      UncompBytes := Int64(Cnt) * Int64(W);
+      if UncompBytes > MAX_IMGLIST_BYTES div Int64(H) then
+      begin
+        AErrMsg := 'ImageList uncompressed size exceeds limit';
+        Exit;
+      end;
+      UncompBytes := UncompBytes * Int64(H);
+      if UncompBytes > MAX_IMGLIST_BYTES div 4 then
+      begin
+        AErrMsg := 'ImageList RGBA buffer exceeds limit';
+        Exit;
+      end;
+      UncompBytes := UncompBytes * 4;
+    end
+    else
+      UncompBytes := 0;
+
+    if not IsLaz4 then
+    begin
+      if (UncompBytes > S.Size - S.Position) then
+      begin
+        AErrMsg := 'ImageList LAZ3 payload truncated';
+        Exit;
+      end;
+      S.Position := S.Position + UncompBytes;
+    end
+    else
+    begin
+      if Cnt = 0 then
+        Exit(True);
+      if not ReadExact(S, Comp8[0], 8) then
+      begin
+        AErrMsg := 'truncated ImageList LAZ4 compressed size';
+        Exit;
+      end;
+      CompSize := ReadBufLE64(Comp8, 0);
+      if (CompSize <= 0) or (CompSize > S.Size - S.Position) then
+      begin
+        AErrMsg := 'ImageList LAZ4 compressed size out of range';
+        Exit;
+      end;
+      // Guard excessive expansion (> 1 MiB must stay within 256x compressed size).
+      if (UncompBytes > 1024 * 1024) and (UncompBytes > CompSize * 256) then
+      begin
+        AErrMsg := 'ImageList LAZ4 expansion ratio exceeds limit';
+        Exit;
+      end;
+      S.Position := S.Position + CompSize;
+    end;
+    Result := True;
+  end;
+
+  function ValidateImageListBitmap(S: TStream): Boolean;
+  var
+    Sig: array[0..1] of Byte;
+    Hdr26: array[0..25] of Byte;
+    CntW, W16, H16, Flags16: Word;
+    Cnt32, W32, H32, ItemSize: LongWord;
+    ItemSig: array[0..1] of Byte;
+    D2Size, D2Count: LongInt;
+    I: Integer;
+    ItemStart, NextOff: Int64;
+    HasMask: Boolean;
+    Sub: TMemoryStream;
+  begin
+    Result := False;
+    if S.Size = 0 then
+      Exit(True);
+    S.Position := 0;
+    if S.Size < 2 then
+    begin
+      AErrMsg := 'truncated ImageList.Bitmap stream';
+      Exit;
+    end;
+    if not ReadExact(S, Sig[0], 2) then
+    begin
+      AErrMsg := 'truncated ImageList.Bitmap signature';
+      Exit;
+    end;
+
+    if ((Sig[0] = Ord('L')) and (Sig[1] = Ord('i'))) or
+       ((Sig[0] = Ord('L')) and (Sig[1] = Ord('z'))) then
+    begin
+      S.Position := 0;
+      Result := ValidateLaz3Or4At(S);
+      Exit;
+    end;
+
+    if (Sig[0] = Ord('l')) and (Sig[1] = Ord('i')) then
+    begin
+      // SIG_LAZ2
+      if not ReadExact(S, Hdr26[0], 12) then
+      begin
+        AErrMsg := 'truncated ImageList LAZ2 header';
+        Exit;
+      end;
+      Cnt32 := ReadBufLE32(Hdr26, 0);
+      W32 := ReadBufLE32(Hdr26, 4);
+      H32 := ReadBufLE32(Hdr26, 8);
+      if (Cnt32 > MAX_IMGLIST_COUNT) or (W32 > MAX_IMGLIST_DIM) or (H32 > MAX_IMGLIST_DIM) or
+         ((Cnt32 > 0) and ((W32 = 0) or (H32 = 0))) then
+      begin
+        AErrMsg := 'ImageList LAZ2 dimensions or count exceed limit';
+        Exit;
+      end;
+      for I := 0 to Integer(Cnt32) - 1 do
+      begin
+        if not ReadExact(S, Hdr26[0], 4) then
+        begin
+          AErrMsg := 'truncated ImageList LAZ2 item size';
+          Exit;
+        end;
+        ItemSize := ReadBufLE32(Hdr26, 0);
+        // Guard TCustomImageListResolution.DoReadLaz2 nil bmp dereference (Size <= 2).
+        if (ItemSize <= 2) or (Int64(ItemSize) > S.Size - S.Position) then
+        begin
+          AErrMsg := 'invalid ImageList LAZ2 item size';
+          Exit;
+        end;
+        ItemStart := S.Position;
+        if not ReadExact(S, ItemSig[0], 2) then
+        begin
+          AErrMsg := 'truncated ImageList LAZ2 item signature';
+          Exit;
+        end;
+        if ((ItemSig[0] = Ord('B')) and (ItemSig[1] = Ord('M'))) or
+           ((ItemSig[0] = 137) and (ItemSig[1] = Ord('P'))) then
+        begin
+          if not ReadSlice(S, ItemStart, Int64(ItemSize), Sub) then
+          begin
+            AErrMsg := 'invalid ImageList LAZ2 item slice';
+            Exit;
+          end;
+          try
+            if not LazValidateImageStream(Sub, AErrMsg) then
+              Exit;
+          finally
+            Sub.Free;
+          end;
+        end
+        else if not ((ItemSig[0] = Ord('/')) and (ItemSig[1] = Ord('*'))) then
+        begin
+          AErrMsg := 'unsupported ImageList LAZ2 item format';
+          Exit;
+        end;
+        S.Position := ItemStart + Int64(ItemSize);
+      end;
+      Result := True;
+      Exit;
+    end;
+
+    if (Sig[0] = 1) and (Sig[1] = 0) then
+    begin
+      // SIG_LAZ1
+      if not ReadExact(S, Hdr26[0], 2) then
+      begin
+        AErrMsg := 'truncated ImageList LAZ1 count';
+        Exit;
+      end;
+      CntW := ReadBufLE16(Hdr26, 0);
+      if CntW > MAX_IMGLIST_COUNT then
+      begin
+        AErrMsg := 'ImageList LAZ1 count exceeds limit';
+        Exit;
+      end;
+      for I := 0 to Integer(CntW) - 1 do
+      begin
+        if not ReadExact(S, Hdr26[0], 4) then
+        begin
+          AErrMsg := 'truncated ImageList LAZ1 item size';
+          Exit;
+        end;
+        ItemSize := ReadBufLE32(Hdr26, 0);
+        if (Int64(ItemSize) < 2) or (Int64(ItemSize) > S.Size - S.Position) then
+        begin
+          AErrMsg := 'invalid ImageList LAZ1 item size';
+          Exit;
+        end;
+        ItemStart := S.Position;
+        if not ReadSlice(S, ItemStart, Int64(ItemSize), Sub) then
+        begin
+          AErrMsg := 'invalid ImageList LAZ1 item slice';
+          Exit;
+        end;
+        try
+          if not LazValidateImageStream(Sub, AErrMsg) then
+            Exit;
+        finally
+          Sub.Free;
+        end;
+        S.Position := ItemStart + Int64(ItemSize);
+      end;
+      Result := True;
+      Exit;
+    end;
+
+    if (Sig[0] = Ord('I')) and (Sig[1] = Ord('L')) then
+    begin
+      // SIG_D3 (Delphi image list)
+      if not ReadExact(S, Hdr26[0], 26) then
+      begin
+        AErrMsg := 'truncated ImageList D3 header';
+        Exit;
+      end;
+      CntW := ReadBufLE16(Hdr26, 2);
+      W16 := ReadBufLE16(Hdr26, 8);
+      H16 := ReadBufLE16(Hdr26, 10);
+      Flags16 := ReadBufLE16(Hdr26, 16);
+      HasMask := (Flags16 and 1) = 1;
+      // Guard CreateImagesFromRawImage division by zero (Width=0 or Height=0).
+      if (W16 = 0) or (H16 = 0) or (W16 > MAX_IMGLIST_DIM) or (H16 > MAX_IMGLIST_DIM) or
+         (CntW > MAX_IMGLIST_COUNT) then
+      begin
+        AErrMsg := 'invalid ImageList D3 dimensions or count';
+        Exit;
+      end;
+      if not ValidateBmpAt(S, S.Position, HasMask, NextOff) then
+        Exit;
+      if HasMask then
+      begin
+        if not ValidateBmpAt(S, NextOff, False, NextOff) then
+          Exit;
+      end;
+      Result := True;
+      Exit;
+    end;
+
+    // Legacy D2 stream (no signature)
+    S.Position := 0;
+    if not ReadExact(S, Hdr26[0], 8) then
+    begin
+      AErrMsg := 'truncated ImageList D2 header';
+      Exit;
+    end;
+    D2Size := LongInt(ReadBufLE32(Hdr26, 0));
+    D2Count := LongInt(ReadBufLE32(Hdr26, 4));
+    if (D2Size < 8) or (Int64(D2Size) > S.Size) or (D2Count < 0) or (D2Count > MAX_IMGLIST_COUNT) then
+    begin
+      AErrMsg := 'invalid ImageList D2 header';
+      Exit;
+    end;
+    if (D2Count > 0) or (S.Size > S.Position) then
+      if not ValidateBmpAt(S, S.Position, False, NextOff) then
+        Exit;
+    Result := True;
+  end;
+
+  function ValidateImageListAdv(S: TStream): Boolean;
+  var
+    Sig: array[0..1] of Byte;
+    ResBuf: array[0..3] of Byte;
+    ResCount, I: LongInt;
+  begin
+    Result := False;
+    if S.Size = 0 then
+      Exit(True);
+    S.Position := 0;
+    if not ReadExact(S, Sig[0], 2) or (Sig[0] <> Ord('L')) or (Sig[1] <> Ord('i')) then
+    begin
+      AErrMsg := 'invalid ImageList.BitmapAdv signature';
+      Exit;
+    end;
+    if not ReadExact(S, ResBuf[0], 4) then
+    begin
+      AErrMsg := 'truncated ImageList.BitmapAdv count';
+      Exit;
+    end;
+    ResCount := LongInt(ReadBufLE32(ResBuf, 0));
+    if (ResCount < 0) or (ResCount > MAX_IMGLIST_RES) then
+    begin
+      AErrMsg := 'ImageList.BitmapAdv resolution count out of range';
+      Exit;
+    end;
+    for I := 0 to ResCount - 1 do
+    begin
+      if not ValidateLaz3Or4At(S) then
+        Exit;
+    end;
+    Result := True;
+  end;
+
+  function ValidateTreeNodesData(S: TStream): Boolean;
+  var
+    Magic, NewCount, TotalNodes: LongInt;
+    Ver: Word;
+    Buf4: array[0..3] of Byte;
+    Buf2: array[0..1] of Byte;
+
+    function WalkLclNode(Depth: Integer): Boolean;
+    var
+      RecOld: TOldTreeNodeInfo;
+      RecNew: TTreeNodeInfo;
+      ChildCnt, TextLen, I: LongInt;
+    begin
+      Result := False;
+      if Depth > MAX_TREE_DEPTH then
+      begin
+        AErrMsg := 'TreeView node nesting exceeds limit';
+        Exit;
+      end;
+      Inc(TotalNodes);
+      if TotalNodes > MAX_TREE_NODES then
+      begin
+        AErrMsg := 'TreeView node count exceeds limit';
+        Exit;
+      end;
+      if Ver = 1 then
+      begin
+        if not ReadExact(S, RecOld, SizeOf(RecOld)) then
+        begin
+          AErrMsg := 'truncated TreeView old node record';
+          Exit;
+        end;
+        ChildCnt := RecOld.Count;
+        TextLen := RecOld.TextLen;
+      end
+      else
+      begin
+        if not ReadExact(S, RecNew, SizeOf(RecNew)) then
+        begin
+          AErrMsg := 'truncated TreeView node record';
+          Exit;
+        end;
+        ChildCnt := RecNew.Count;
+        TextLen := RecNew.TextLen;
+      end;
+      if (TextLen < 0) or (Int64(TextLen) > S.Size - S.Position) then
+      begin
+        AErrMsg := 'TreeView node text length out of range';
+        Exit;
+      end;
+      if TextLen > 0 then
+        S.Position := S.Position + Int64(TextLen);
+      if (ChildCnt < 0) or (ChildCnt > MAX_TREE_NODES) then
+      begin
+        AErrMsg := 'TreeView child count out of range';
+        Exit;
+      end;
+      for I := 0 to ChildCnt - 1 do
+        if not WalkLclNode(Depth + 1) then
+          Exit;
+      Result := True;
+    end;
+
+    function WalkDelphiNode(Depth: Integer): Boolean;
+    const
+      MIN_DELPHI_NODE_SIZE = SizeOf(TDelphiNodeInfo) - 255;
+      MAX_DELPHI_NODE_SIZE = SizeOf(TDelphiNodeInfo);
+    var
+      Rec: TDelphiNodeInfo;
+      SizeVal, ChildCnt, I: LongInt;
+    begin
+      Result := False;
+      if Depth > MAX_TREE_DEPTH then
+      begin
+        AErrMsg := 'TreeView Delphi node nesting exceeds limit';
+        Exit;
+      end;
+      Inc(TotalNodes);
+      if TotalNodes > MAX_TREE_NODES then
+      begin
+        AErrMsg := 'TreeView node count exceeds limit';
+        Exit;
+      end;
+      if not ReadExact(S, Buf4[0], 4) then
+      begin
+        AErrMsg := 'truncated TreeView Delphi node size';
+        Exit;
+      end;
+      SizeVal := LongInt(ReadBufLE32(Buf4, 0));
+      // Validate Delphi node record size against TDelphiNodeInfo bounds.
+      if (SizeVal < MIN_DELPHI_NODE_SIZE) or (SizeVal > MAX_DELPHI_NODE_SIZE) then
+      begin
+        AErrMsg := 'TreeView Delphi node size out of bounds';
+        Exit;
+      end;
+      FillChar(Rec, SizeOf(Rec), 0);
+      if not ReadExact(S, Rec, Int64(SizeVal)) then
+      begin
+        AErrMsg := 'truncated TreeView Delphi node payload';
+        Exit;
+      end;
+      if Length(Rec.Text) > SizeVal - MIN_DELPHI_NODE_SIZE then
+      begin
+        AErrMsg := 'TreeView Delphi node text length exceeds record size';
+        Exit;
+      end;
+      ChildCnt := Rec.Count;
+      if (ChildCnt < 0) or (ChildCnt > MAX_TREE_NODES) then
+      begin
+        AErrMsg := 'TreeView Delphi child count out of range';
+        Exit;
+      end;
+      for I := 0 to ChildCnt - 1 do
+        if not WalkDelphiNode(Depth + 1) then
+          Exit;
+      Result := True;
+    end;
+
+  var
+    I: LongInt;
+  begin
+    Result := False;
+    if S.Size = 0 then
+      Exit(True);
+    S.Position := 0;
+    TotalNodes := 0;
+    if not ReadExact(S, Buf4[0], 4) then
+    begin
+      AErrMsg := 'truncated TreeView Items.Data header';
+      Exit;
+    end;
+    Magic := LongInt(ReadBufLE32(Buf4, 0));
+    if Magic = LCL_TREE_STREAM_ID then
+    begin
+      if not ReadExact(S, Buf2[0], 2) then
+      begin
+        AErrMsg := 'truncated TreeView stream version';
+        Exit;
+      end;
+      Ver := ReadBufLE16(Buf2, 0);
+      if (Ver <> 1) and (Ver <> 2) then
+      begin
+        AErrMsg := 'unsupported TreeView stream version';
+        Exit;
+      end;
+      if not ReadExact(S, Buf4[0], 4) then
+      begin
+        AErrMsg := 'truncated TreeView node count';
+        Exit;
+      end;
+      NewCount := LongInt(ReadBufLE32(Buf4, 0));
+      if (NewCount < 0) or (NewCount > MAX_TREE_NODES) then
+      begin
+        AErrMsg := 'TreeView node count out of range';
+        Exit;
+      end;
+      for I := 0 to NewCount - 1 do
+        if not WalkLclNode(1) then
+          Exit;
+    end
+    else
+    begin
+      NewCount := Magic;
+      if (NewCount < 0) or (NewCount > MAX_TREE_NODES) then
+      begin
+        AErrMsg := 'TreeView Delphi node count out of range';
+        Exit;
+      end;
+      for I := 0 to NewCount - 1 do
+        if not WalkDelphiNode(1) then
+          Exit;
+    end;
+    Result := True;
+  end;
+
+  function ValidateTreeNodesDelphiNodeData(S: TStream): Boolean;
+  var
+    Sig: Byte;
+    Buf4: array[0..3] of Byte;
+    NewCount, TotalNodes, I: LongInt;
+
+    function WalkNode(Depth: Integer): Boolean;
+    var
+      Rec: array[0..DELPHI_NODE_DATA_INFO_SIZE - 1] of Byte;
+      RecSize, ChildCnt, J: LongInt;
+      TextLen: Byte;
+    begin
+      Result := False;
+      if Depth > MAX_TREE_DEPTH then
+      begin
+        AErrMsg := 'TreeView NodeData nesting exceeds limit';
+        Exit;
+      end;
+      Inc(TotalNodes);
+      if TotalNodes > MAX_TREE_NODES then
+      begin
+        AErrMsg := 'TreeView NodeData count exceeds limit';
+        Exit;
+      end;
+      if not ReadExact(S, Buf4[0], 4) then
+      begin
+        AErrMsg := 'truncated TreeView NodeData record size';
+        Exit;
+      end;
+      RecSize := LongInt(ReadBufLE32(Buf4, 0));
+      if not ReadExact(S, Rec[0], DELPHI_NODE_DATA_INFO_SIZE) then
+      begin
+        AErrMsg := 'truncated TreeView NodeData record';
+        Exit;
+      end;
+      ChildCnt := LongInt(ReadBufLE32(Rec, 24));
+      TextLen := Rec[29];
+      if (RecSize < DELPHI_NODE_DATA_INFO_SIZE) or (RecSize > DELPHI_NODE_DATA_INFO_SIZE + 255 * 2) or
+         (Int64(TextLen) * 2 > S.Size - S.Position) then
+      begin
+        AErrMsg := 'TreeView NodeData text or record size out of range';
+        Exit;
+      end;
+      S.Position := S.Position + Int64(TextLen) * 2;
+      if (ChildCnt < 0) or (ChildCnt > MAX_TREE_NODES) then
+      begin
+        AErrMsg := 'TreeView NodeData child count out of range';
+        Exit;
+      end;
+      for J := 0 to ChildCnt - 1 do
+        if not WalkNode(Depth + 1) then
+          Exit;
+      Result := True;
+    end;
+
+  begin
+    Result := False;
+    if S.Size = 0 then
+      Exit(True);
+    S.Position := 0;
+    TotalNodes := 0;
+    if not ReadExact(S, Sig, 1) or not ReadExact(S, Buf4[0], 4) then
+    begin
+      AErrMsg := 'truncated TreeView Items.NodeData header';
+      Exit;
+    end;
+    NewCount := LongInt(ReadBufLE32(Buf4, 0));
+    if (NewCount < 0) or (NewCount > MAX_TREE_NODES) then
+    begin
+      AErrMsg := 'TreeView NodeData count out of range';
+      Exit;
+    end;
+    if Sig <> 3 then
+      Exit(True);
+    for I := 0 to NewCount - 1 do
+      if not WalkNode(1) then
+        Exit;
+    Result := True;
+  end;
+
+  function ValidateListItemsData(S: TStream; IsLazData: Boolean): Boolean;
+  const
+    MAX_TOTAL_SUBITEMS = 200000;
+  var
+    Hdr8: array[0..7] of Byte;
+    InfoBuf: array[0..19] of Byte;
+    HeaderSize, TotalSubItems: Int64;
+    ItemInfoSize, ItemCount, SubCount, StrLen, I, J: LongInt;
+    ByteLen: Byte;
+  begin
+    Result := False;
+    if S.Size = 0 then
+      Exit(True);
+    S.Position := 0;
+    if not ReadExact(S, Hdr8[0], 8) then
+    begin
+      AErrMsg := 'truncated ListView Items data header';
+      Exit;
+    end;
+    HeaderSize := Int64(LongInt(ReadBufLE32(Hdr8, 0)));
+    ItemCount := LongInt(ReadBufLE32(Hdr8, 4));
+    if (ItemCount < 0) or (ItemCount > MAX_LIST_ITEMS) then
+    begin
+      AErrMsg := 'ListView item count out of range';
+      Exit;
+    end;
+    if IsLazData then
+      ItemInfoSize := 16
+    else
+      ItemInfoSize := 20;
+    TotalSubItems := 0;
+    for I := 0 to ItemCount - 1 do
+    begin
+      if not ReadExact(S, InfoBuf[0], ItemInfoSize) then
+      begin
+        AErrMsg := 'truncated ListView item info';
+        Exit;
+      end;
+      SubCount := LongInt(ReadBufLE32(InfoBuf, 12));
+      if (SubCount < 0) or (SubCount > MAX_LIST_SUBITEMS) then
+      begin
+        AErrMsg := 'ListView subitem count out of range';
+        Exit;
+      end;
+      Inc(TotalSubItems, SubCount);
+      if TotalSubItems > MAX_TOTAL_SUBITEMS then
+      begin
+        AErrMsg := 'ListView total subitem count exceeds limit';
+        Exit;
+      end;
+      if IsLazData then
+      begin
+        if not ReadExact(S, Hdr8[0], 4) then
+        begin
+          AErrMsg := 'truncated ListView caption length';
+          Exit;
+        end;
+        StrLen := LongInt(ReadBufLE32(Hdr8, 0));
+        if (StrLen < 0) or (Int64(StrLen) > S.Size - S.Position) then
+        begin
+          AErrMsg := 'ListView caption length out of range';
+          Exit;
+        end;
+        S.Position := S.Position + Int64(StrLen);
+        for J := 0 to SubCount - 1 do
+        begin
+          if not ReadExact(S, Hdr8[0], 4) then
+          begin
+            AErrMsg := 'truncated ListView subitem length';
+            Exit;
+          end;
+          StrLen := LongInt(ReadBufLE32(Hdr8, 0));
+          if (StrLen < 0) or (Int64(StrLen) > S.Size - S.Position) then
+          begin
+            AErrMsg := 'ListView subitem length out of range';
+            Exit;
+          end;
+          S.Position := S.Position + Int64(StrLen);
+        end;
+      end
+      else
+      begin
+        if not ReadExact(S, ByteLen, 1) or (Int64(ByteLen) > S.Size - S.Position) then
+        begin
+          AErrMsg := 'truncated ListView caption string';
+          Exit;
+        end;
+        S.Position := S.Position + Int64(ByteLen);
+        for J := 0 to SubCount - 1 do
+        begin
+          if not ReadExact(S, ByteLen, 1) or (Int64(ByteLen) > S.Size - S.Position) then
+          begin
+            AErrMsg := 'truncated ListView subitem string';
+            Exit;
+          end;
+          S.Position := S.Position + Int64(ByteLen);
+        end;
+      end;
+    end;
+    if (HeaderSize > S.Position) and (S.Size - S.Position < TotalSubItems * 4) then
+    begin
+      AErrMsg := 'truncated ListView subitem image indices';
+      Exit;
+    end;
+    Result := True;
+  end;
+
+  function ValidateChecksData(S: TStream; MaxVal: Byte): Boolean;
+  var
+    Buf4: array[0..3] of Byte;
+    Chunk: array[0..1023] of Byte;
+    ChecksCount, Rem, Take, I: LongInt;
+  begin
+    Result := False;
+    if S.Size = 0 then
+      Exit(True);
+    S.Position := 0;
+    if not ReadExact(S, Buf4[0], 4) then
+    begin
+      AErrMsg := 'truncated check state Data header';
+      Exit;
+    end;
+    ChecksCount := LongInt(ReadBufLE32(Buf4, 0));
+    if (ChecksCount < 0) or (ChecksCount > MAX_CHECKS_COUNT) or
+       (Int64(ChecksCount) > S.Size - S.Position) then
+    begin
+      AErrMsg := 'check state count out of range';
+      Exit;
+    end;
+    Rem := ChecksCount;
+    while Rem > 0 do
+    begin
+      Take := Rem;
+      if Take > SizeOf(Chunk) then
+        Take := SizeOf(Chunk);
+      if not ReadExact(S, Chunk[0], Take) then
+      begin
+        AErrMsg := 'truncated check state entries';
+        Exit;
+      end;
+      for I := 0 to Take - 1 do
+        if Chunk[I] > MaxVal then
+        begin
+          AErrMsg := 'check state value out of range';
+          Exit;
+        end;
+      Dec(Rem, Take);
+    end;
+    Result := True;
+  end;
+
+  function EndsWithCI(const S, Suffix: string): Boolean;
+  begin
+    Result := (Length(S) >= Length(Suffix)) and
+              (Copy(S, Length(S) - Length(Suffix) + 1, Length(Suffix)) = Suffix);
+  end;
+
+var
+  LowProp: string;
+  Cls: TComponentClass;
+begin
+  Result := True;
+  AErrMsg := '';
+  if (AData = nil) then
+    Exit;
+  LowProp := LowerCase(APropName);
+  Cls := LazFindRegisteredClass(AObjClassName);
+
+  if (LowProp = 'picture.data') or EndsWithCI(LowProp, '.picture.data') then
+  begin
+    Result := ValidatePictureData(AData);
+    Exit;
+  end;
+  if (LowProp = 'glyph.data') or (LowProp = 'icon.data') or
+     EndsWithCI(LowProp, '.glyph.data') or EndsWithCI(LowProp, '.icon.data') then
+  begin
+    Result := ValidateRasterData(AData);
+    Exit;
+  end;
+  if (Cls <> nil) and Cls.InheritsFrom(TCustomImageList) then
+  begin
+    if LowProp = 'bitmap' then
+    begin
+      Result := ValidateImageListBitmap(AData);
+      Exit;
+    end;
+    if LowProp = 'bitmapadv' then
+    begin
+      Result := ValidateImageListAdv(AData);
+      Exit;
+    end;
+  end;
+  if (Cls <> nil) and Cls.InheritsFrom(TCustomTreeView) then
+  begin
+    if LowProp = 'items.data' then
+    begin
+      Result := ValidateTreeNodesData(AData);
+      Exit;
+    end;
+    if LowProp = 'items.nodedata' then
+    begin
+      Result := ValidateTreeNodesDelphiNodeData(AData);
+      Exit;
+    end;
+  end;
+  if (Cls <> nil) and Cls.InheritsFrom(TCustomListView) then
+  begin
+    if LowProp = 'items.data' then
+    begin
+      Result := ValidateListItemsData(AData, False);
+      Exit;
+    end;
+    if LowProp = 'items.lazdata' then
+    begin
+      Result := ValidateListItemsData(AData, True);
+      Exit;
+    end;
+  end;
+  if LowProp = 'data' then
+  begin
+    if SameText(AObjClassName, 'TCheckListBox')
+       {$IFDEF LAZ_FEAT_EXT} or ((Cls <> nil) and Cls.InheritsFrom(TCustomCheckListBox)) {$ENDIF} then
+    begin
+      Result := ValidateChecksData(AData, Ord(High(TCheckBoxState)));
+      Exit;
+    end;
+    if SameText(AObjClassName, 'TCheckGroup') or
+       ((Cls <> nil) and Cls.InheritsFrom(TCustomCheckGroup)) then
+    begin
+      Result := ValidateChecksData(AData, 3);
+      Exit;
+    end;
+  end;
+end;
+
+function LazNeedsBinaryPropValidation(const AObjClassName, APropName: string): Boolean;
+var
+  LowProp: string;
+  Cls: TComponentClass;
+begin
+  LowProp := LowerCase(APropName);
+  if (LowProp = 'picture.data') or
+     ((Length(LowProp) >= 13) and (Copy(LowProp, Length(LowProp) - 12, 13) = '.picture.data')) or
+     (LowProp = 'glyph.data') or (LowProp = 'icon.data') or
+     ((Length(LowProp) >= 11) and (Copy(LowProp, Length(LowProp) - 10, 11) = '.glyph.data')) or
+     ((Length(LowProp) >= 10) and (Copy(LowProp, Length(LowProp) - 9, 10) = '.icon.data')) then
+    Exit(True);
+  Cls := LazFindRegisteredClass(AObjClassName);
+  if (LowProp = 'bitmap') or (LowProp = 'bitmapadv') then
+    Exit((Cls <> nil) and Cls.InheritsFrom(TCustomImageList));
+  if (LowProp = 'items.data') or (LowProp = 'items.nodedata') or (LowProp = 'items.lazdata') then
+    Exit((Cls <> nil) and (Cls.InheritsFrom(TCustomTreeView) or Cls.InheritsFrom(TCustomListView)));
+  if LowProp = 'data' then
+    Exit(SameText(AObjClassName, 'TCheckListBox') or SameText(AObjClassName, 'TCheckGroup') or
+         {$IFDEF LAZ_FEAT_EXT} ((Cls <> nil) and Cls.InheritsFrom(TCustomCheckListBox)) or {$ENDIF}
+         ((Cls <> nil) and Cls.InheritsFrom(TCustomCheckGroup)));
+  Result := False;
+end;
+
+function LazValidateTPF0Stream(S: TStream; out AErrMsg: string): Boolean;
+const
+  TPF0_MAGIC: array[0..3] of Byte = ($54, $50, $46, $30);
+  MAX_OBJ_DEPTH = 512;
+  MAX_VAL_DEPTH = 256;
+  MAX_BIN_BYTES = Int64(128) * 1024 * 1024;
+var
+  Magic: array[0..3] of Byte;
+
+  function ReadByte(out B: Byte): Boolean;
+  begin
+    if S.Size - S.Position < 1 then
+      Exit(False);
+    Result := S.Read(B, 1) = 1;
+  end;
+
+  function PeekByte(out B: Byte): Boolean;
+  begin
+    if S.Size - S.Position < 1 then
+      Exit(False);
+    Result := S.Read(B, 1) = 1;
+    if Result then
+      S.Position := S.Position - 1;
+  end;
+
+  function ReadShortStr(out Str: string): Boolean;
+  var
+    L: Byte;
+  begin
+    Str := '';
+    if not ReadByte(L) then
+      Exit(False);
+    if L = 0 then
+      Exit(True);
+    if S.Size - S.Position < L then
+      Exit(False);
+    SetLength(Str, L);
+    Result := S.Read(Str[1], L) = L;
+  end;
+
+  function ReadDWordLE(out V: LongWord): Boolean;
+  var
+    B: array[0..3] of Byte;
+  begin
+    V := 0;
+    if S.Size - S.Position < 4 then
+      Exit(False);
+    if S.Read(B[0], 4) <> 4 then
+      Exit(False);
+    V := LongWord(B[0]) or (LongWord(B[1]) shl 8) or
+         (LongWord(B[2]) shl 16) or (LongWord(B[3]) shl 24);
+    Result := True;
+  end;
+
+  function SkipN(Count: Int64): Boolean;
+  begin
+    if (Count < 0) or (S.Size - S.Position < Count) then
+      Exit(False);
+    S.Position := S.Position + Count;
+    Result := True;
+  end;
+
+  function ValidateAllocByValue(VT: TValueType): Boolean;
+  var
+    B1: Byte;
+    B2: array[0..1] of Byte;
+    B4: array[0..3] of Byte;
+    B8: array[0..7] of Byte;
+    Val: Int64;
+  begin
+    Result := False;
+    case VT of
+      vaInt8:
+        begin
+          if not ReadByte(B1) then
+          begin
+            AErrMsg := 'truncated ImageList.AllocBy value';
+            Exit;
+          end;
+          Val := ShortInt(B1);
+        end;
+      vaInt16:
+        begin
+          if (S.Size - S.Position < 2) or (S.Read(B2[0], 2) <> 2) then
+          begin
+            AErrMsg := 'truncated ImageList.AllocBy value';
+            Exit;
+          end;
+          Val := SmallInt(Word(B2[0]) or (Word(B2[1]) shl 8));
+        end;
+      vaInt32:
+        begin
+          if (S.Size - S.Position < 4) or (S.Read(B4[0], 4) <> 4) then
+          begin
+            AErrMsg := 'truncated ImageList.AllocBy value';
+            Exit;
+          end;
+          Val := LongInt(LongWord(B4[0]) or (LongWord(B4[1]) shl 8) or
+                         (LongWord(B4[2]) shl 16) or (LongWord(B4[3]) shl 24));
+        end;
+      vaInt64, vaQWord:
+        begin
+          if (S.Size - S.Position < 8) or (S.Read(B8[0], 8) <> 8) then
+          begin
+            AErrMsg := 'truncated ImageList.AllocBy value';
+            Exit;
+          end;
+          Val := Int64(QWord(B8[0]) or (QWord(B8[1]) shl 8) or
+                       (QWord(B8[2]) shl 16) or (QWord(B8[3]) shl 24) or
+                       (QWord(B8[4]) shl 32) or (QWord(B8[5]) shl 40) or
+                       (QWord(B8[6]) shl 48) or (QWord(B8[7]) shl 56));
+        end;
+    else
+      AErrMsg := 'ImageList.AllocBy must be an integer';
+      Exit;
+    end;
+    // imglist.inc AllocData computes ACount mod FAllocBy (div-by-zero if <= 0)
+    // and rounds ACount up (32-bit SetLength overflow risk if huge).
+    if (Val <= 0) or (Val > 1024) then
+    begin
+      AErrMsg := 'ImageList.AllocBy out of range';
+      Exit;
+    end;
+    Result := True;
+  end;
+
+  function WalkObject(Depth: Integer): Boolean; forward;
+
+  function WalkValue(const AObjCls, APropName: string; ValDepth: Integer): Boolean;
+  var
+    TagByte: Byte;
+    VT: TValueType;
+    Cnt: LongWord;
+    StrTmp: string;
+    NextB: Byte;
+    BinBuf: TMemoryStream;
+    RegCls: TComponentClass;
+  begin
+    Result := False;
+    if ValDepth > MAX_VAL_DEPTH then
+    begin
+      AErrMsg := 'TPF0 value nesting exceeds limit';
+      Exit;
+    end;
+    if not ReadByte(TagByte) then
+    begin
+      AErrMsg := 'truncated TPF0 value tag';
+      Exit;
+    end;
+    if TagByte > Ord(High(TValueType)) then
+    begin
+      AErrMsg := 'invalid TPF0 value tag';
+      Exit;
+    end;
+    VT := TValueType(TagByte);
+    if SameText(APropName, 'AllocBy') then
+    begin
+      RegCls := LazFindRegisteredClass(AObjCls);
+      if SameText(AObjCls, 'TImageList') or
+         ((RegCls <> nil) and RegCls.InheritsFrom(TCustomImageList)) then
+      begin
+        Result := ValidateAllocByValue(VT);
+        Exit;
+      end;
+    end;
+    case VT of
+      vaNull, vaFalse, vaTrue, vaNil:
+        Result := True;
+      vaInt8:
+        Result := SkipN(1);
+      vaInt16:
+        Result := SkipN(2);
+      vaInt32, vaSingle:
+        Result := SkipN(4);
+      vaExtended:
+        Result := SkipN(10);
+      vaCurrency, vaDate, vaInt64, vaQWord:
+        Result := SkipN(8);
+      vaString, vaIdent:
+        Result := ReadShortStr(StrTmp);
+      vaLString, vaUTF8String:
+        Result := ReadDWordLE(Cnt) and SkipN(Int64(Cnt));
+      vaWString, vaUString:
+        Result := ReadDWordLE(Cnt) and SkipN(Int64(Cnt) * 2);
+      vaSet:
+        begin
+          while True do
+          begin
+            if not ReadShortStr(StrTmp) then
+            begin
+              AErrMsg := 'truncated TPF0 set value';
+              Exit;
+            end;
+            if StrTmp = '' then
+              Break;
+          end;
+          Result := True;
+        end;
+      vaBinary:
+        begin
+          if not ReadDWordLE(Cnt) or (Int64(Cnt) > MAX_BIN_BYTES) or
+             (S.Size - S.Position < Int64(Cnt)) then
+          begin
+            AErrMsg := 'TPF0 binary property length out of range';
+            Exit;
+          end;
+          if not LazNeedsBinaryPropValidation(AObjCls, APropName) then
+          begin
+            Result := SkipN(Int64(Cnt));
+            Exit;
+          end;
+          BinBuf := TMemoryStream.Create;
+          try
+            if Cnt > 0 then
+            begin
+              BinBuf.CopyFrom(S, Int64(Cnt));
+              BinBuf.Position := 0;
+            end;
+            if not LazValidateTPF0BinaryProp(AObjCls, APropName, BinBuf, AErrMsg) then
+              Exit;
+          finally
+            BinBuf.Free;
+          end;
+          Result := True;
+        end;
+      vaList:
+        begin
+          while True do
+          begin
+            if not PeekByte(NextB) then
+            begin
+              AErrMsg := 'truncated TPF0 list';
+              Exit;
+            end;
+            if NextB = Ord(vaNull) then
+            begin
+              ReadByte(NextB);
+              Break;
+            end;
+            if not WalkValue(AObjCls, APropName, ValDepth + 1) then
+              Exit;
+          end;
+          Result := True;
+        end;
+      vaCollection:
+        begin
+          while True do
+          begin
+            if not PeekByte(NextB) then
+            begin
+              AErrMsg := 'truncated TPF0 collection';
+              Exit;
+            end;
+            if NextB = Ord(vaNull) then
+            begin
+              ReadByte(NextB);
+              Break;
+            end;
+            if NextB in [Ord(vaInt8), Ord(vaInt16), Ord(vaInt32)] then
+              if not WalkValue(AObjCls, APropName, ValDepth + 1) then
+                Exit;
+            if not ReadByte(NextB) or (NextB <> Ord(vaList)) then
+            begin
+              AErrMsg := 'malformed TPF0 collection item';
+              Exit;
+            end;
+            while True do
+            begin
+              if not PeekByte(NextB) then
+              begin
+                AErrMsg := 'truncated TPF0 collection item';
+                Exit;
+              end;
+              if NextB = Ord(vaNull) then
+              begin
+                ReadByte(NextB);
+                Break;
+              end;
+              if not ReadShortStr(StrTmp) then
+              begin
+                AErrMsg := 'truncated TPF0 collection property name';
+                Exit;
+              end;
+              if not WalkValue(AObjCls, StrTmp, ValDepth + 1) then
+                Exit;
+            end;
+          end;
+          Result := True;
+        end;
+    else
+      AErrMsg := 'unsupported TPF0 value type';
+      Result := False;
+    end;
+  end;
+
+  function WalkObject(Depth: Integer): Boolean;
+  var
+    B, Flags: Byte;
+    ObjCls, ObjName, PropName: string;
+  begin
+    Result := False;
+    if Depth > MAX_OBJ_DEPTH then
+    begin
+      AErrMsg := 'TPF0 object nesting exceeds limit';
+      Exit;
+    end;
+    if not PeekByte(B) then
+    begin
+      AErrMsg := 'truncated TPF0 object header';
+      Exit;
+    end;
+    if (B and $F0) = $F0 then
+    begin
+      ReadByte(B);
+      Flags := B and $0F;
+      if (Flags and (1 shl Ord(ffChildPos))) <> 0 then
+      begin
+        if not PeekByte(B) or not (B in [Ord(vaInt8), Ord(vaInt16), Ord(vaInt32)]) then
+        begin
+          AErrMsg := 'invalid TPF0 child position value type';
+          Exit;
+        end;
+        if not WalkValue('', '', 0) then
+          Exit;
+      end;
+    end;
+    if not ReadShortStr(ObjCls) or not ReadShortStr(ObjName) then
+    begin
+      AErrMsg := 'truncated TPF0 object class/name';
+      Exit;
+    end;
+    // Properties
+    while True do
+    begin
+      if not PeekByte(B) then
+      begin
+        AErrMsg := 'truncated TPF0 property list';
+        Exit;
+      end;
+      if B = 0 then
+      begin
+        ReadByte(B);
+        Break;
+      end;
+      if not ReadShortStr(PropName) then
+      begin
+        AErrMsg := 'truncated TPF0 property name';
+        Exit;
+      end;
+      if not WalkValue(ObjCls, PropName, 0) then
+        Exit;
+    end;
+    // Child objects
+    while True do
+    begin
+      if not PeekByte(B) then
+      begin
+        AErrMsg := 'truncated TPF0 child object list';
+        Exit;
+      end;
+      if B = 0 then
+      begin
+        ReadByte(B);
+        Break;
+      end;
+      if not WalkObject(Depth + 1) then
+        Exit;
+    end;
+    Result := True;
+  end;
+
+begin
+  Result := False;
+  AErrMsg := '';
+  if S = nil then
+  begin
+    AErrMsg := 'null TPF0 stream';
+    Exit;
+  end;
+  S.Position := 0;
+  if (S.Size < 4) or (S.Read(Magic[0], 4) <> 4) or not CompareMem(@Magic[0], @TPF0_MAGIC[0], 4) then
+  begin
+    AErrMsg := 'invalid TPF0 signature';
+    Exit;
+  end;
+  if not WalkObject(0) then
+  begin
+    if AErrMsg = '' then
+      AErrMsg := 'malformed TPF0 stream';
+    Exit;
+  end;
+  S.Position := 0;
+  Result := True;
+end;
+
 function TLazFormReader.ReadStreamIntoForm(AStream: TStream; ARoot: TComponent): Int32;
 const
   TPF0_MAGIC: array[0..3] of Byte = ($54, $50, $46, $30);
+  MAX_LFM_TEXT_BYTES = Int64(128) * 1024 * 1024;
 var
   Hdr: array[0..511] of Byte;
   ReadN, StartPos, I: Integer;
@@ -494,9 +2007,9 @@ begin
       end;
 
       TextLen := AStream.Size - StartPos;
-      if TextLen <= 0 then
+      if (TextLen <= 0) or (TextLen > MAX_LFM_TEXT_BYTES) then
       begin
-        LazSetError(LAZ_ERR_INVALID, 'Empty LFM form resource');
+        LazSetError(LAZ_ERR_INVALID, 'LFM form resource size out of range');
         Exit(LAZ_ERR_INVALID);
       end;
       SetLength(LfmText, TextLen);
@@ -513,6 +2026,12 @@ begin
       LRSObjectTextToBinary(AStream, BinStream);
       BinStream.Position := 0;
       ReadSrc := BinStream;
+    end;
+
+    if not LazValidateTPF0Stream(ReadSrc, ValErr) then
+    begin
+      LazSetError(LAZ_ERR_INVALID, 'Invalid LFM binary property: ' + ValErr);
+      Exit(LAZ_ERR_INVALID);
     end;
 
     Reader := TReader.Create(ReadSrc, 4096);

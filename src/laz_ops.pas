@@ -28,6 +28,13 @@ const
   LAZ_MAX_FONT_HEIGHT    = 1024;
 
 function LazCheckControlBounds(Left, Top, Width, Height: Int64; out ErrMsg: string): Boolean;
+function LazValidateBMPRLEStream(S: TStream; PixelOffset: Int64; ReadSize: Int64;
+  Height: Int64; IsRLE4: Boolean; out ErrMsg: string): Boolean;
+function LazValidateDIBStream(S: TStream; StartPos, StreamEnd: Int64;
+  IsIcon: Boolean; out ErrMsg: string): Boolean;
+function LazValidateIconStream(S: TStream; out ErrMsg: string): Boolean;
+function LazValidateIcnsStream(S: TStream; out ErrMsg: string): Boolean;
+function LazValidateImageStream(S: TStream; out ErrMsg: string): Boolean;
 
 // Application & UI thread dispatch
 procedure laz_app_init; LAZ_CALL;
@@ -2488,26 +2495,42 @@ begin
   ErrMsg := 'truncated GIF stream';
 end;
 
-function LazValidateBMPRLEStream(S: TStream; PixelOffset: Int64; ReadSize: Int64;
-  Height: Int64; IsRLE4: Boolean; out ErrMsg: string): Boolean;
+function LazValidateBMPRLEStreamRange(S: TStream; PixelOffset, StreamEnd: Int64;
+  ReadSize, Height: Int64; IsRLE4: Boolean; out ErrMsg: string): Boolean;
 var
   Buf: array[0..4095] of Byte;
   BufPos, BufLen: Integer;
-  FileSize, Row, LinePos: Int64;
+  Remaining, Row, LinePos: Int64;
   B0, B1, NibbleCount, ByteCount: Byte;
   WriteNibble: Boolean;
 
+  function Refill: Boolean;
+  var
+    Want: Int64;
+  begin
+    if Remaining <= 0 then
+    begin
+      BufLen := 0;
+      BufPos := 0;
+      Exit(False);
+    end;
+    Want := SizeOf(Buf);
+    if Want > Remaining then
+      Want := Remaining;
+    BufLen := S.Read(Buf[0], Integer(Want));
+    BufPos := 0;
+    if BufLen <= 0 then
+      Exit(False);
+    Dec(Remaining, BufLen);
+    Result := True;
+  end;
+
   function ReadNextByte(out V: Byte): Boolean;
   begin
-    if BufPos >= BufLen then
+    if (BufPos >= BufLen) and not Refill then
     begin
-      BufLen := S.Read(Buf[0], SizeOf(Buf));
-      BufPos := 0;
-      if BufLen <= 0 then
-      begin
-        V := 0;
-        Exit(False);
-      end;
+      V := 0;
+      Exit(False);
     end;
     V := Buf[BufPos];
     Inc(BufPos);
@@ -2521,14 +2544,9 @@ var
     while Count > 0 do
     begin
       Avail := BufLen - BufPos;
-      if Avail <= 0 then
-      begin
-        BufLen := S.Read(Buf[0], SizeOf(Buf));
-        BufPos := 0;
-        if BufLen <= 0 then
-          Exit(False);
-        Avail := BufLen;
-      end;
+      if (Avail <= 0) and not Refill then
+        Exit(False);
+      Avail := BufLen - BufPos;
       Take := Count;
       if Take > Avail then
         Take := Avail;
@@ -2541,8 +2559,7 @@ var
 begin
   Result := False;
   ErrMsg := '';
-  FileSize := S.Size;
-  if (PixelOffset < 0) or (PixelOffset > FileSize) then
+  if (PixelOffset < 0) or (StreamEnd < PixelOffset) or (StreamEnd > S.Size) then
   begin
     ErrMsg := 'BMP RLE pixel offset out of range';
     Exit;
@@ -2554,6 +2571,7 @@ begin
   end;
 
   S.Position := PixelOffset;
+  Remaining := StreamEnd - PixelOffset;
   BufPos := 0;
   BufLen := 0;
 
@@ -2717,14 +2735,512 @@ begin
   Result := True;
 end;
 
+function LazValidateBMPRLEStream(S: TStream; PixelOffset: Int64; ReadSize: Int64;
+  Height: Int64; IsRLE4: Boolean; out ErrMsg: string): Boolean;
+begin
+  Result := LazValidateBMPRLEStreamRange(S, PixelOffset, S.Size, ReadSize, Height, IsRLE4, ErrMsg);
+end;
+
+function LazValidateDIBStreamEx(S: TStream; StartPos, StreamEnd, ExplicitPixelOffset: Int64;
+  IsIcon: Boolean; out ErrMsg: string): Boolean;
+var
+  Hdr: array[0..123] of Byte;
+  Avail, N: Int64;
+  BiSize, Compression, ClrUsed: LongWord;
+  RawW, RawH: LongInt;
+  AbsH, EffH, MaxPal, PixelOffset, RleReadSize, PalCount: Int64;
+  Planes, BitCount, CoreW, CoreH: Word;
+begin
+  Result := False;
+  ErrMsg := '';
+  if (S = nil) or (StartPos < 0) or (StreamEnd < StartPos) or (StreamEnd > S.Size) then
+  begin
+    ErrMsg := 'invalid DIB stream bounds';
+    Exit;
+  end;
+  Avail := StreamEnd - StartPos;
+  if Avail < 12 then
+  begin
+    ErrMsg := 'truncated DIB header';
+    Exit;
+  end;
+  FillChar(Hdr, SizeOf(Hdr), 0);
+  N := Avail;
+  if N > SizeOf(Hdr) then
+    N := SizeOf(Hdr);
+  S.Position := StartPos;
+  if S.Read(Hdr[0], Integer(N)) <> N then
+  begin
+    ErrMsg := 'short read on DIB header';
+    Exit;
+  end;
+
+  BiSize := ReadLE32(Hdr, 0);
+  if BiSize = 12 then
+  begin
+    CoreW := ReadLE16(Hdr, 4);
+    CoreH := ReadLE16(Hdr, 6);
+    Planes := ReadLE16(Hdr, 8);
+    BitCount := ReadLE16(Hdr, 10);
+    if IsIcon then
+    begin
+      if (CoreH < 2) or (CoreH mod 2 <> 0) then
+      begin
+        ErrMsg := 'invalid icon DIB height';
+        Exit;
+      end;
+      EffH := CoreH div 2;
+    end
+    else
+      EffH := CoreH;
+    if (CoreW = 0) or (EffH = 0) or
+       (CoreW > LAZ_MAX_IMAGE_DIM) or (EffH > LAZ_MAX_IMAGE_DIM) or
+       (Int64(CoreW) * EffH > LAZ_MAX_IMAGE_PIXELS) then
+    begin
+      ErrMsg := 'DIB dimensions out of allowed range';
+      Exit;
+    end;
+    if (Planes <> 1) or not (BitCount in [1, 4, 8, 24]) then
+    begin
+      ErrMsg := 'unsupported DIB core format';
+      Exit;
+    end;
+    Result := True;
+    Exit;
+  end;
+
+  if not ((BiSize = 40) or (BiSize = 52) or (BiSize = 56) or
+          (BiSize = 64) or (BiSize = 108) or (BiSize = 124)) then
+  begin
+    ErrMsg := 'unsupported DIB header size';
+    Exit;
+  end;
+  if (N < 40) or (Avail < Int64(BiSize)) then
+  begin
+    ErrMsg := 'truncated DIB info header';
+    Exit;
+  end;
+  RawW := LongInt(ReadLE32(Hdr, 4));
+  RawH := LongInt(ReadLE32(Hdr, 8));
+  Planes := ReadLE16(Hdr, 12);
+  BitCount := ReadLE16(Hdr, 14);
+  Compression := ReadLE32(Hdr, 16);
+  ClrUsed := ReadLE32(Hdr, 32);
+
+  if (RawW <= 0) or (RawH = 0) or (RawH = Low(LongInt)) then
+  begin
+    ErrMsg := 'invalid DIB dimensions';
+    Exit;
+  end;
+  AbsH := Abs(Int64(RawH));
+  if IsIcon then
+  begin
+    if AbsH < 2 then
+    begin
+      ErrMsg := 'invalid icon DIB height';
+      Exit;
+    end;
+    EffH := AbsH div 2;
+  end
+  else
+    EffH := AbsH;
+  if (Int64(RawW) > LAZ_MAX_IMAGE_DIM) or (EffH > LAZ_MAX_IMAGE_DIM) or
+     (Int64(RawW) * EffH > LAZ_MAX_IMAGE_PIXELS) then
+  begin
+    ErrMsg := 'DIB dimensions exceed safety limit';
+    Exit;
+  end;
+  if (Planes <> 1) or not (BitCount in [1, 4, 8, 16, 24, 32]) then
+  begin
+    ErrMsg := 'unsupported DIB bit depth or planes';
+    Exit;
+  end;
+  if not (Compression in [0, 1, 2, 3]) then
+  begin
+    ErrMsg := 'unsupported DIB compression';
+    Exit;
+  end;
+  if (Compression = 3) and not (BitCount in [16, 32]) then
+  begin
+    ErrMsg := 'unsupported DIB bitfields bit depth';
+    Exit;
+  end;
+  if (Compression = 1) and (BitCount <> 8) then
+  begin
+    ErrMsg := 'invalid DIB RLE8 bit depth';
+    Exit;
+  end;
+  if (Compression = 2) and (BitCount <> 4) then
+  begin
+    ErrMsg := 'invalid DIB RLE4 bit depth';
+    Exit;
+  end;
+  if ClrUsed > 65535 then
+  begin
+    ErrMsg := 'DIB color table count out of range';
+    Exit;
+  end;
+  if ClrUsed > 0 then
+  begin
+    if BitCount <= 8 then
+    begin
+      MaxPal := Int64(1) shl BitCount;
+      if Int64(ClrUsed) > MaxPal then
+      begin
+        ErrMsg := 'DIB biClrUsed exceeds bit depth palette size';
+        Exit;
+      end;
+    end;
+    if StartPos + Int64(BiSize) + Int64(ClrUsed) * 4 > StreamEnd then
+    begin
+      ErrMsg := 'DIB palette extends past end of stream';
+      Exit;
+    end;
+  end;
+
+  if (Compression = 1) or (Compression = 2) then
+  begin
+    if ExplicitPixelOffset >= 0 then
+      PixelOffset := ExplicitPixelOffset
+    else
+    begin
+      PalCount := ClrUsed;
+      if PalCount = 0 then
+        PalCount := Int64(1) shl BitCount;
+      PixelOffset := StartPos + Int64(BiSize) + PalCount * 4;
+    end;
+    if (PixelOffset < StartPos + Int64(BiSize)) or (PixelOffset > StreamEnd) then
+    begin
+      ErrMsg := 'BMP RLE pixel offset out of range';
+      Exit;
+    end;
+    if Compression = 2 then
+      RleReadSize := ((Int64(4) * Int64(RawW) + 31) shr 5) shl 2
+    else
+      RleReadSize := ((Int64(RawW) + 3) shr 2) shl 2;
+    if not LazValidateBMPRLEStreamRange(S, PixelOffset, StreamEnd, RleReadSize, EffH, Compression = 2, ErrMsg) then
+      Exit;
+  end;
+
+  Result := True;
+end;
+
+function LazValidateDIBStream(S: TStream; StartPos, StreamEnd: Int64;
+  IsIcon: Boolean; out ErrMsg: string): Boolean;
+begin
+  Result := LazValidateDIBStreamEx(S, StartPos, StreamEnd, -1, IsIcon, ErrMsg);
+end;
+
+function LazValidateIconStream(S: TStream; out ErrMsg: string): Boolean;
+var
+  Dir: array[0..5] of Byte;
+  Entry: array[0..15] of Byte;
+  PngHdr: array[0..23] of Byte;
+  FileSize, EntryOff, EntryLen, EntryEnd: Int64;
+  IdType, IdCount: Word;
+  PW, PH: LongWord;
+  I: Integer;
+begin
+  Result := False;
+  ErrMsg := '';
+  if S = nil then
+  begin
+    ErrMsg := 'null icon stream';
+    Exit;
+  end;
+  FileSize := S.Size;
+  if FileSize < 6 then
+  begin
+    ErrMsg := 'truncated ICO header';
+    Exit;
+  end;
+  S.Position := 0;
+  if S.Read(Dir[0], 6) <> 6 then
+  begin
+    ErrMsg := 'short read on ICO header';
+    Exit;
+  end;
+  IdType := ReadLE16(Dir, 2);
+  IdCount := ReadLE16(Dir, 4);
+  if (IdType <> 1) and (IdType <> 2) then
+  begin
+    ErrMsg := 'invalid ICO type';
+    Exit;
+  end;
+  if IdCount > 1024 then
+  begin
+    ErrMsg := 'ICO image count exceeds limit';
+    Exit;
+  end;
+  if Int64(6) + Int64(IdCount) * 16 > FileSize then
+  begin
+    ErrMsg := 'ICO directory extends past end of stream';
+    Exit;
+  end;
+  for I := 0 to Integer(IdCount) - 1 do
+  begin
+    S.Position := Int64(6) + Int64(I) * 16;
+    if S.Read(Entry[0], 16) <> 16 then
+    begin
+      ErrMsg := 'short read on ICO directory entry';
+      Exit;
+    end;
+    EntryLen := Int64(ReadLE32(Entry, 8));
+    EntryOff := Int64(ReadLE32(Entry, 12));
+    EntryEnd := EntryOff + EntryLen;
+    if (EntryLen < 12) or (EntryOff < Int64(6) + Int64(IdCount) * 16) or (EntryEnd > FileSize) then
+    begin
+      ErrMsg := 'ICO entry bounds out of range';
+      Exit;
+    end;
+    FillChar(PngHdr, SizeOf(PngHdr), 0);
+    S.Position := EntryOff;
+    if S.Read(PngHdr[0], 8) <> 8 then
+    begin
+      ErrMsg := 'short read on ICO entry header';
+      Exit;
+    end;
+    if (PngHdr[0] = $89) and (PngHdr[1] = $50) and (PngHdr[2] = $4E) and (PngHdr[3] = $47) and
+       (PngHdr[4] = $0D) and (PngHdr[5] = $0A) and (PngHdr[6] = $1A) and (PngHdr[7] = $0A) then
+    begin
+      if EntryLen < 24 then
+      begin
+        ErrMsg := 'truncated PNG inside ICO';
+        Exit;
+      end;
+      S.Position := EntryOff;
+      if (S.Read(PngHdr[0], 24) <> 24) or
+         (PngHdr[12] <> Ord('I')) or (PngHdr[13] <> Ord('H')) or
+         (PngHdr[14] <> Ord('D')) or (PngHdr[15] <> Ord('R')) then
+      begin
+        ErrMsg := 'invalid PNG IHDR inside ICO';
+        Exit;
+      end;
+      PW := ReadBE32(PngHdr, 16);
+      PH := ReadBE32(PngHdr, 20);
+      if (PW = 0) or (PH = 0) or
+         (PW > LAZ_MAX_IMAGE_DIM) or (PH > LAZ_MAX_IMAGE_DIM) or
+         (Int64(PW) * Int64(PH) > LAZ_MAX_IMAGE_PIXELS) then
+      begin
+        ErrMsg := 'PNG dimensions inside ICO exceed safety limit';
+        Exit;
+      end;
+    end
+    else if not LazValidateDIBStreamEx(S, EntryOff, EntryEnd, -1, True, ErrMsg) then
+      Exit;
+  end;
+  S.Position := 0;
+  Result := True;
+end;
+
+function LazValidateIcnsStream(S: TStream; out ErrMsg: string): Boolean;
+const
+  ICNS_MAX_RLE_BYTES = 16 * 1024 * 1024;
+type
+  TIcnsElemKind = (iekUnknown, iekRaw, iekRLE, iekMask, iekAlpha);
+var
+  Hdr, ElemHdr: array[0..7] of Byte;
+  Tag: string[4];
+  FileSize, ResSize, Pos, ElemSize, DataSize: Int64;
+  W, H, Depth: Integer;
+  Kind: TIcnsElemKind;
+  IsThumb: Boolean;
+  ImgCount: Integer;
+  CalcSize, PixelCount, DstPos, SrcPos, RunLen: Int64;
+  Comp: Integer;
+  Buf: array of Byte;
+  B: Byte;
+begin
+  Result := False;
+  ErrMsg := '';
+  if S = nil then
+  begin
+    ErrMsg := 'null ICNS stream';
+    Exit;
+  end;
+  FileSize := S.Size;
+  if FileSize < 8 then
+  begin
+    ErrMsg := 'truncated ICNS header';
+    Exit;
+  end;
+  S.Position := 0;
+  if S.Read(Hdr[0], 8) <> 8 then
+  begin
+    ErrMsg := 'short read on ICNS header';
+    Exit;
+  end;
+  if (Hdr[0] <> Ord('i')) or (Hdr[1] <> Ord('c')) or (Hdr[2] <> Ord('n')) or (Hdr[3] <> Ord('s')) then
+  begin
+    ErrMsg := 'invalid ICNS signature';
+    Exit;
+  end;
+  ResSize := Int64(ReadBE32(Hdr, 4));
+  if (ResSize < 8) or (ResSize > FileSize) then
+  begin
+    ErrMsg := 'ICNS resource size out of range';
+    Exit;
+  end;
+
+  Pos := 8;
+  ImgCount := 0;
+  while Pos < ResSize do
+  begin
+    if ResSize - Pos < 8 then
+    begin
+      ErrMsg := 'truncated ICNS element header';
+      Exit;
+    end;
+    S.Position := Pos;
+    if S.Read(ElemHdr[0], 8) <> 8 then
+    begin
+      ErrMsg := 'short read on ICNS element header';
+      Exit;
+    end;
+    SetLength(Tag, 4);
+    Tag[1] := Chr(ElemHdr[0]);
+    Tag[2] := Chr(ElemHdr[1]);
+    Tag[3] := Chr(ElemHdr[2]);
+    Tag[4] := Chr(ElemHdr[3]);
+    ElemSize := Int64(ReadBE32(ElemHdr, 4));
+    if (ElemSize < 8) or (Pos + ElemSize > ResSize) then
+    begin
+      ErrMsg := 'ICNS element size out of range';
+      Exit;
+    end;
+    DataSize := ElemSize - 8;
+
+    W := 0; H := 0; Depth := 0; Kind := iekUnknown; IsThumb := False;
+    if Tag = 'icm4' then begin W := 16;  H := 12;  Depth := 4;  Kind := iekRaw; end
+    else if Tag = 'icm8' then begin W := 16;  H := 12;  Depth := 8;  Kind := iekRaw; end
+    else if Tag = 'ics4' then begin W := 16;  H := 16;  Depth := 4;  Kind := iekRaw; end
+    else if Tag = 'ics8' then begin W := 16;  H := 16;  Depth := 8;  Kind := iekRaw; end
+    else if Tag = 'is32' then begin W := 16;  H := 16;  Depth := 32; Kind := iekRLE; end
+    else if Tag = 'icl4' then begin W := 32;  H := 32;  Depth := 4;  Kind := iekRaw; end
+    else if Tag = 'icl8' then begin W := 32;  H := 32;  Depth := 8;  Kind := iekRaw; end
+    else if Tag = 'il32' then begin W := 32;  H := 32;  Depth := 32; Kind := iekRLE; end
+    else if Tag = 'ich4' then begin W := 48;  H := 48;  Depth := 4;  Kind := iekRaw; end
+    else if Tag = 'ich8' then begin W := 48;  H := 48;  Depth := 8;  Kind := iekRaw; end
+    else if Tag = 'ih32' then begin W := 48;  H := 48;  Depth := 32; Kind := iekRLE; end
+    else if Tag = 'it32' then begin W := 128; H := 128; Depth := 32; Kind := iekRLE; IsThumb := True; end
+    else if Tag = 'icm#' then begin W := 16;  H := 12;  Depth := 1;  Kind := iekMask; end
+    else if Tag = 'ics#' then begin W := 16;  H := 16;  Depth := 1;  Kind := iekMask; end
+    else if Tag = 's8mk' then begin W := 16;  H := 16;  Depth := 8;  Kind := iekMask; end
+    else if Tag = 'ICN#' then begin W := 32;  H := 32;  Depth := 1;  Kind := iekMask; end
+    else if Tag = 'l8mk' then begin W := 32;  H := 32;  Depth := 8;  Kind := iekMask; end
+    else if Tag = 'ich#' then begin W := 48;  H := 48;  Depth := 1;  Kind := iekMask; end
+    else if Tag = 'h8mk' then begin W := 48;  H := 48;  Depth := 8;  Kind := iekMask; end
+    else if Tag = 't8mk' then begin W := 128; H := 128; Depth := 8;  Kind := iekMask; end
+    else if Tag = 'ic08' then begin W := 256; H := 256; Depth := 32; Kind := iekAlpha; end
+    else if Tag = 'ic09' then begin W := 512; H := 512; Depth := 32; Kind := iekAlpha; end;
+
+    case Kind of
+      iekUnknown:
+        begin
+          ErrMsg := 'unsupported ICNS element type';
+          Exit;
+        end;
+      iekRaw, iekMask:
+        begin
+          if Kind = iekRaw then
+            Inc(ImgCount);
+          CalcSize := (Int64(W) * Int64(H) * Int64(Depth)) shr 3;
+          if DataSize < CalcSize then
+          begin
+            ErrMsg := 'truncated ICNS raw/mask element';
+            Exit;
+          end;
+        end;
+      iekAlpha:
+        Inc(ImgCount);
+      iekRLE:
+        begin
+          Inc(ImgCount);
+          if DataSize > ICNS_MAX_RLE_BYTES then
+          begin
+            ErrMsg := 'ICNS RLE element exceeds size limit';
+            Exit;
+          end;
+          if IsThumb and (DataSize < 4) then
+          begin
+            ErrMsg := 'truncated ICNS it32 element';
+            Exit;
+          end;
+          Buf := nil;
+          SetLength(Buf, DataSize);
+          if DataSize > 0 then
+          begin
+            S.Position := Pos + 8;
+            if S.Read(Buf[0], Integer(DataSize)) <> DataSize then
+            begin
+              ErrMsg := 'short read on ICNS RLE data';
+              Exit;
+            end;
+          end;
+          if IsThumb then
+            SrcPos := 4
+          else
+            SrcPos := 0;
+          PixelCount := Int64(W) * Int64(H);
+          for Comp := 0 to 2 do
+          begin
+            DstPos := 0;
+            while DstPos < PixelCount do
+            begin
+              if SrcPos >= DataSize then
+              begin
+                ErrMsg := 'truncated ICNS RLE stream';
+                Exit;
+              end;
+              B := Buf[SrcPos];
+              Inc(SrcPos);
+              if (B and $80) = 0 then
+              begin
+                RunLen := Int64(B) + 1;
+                if (SrcPos + RunLen > DataSize) or (DstPos + RunLen > PixelCount) then
+                begin
+                  ErrMsg := 'ICNS RLE literal run out of bounds';
+                  Exit;
+                end;
+                Inc(SrcPos, RunLen);
+                Inc(DstPos, RunLen);
+              end
+              else
+              begin
+                // Match TLazReaderIcnsPart.DoReadRLE: l := l - 126; for j := 0 to l do
+                RunLen := Int64(B - 126) + 1;
+                if (SrcPos >= DataSize) or (DstPos + RunLen > PixelCount) then
+                begin
+                  ErrMsg := 'ICNS RLE repeat run out of bounds';
+                  Exit;
+                end;
+                Inc(SrcPos);
+                Inc(DstPos, RunLen);
+              end;
+            end;
+          end;
+        end;
+    end;
+
+    Inc(Pos, ElemSize);
+  end;
+
+  if ImgCount = 0 then
+  begin
+    ErrMsg := 'ICNS contains no image elements';
+    Exit;
+  end;
+
+  S.Position := 0;
+  Result := True;
+end;
+
 function LazValidateImageStream(S: TStream; out ErrMsg: string): Boolean;
 var
   Hdr: array[0..127] of Byte;
   N: Integer;
-  FileSize, AbsH, MaxPal, PixelOffset, RleReadSize, PalCount: Int64;
-  BfOffBits, BiSize, Compression, ClrUsed, PW, PH: LongWord;
-  RawW, RawH: LongInt;
-  Planes, BitCount, CoreW, CoreH: Word;
+  FileSize, ExplicitOff: Int64;
+  BfOffBits, PW, PH: LongWord;
 begin
   Result := False;
   ErrMsg := '';
@@ -2758,138 +3274,30 @@ begin
       Exit;
     end;
     BfOffBits := ReadLE32(Hdr, 10);
-    BiSize := ReadLE32(Hdr, 14);
     if (BfOffBits > 0) and (Int64(BfOffBits) > FileSize) then
     begin
       ErrMsg := 'BMP pixel offset exceeds file size';
       Exit;
     end;
-    if BiSize = 12 then
-    begin
-      // OS/2 v1 BITMAPCOREHEADER
-      CoreW := ReadLE16(Hdr, 18);
-      CoreH := ReadLE16(Hdr, 20);
-      Planes := ReadLE16(Hdr, 22);
-      BitCount := ReadLE16(Hdr, 24);
-      if (CoreW = 0) or (CoreH = 0) or
-         (CoreW > LAZ_MAX_IMAGE_DIM) or (CoreH > LAZ_MAX_IMAGE_DIM) or
-         (Int64(CoreW) * Int64(CoreH) > LAZ_MAX_IMAGE_PIXELS) then
-      begin
-        ErrMsg := 'BMP dimensions out of allowed range';
-        Exit;
-      end;
-      if (Planes <> 1) or not (BitCount in [1, 4, 8, 24]) then
-      begin
-        ErrMsg := 'unsupported BMP core format';
-        Exit;
-      end;
-    end
-    else if (BiSize = 40) or (BiSize = 52) or (BiSize = 56) or
-            (BiSize = 64) or (BiSize = 108) or (BiSize = 124) then
-    begin
-      if (N < 54) or (FileSize < 14 + Int64(BiSize)) then
-      begin
-        ErrMsg := 'truncated BMP info header';
-        Exit;
-      end;
-      RawW := LongInt(ReadLE32(Hdr, 18));
-      RawH := LongInt(ReadLE32(Hdr, 22));
-      Planes := ReadLE16(Hdr, 26);
-      BitCount := ReadLE16(Hdr, 28);
-      Compression := ReadLE32(Hdr, 30);
-      ClrUsed := ReadLE32(Hdr, 46);
-      // Guard INT32_MIN before negating top-down biHeight (TLazReaderDIB: -H overflow).
-      if (RawW <= 0) or (RawH = 0) or (RawH = Low(LongInt)) then
-      begin
-        ErrMsg := 'invalid BMP dimensions';
-        Exit;
-      end;
-      AbsH := Abs(Int64(RawH));
-      if (Int64(RawW) > LAZ_MAX_IMAGE_DIM) or (AbsH > LAZ_MAX_IMAGE_DIM) or
-         (Int64(RawW) * AbsH > LAZ_MAX_IMAGE_PIXELS) then
-      begin
-        ErrMsg := 'BMP dimensions exceed safety limit';
-        Exit;
-      end;
-      if (Planes <> 1) or not (BitCount in [1, 4, 8, 16, 24, 32]) then
-      begin
-        ErrMsg := 'unsupported BMP bit depth or planes';
-        Exit;
-      end;
-      // Match TLazReaderDIB supported compressions; reject BI_JPEG(4->only BCA_RLE24)/BI_PNG(5)/Huffman.
-      if not (Compression in [0, 1, 2, 3]) then
-      begin
-        ErrMsg := 'unsupported BMP compression';
-        Exit;
-      end;
-      if (Compression = 3) and not (BitCount in [16, 32]) then
-      begin
-        ErrMsg := 'unsupported BMP bitfields bit depth';
-        Exit;
-      end;
-      if (Compression = 1) and (BitCount <> 8) then
-      begin
-        ErrMsg := 'invalid BMP RLE8 bit depth';
-        Exit;
-      end;
-      if (Compression = 2) and (BitCount <> 4) then
-      begin
-        ErrMsg := 'invalid BMP RLE4 bit depth';
-        Exit;
-      end;
-      // Guard TLazReaderDIB FDibInfo.PaletteCount: Word (32->16 truncation) and palette overrun.
-      if ClrUsed > 65535 then
-      begin
-        ErrMsg := 'BMP color table count out of range';
-        Exit;
-      end;
-      if ClrUsed > 0 then
-      begin
-        if BitCount <= 8 then
-        begin
-          MaxPal := Int64(1) shl BitCount;
-          if Int64(ClrUsed) > MaxPal then
-          begin
-            ErrMsg := 'BMP biClrUsed exceeds bit depth palette size';
-            Exit;
-          end;
-        end;
-        if 14 + Int64(BiSize) + Int64(ClrUsed) * 4 > FileSize then
-        begin
-          ErrMsg := 'BMP palette extends past end of file';
-          Exit;
-        end;
-      end;
-      // Guard TLazReaderDIB DoRLE4/DoRLE8 heap buffer overflow and unchecked Stream.Read loops.
-      if (Compression = 1) or (Compression = 2) then
-      begin
-        if BfOffBits > 0 then
-          PixelOffset := Int64(BfOffBits)
-        else
-        begin
-          PalCount := ClrUsed;
-          if PalCount = 0 then
-            PalCount := Int64(1) shl BitCount;
-          PixelOffset := 14 + Int64(BiSize) + PalCount * 4;
-        end;
-        if (PixelOffset < 14 + Int64(BiSize)) or (PixelOffset > FileSize) then
-        begin
-          ErrMsg := 'BMP RLE pixel offset out of range';
-          Exit;
-        end;
-        if Compression = 2 then
-          RleReadSize := ((Int64(4) * Int64(RawW) + 31) shr 5) shl 2
-        else
-          RleReadSize := ((Int64(RawW) + 3) shr 2) shl 2;
-        if not LazValidateBMPRLEStream(S, PixelOffset, RleReadSize, AbsH, Compression = 2, ErrMsg) then
-          Exit;
-      end;
-    end
+    if BfOffBits > 0 then
+      ExplicitOff := Int64(BfOffBits)
     else
-    begin
-      ErrMsg := 'unsupported BMP DIB header size';
+      ExplicitOff := -1;
+    if not LazValidateDIBStreamEx(S, 14, FileSize, ExplicitOff, False, ErrMsg) then
       Exit;
-    end;
+  end
+  else if (N >= 4) and (Hdr[0] = 0) and (Hdr[1] = 0) and
+          ((Hdr[2] = 1) or (Hdr[2] = 2)) and (Hdr[3] = 0) then
+  begin
+    if not LazValidateIconStream(S, ErrMsg) then
+      Exit;
+  end
+  else if (N >= 4) and
+          (Hdr[0] = Ord('i')) and (Hdr[1] = Ord('c')) and
+          (Hdr[2] = Ord('n')) and (Hdr[3] = Ord('s')) then
+  begin
+    if not LazValidateIcnsStream(S, ErrMsg) then
+      Exit;
   end
   else if (N >= 24) and
           (Hdr[0] = $89) and (Hdr[1] = $50) and (Hdr[2] = $4E) and (Hdr[3] = $47) and
@@ -2922,6 +3330,7 @@ begin
       Exit;
   end;
 
+  S.Position := 0;
   Result := True;
 end;
 
