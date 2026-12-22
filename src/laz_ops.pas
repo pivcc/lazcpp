@@ -2557,7 +2557,8 @@ begin
   BufPos := 0;
   BufLen := 0;
 
-  for Row := 0 to Height - 1 do
+  Row := 0;
+  while Row < Height do
   begin
     LinePos := 0;
     WriteNibble := False;
@@ -2709,6 +2710,7 @@ begin
         end;
       end;
     end;
+    Inc(Row);
   end;
 
   S.Position := 0;
