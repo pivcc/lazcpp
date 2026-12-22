@@ -110,7 +110,7 @@ This document is the authoritative architectural specification for `lazcpp`. All
 lazcpp/
 ├── README.md / README.zh-CN.md  # Bilingual overview & quick start
 ├── AGENTS.md                    # Coding Agent quick guide
-├── VERSION                      # Central release version (currently 1.5.5)
+├── VERSION                      # Central release version (currently 1.5.6)
 ├── LICENSE / COPYING.LGPL / THIRD_PARTY_NOTICES.md # Lazarus modified LGPL, LGPL v2 text & third-party notices
 ├── build.bat                    # Windows build entry point (scripts/build.ps1)
 ├── spec/
