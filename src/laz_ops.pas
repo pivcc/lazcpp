@@ -2488,11 +2488,240 @@ begin
   ErrMsg := 'truncated GIF stream';
 end;
 
+function LazValidateBMPRLEStream(S: TStream; PixelOffset: Int64; ReadSize: Int64;
+  Height: Int64; IsRLE4: Boolean; out ErrMsg: string): Boolean;
+var
+  Buf: array[0..4095] of Byte;
+  BufPos, BufLen: Integer;
+  FileSize, Row, LinePos: Int64;
+  B0, B1, NibbleCount, ByteCount: Byte;
+  WriteNibble: Boolean;
+
+  function ReadNextByte(out V: Byte): Boolean;
+  begin
+    if BufPos >= BufLen then
+    begin
+      BufLen := S.Read(Buf[0], SizeOf(Buf));
+      BufPos := 0;
+      if BufLen <= 0 then
+      begin
+        V := 0;
+        Exit(False);
+      end;
+    end;
+    V := Buf[BufPos];
+    Inc(BufPos);
+    Result := True;
+  end;
+
+  function SkipBytes(Count: Integer): Boolean;
+  var
+    Avail, Take: Integer;
+  begin
+    while Count > 0 do
+    begin
+      Avail := BufLen - BufPos;
+      if Avail <= 0 then
+      begin
+        BufLen := S.Read(Buf[0], SizeOf(Buf));
+        BufPos := 0;
+        if BufLen <= 0 then
+          Exit(False);
+        Avail := BufLen;
+      end;
+      Take := Count;
+      if Take > Avail then
+        Take := Avail;
+      Inc(BufPos, Take);
+      Dec(Count, Take);
+    end;
+    Result := True;
+  end;
+
+begin
+  Result := False;
+  ErrMsg := '';
+  FileSize := S.Size;
+  if (PixelOffset < 0) or (PixelOffset > FileSize) then
+  begin
+    ErrMsg := 'BMP RLE pixel offset out of range';
+    Exit;
+  end;
+  if (ReadSize <= 0) or (Height <= 0) then
+  begin
+    ErrMsg := 'invalid BMP RLE dimensions';
+    Exit;
+  end;
+
+  S.Position := PixelOffset;
+  BufPos := 0;
+  BufLen := 0;
+
+  Row := 0;
+  while Row < Height do
+  begin
+    LinePos := 0;
+    WriteNibble := False;
+    while True do
+    begin
+      if (not ReadNextByte(B0)) or (not ReadNextByte(B1)) then
+      begin
+        ErrMsg := 'truncated BMP RLE stream';
+        Exit;
+      end;
+
+      if B0 > 0 then
+      begin
+        if IsRLE4 then
+        begin
+          NibbleCount := B0;
+          if WriteNibble then
+          begin
+            if LinePos >= ReadSize then
+            begin
+              ErrMsg := 'BMP RLE4 data exceeds scanline buffer';
+              Exit;
+            end;
+            Inc(LinePos);
+            Dec(NibbleCount);
+          end;
+          ByteCount := (NibbleCount + 1) div 2;
+          if LinePos + ByteCount > ReadSize then
+          begin
+            ErrMsg := 'BMP RLE4 data exceeds scanline buffer';
+            Exit;
+          end;
+          WriteNibble := (NibbleCount and 1) = 1;
+          Inc(LinePos, ByteCount);
+          if WriteNibble then
+            Dec(LinePos);
+        end
+        else
+        begin
+          if LinePos + B0 > ReadSize then
+          begin
+            ErrMsg := 'BMP RLE8 data exceeds scanline buffer';
+            Exit;
+          end;
+          Inc(LinePos, B0);
+        end;
+      end
+      else
+      begin
+        case B1 of
+          0: Break; // End of scanline
+          1:
+            begin
+              // End of bitmap: reject early EOB because TLazReaderDIB still calls
+              // ReadScanLine on remaining rows without checking Stream.Read return.
+              if Row < Height - 1 then
+              begin
+                ErrMsg := 'early BMP RLE end-of-bitmap marker';
+                Exit;
+              end;
+              S.Position := 0;
+              Result := True;
+              Exit;
+            end;
+          2:
+            begin
+              ErrMsg := 'unsupported BMP RLE delta escape';
+              Exit;
+            end;
+        else
+          if IsRLE4 then
+          begin
+            NibbleCount := B1;
+            ByteCount := (NibbleCount + 1) div 2;
+            if not SkipBytes(ByteCount) then
+            begin
+              ErrMsg := 'truncated BMP RLE4 literal run';
+              Exit;
+            end;
+            if WriteNibble then
+            begin
+              while True do
+              begin
+                if LinePos >= ReadSize then
+                begin
+                  ErrMsg := 'BMP RLE4 data exceeds scanline buffer';
+                  Exit;
+                end;
+                Inc(LinePos);
+                Dec(NibbleCount);
+                if NibbleCount = 0 then
+                begin
+                  WriteNibble := False;
+                  Break;
+                end;
+                if LinePos >= ReadSize then
+                begin
+                  ErrMsg := 'BMP RLE4 data exceeds scanline buffer';
+                  Exit;
+                end;
+                Dec(NibbleCount);
+                if NibbleCount = 0 then
+                  Break;
+              end;
+            end
+            else
+            begin
+              if LinePos + ByteCount > ReadSize then
+              begin
+                ErrMsg := 'BMP RLE4 data exceeds scanline buffer';
+                Exit;
+              end;
+              WriteNibble := (NibbleCount and 1) = 1;
+              Inc(LinePos, ByteCount);
+              if WriteNibble then
+                Dec(LinePos);
+            end;
+            if (ByteCount and 1) = 1 then
+            begin
+              if not SkipBytes(1) then
+              begin
+                ErrMsg := 'truncated BMP RLE4 padding byte';
+                Exit;
+              end;
+            end;
+          end
+          else
+          begin
+            if LinePos + B1 > ReadSize then
+            begin
+              ErrMsg := 'BMP RLE8 data exceeds scanline buffer';
+              Exit;
+            end;
+            if not SkipBytes(B1) then
+            begin
+              ErrMsg := 'truncated BMP RLE8 literal run';
+              Exit;
+            end;
+            Inc(LinePos, B1);
+            if (B1 and 1) = 1 then
+            begin
+              if not SkipBytes(1) then
+              begin
+                ErrMsg := 'truncated BMP RLE8 padding byte';
+                Exit;
+              end;
+            end;
+          end;
+        end;
+      end;
+    end;
+    Inc(Row);
+  end;
+
+  S.Position := 0;
+  Result := True;
+end;
+
 function LazValidateImageStream(S: TStream; out ErrMsg: string): Boolean;
 var
   Hdr: array[0..127] of Byte;
   N: Integer;
-  FileSize, AbsH, MaxPal: Int64;
+  FileSize, AbsH, MaxPal, PixelOffset, RleReadSize, PalCount: Int64;
   BfOffBits, BiSize, Compression, ClrUsed, PW, PH: LongWord;
   RawW, RawH: LongInt;
   Planes, BitCount, CoreW, CoreH: Word;
@@ -2630,6 +2859,30 @@ begin
           ErrMsg := 'BMP palette extends past end of file';
           Exit;
         end;
+      end;
+      // Guard TLazReaderDIB DoRLE4/DoRLE8 heap buffer overflow and unchecked Stream.Read loops.
+      if (Compression = 1) or (Compression = 2) then
+      begin
+        if BfOffBits > 0 then
+          PixelOffset := Int64(BfOffBits)
+        else
+        begin
+          PalCount := ClrUsed;
+          if PalCount = 0 then
+            PalCount := Int64(1) shl BitCount;
+          PixelOffset := 14 + Int64(BiSize) + PalCount * 4;
+        end;
+        if (PixelOffset < 14 + Int64(BiSize)) or (PixelOffset > FileSize) then
+        begin
+          ErrMsg := 'BMP RLE pixel offset out of range';
+          Exit;
+        end;
+        if Compression = 2 then
+          RleReadSize := ((Int64(4) * Int64(RawW) + 31) shr 5) shl 2
+        else
+          RleReadSize := ((Int64(RawW) + 3) shr 2) shl 2;
+        if not LazValidateBMPRLEStream(S, PixelOffset, RleReadSize, AbsH, Compression = 2, ErrMsg) then
+          Exit;
       end;
     end
     else
