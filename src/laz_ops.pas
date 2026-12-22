@@ -166,9 +166,11 @@ procedure LazCancelPendingSyncTasks(CloseDispatcher: Boolean);
 
 implementation
 
-{$IFDEF LCLGTK3}
+{$IF DEFINED(LCLGTK3) OR DEFINED(MSWINDOWS)}
 uses
-  laz_rtti;
+  {$IFDEF LCLGTK3}laz_rtti{$ENDIF}
+  {$IF DEFINED(LCLGTK3) AND DEFINED(MSWINDOWS)},{$ENDIF}
+  {$IFDEF MSWINDOWS}Themes{$ENDIF};
 {$ENDIF}
 
 {$IFDEF UNIX}
@@ -342,6 +344,16 @@ begin
     {$ENDIF}
     Application.Scaled := True;
     Application.Initialize;
+    {$IFDEF MSWINDOWS}
+    // LAB-22: In DLL mode, TWin32ThemeServices initializes during DLL_PROCESS_ATTACH
+    // before Application.Initialize, and WidgetSet.AppHandle is a STATIC owner HWND
+    // that never dispatches WM_THEMECHANGED. Refresh theme state after
+    // Application.Initialize (outside DLL_PROCESS_ATTACH) so controls like TTabSheet
+    // pick up live UxTheme state and render active visual styles from the first frame
+    // instead of falling back to unthemed clBtnFace.
+    if (WidgetSet <> nil) and (ThemeServices <> nil) then
+      ThemeServices.UpdateThemes;
+    {$ENDIF}
     {$IFDEF UNIX}
     LazRestoreNumericLocale;
     {$ENDIF}
@@ -2864,6 +2876,39 @@ begin
   begin
     ErrMsg := 'unsupported DIB bitfields bit depth';
     Exit;
+  end;
+  if Compression = 3 then
+  begin
+    // Guard TLazReaderDIB.BitfieldsToFPColor: a $FFFFFFFF mask yields MaskSize=32,
+    // causing `V := V shr 32` to wrap to `shr 0` on x86/x86_64 (100% CPU hang).
+    if BiSize >= 108 then
+    begin
+      if N < 56 then
+      begin
+        ErrMsg := 'truncated DIB V4/V5 bitfields masks';
+        Exit;
+      end;
+      if (ReadLE32(Hdr, 40) = $FFFFFFFF) or (ReadLE32(Hdr, 44) = $FFFFFFFF) or
+         (ReadLE32(Hdr, 48) = $FFFFFFFF) or (ReadLE32(Hdr, 52) = $FFFFFFFF) then
+      begin
+        ErrMsg := 'invalid full-width DIB bitfields mask';
+        Exit;
+      end;
+    end
+    else
+    begin
+      if N < 52 then
+      begin
+        ErrMsg := 'truncated DIB bitfields masks';
+        Exit;
+      end;
+      if (ReadLE32(Hdr, 40) = $FFFFFFFF) or (ReadLE32(Hdr, 44) = $FFFFFFFF) or
+         (ReadLE32(Hdr, 48) = $FFFFFFFF) then
+      begin
+        ErrMsg := 'invalid full-width DIB bitfields mask';
+        Exit;
+      end;
+    end;
   end;
   if (Compression = 1) and (BitCount <> 8) then
   begin

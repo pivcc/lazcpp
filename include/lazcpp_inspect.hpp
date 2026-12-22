@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -343,6 +344,40 @@ inline bool capturePng(HWND hwnd, const std::string &outputPngPath) {
     // before PrintWindow snapshots the window surface.
     RedrawWindow(hwnd, nullptr, nullptr,
                  RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW);
+
+    // LAB-22: RedrawWindow updates GDI surfaces synchronously, but PrintWindow(...,
+    // PW_RENDERFULLCONTENT) reads DWM's redirection bitmap, which can still contain
+    // uninitialized RGB(0,0,0) pixels for newly shown child windows (e.g. TTabSheet)
+    // until DWM commits the next frame.
+    {
+        using DwmFlushFn = HRESULT (WINAPI *)(void);
+        using DwmIsCompFn = HRESULT (WINAPI *)(BOOL *);
+        struct DwmApi {
+            DwmFlushFn flush = nullptr;
+            DwmIsCompFn isCompositionEnabled = nullptr;
+            DwmApi() noexcept {
+                // Hold a dedicated refcount once for the cached function pointers so
+                // unloading lazcpp.dll (FreeDwmLibrary) cannot invalidate them.
+                HMODULE dwm = LoadLibraryA("dwmapi.dll");
+                if (!dwm) return;
+                FARPROC pFlush = GetProcAddress(dwm, "DwmFlush");
+                FARPROC pComp = GetProcAddress(dwm, "DwmIsCompositionEnabled");
+                static_assert(sizeof(DwmFlushFn) == sizeof(FARPROC), "DwmFlushFn size mismatch");
+                static_assert(sizeof(DwmIsCompFn) == sizeof(FARPROC), "DwmIsCompFn size mismatch");
+                if (pFlush) std::memcpy(&flush, &pFlush, sizeof(flush));
+                if (pComp) std::memcpy(&isCompositionEnabled, &pComp, sizeof(isCompositionEnabled));
+            }
+        };
+        static const DwmApi dwm;
+        BOOL compEnabled = FALSE;
+        if (dwm.isCompositionEnabled &&
+            SUCCEEDED(dwm.isCompositionEnabled(&compEnabled)) &&
+            compEnabled &&
+            dwm.flush &&
+            !IsIconic(hwnd)) {
+            (void)dwm.flush();
+        }
+    }
 
     HGDIOBJ oldObj = SelectObject(memDc, bmp);
     RECT fillRc{0, 0, w, h};
