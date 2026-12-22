@@ -1619,6 +1619,70 @@ var
     Result := True;
   end;
 
+  function ValidateAllocByValue(VT: TValueType): Boolean;
+  var
+    B1: Byte;
+    B2: array[0..1] of Byte;
+    B4: array[0..3] of Byte;
+    B8: array[0..7] of Byte;
+    Val: Int64;
+  begin
+    Result := False;
+    case VT of
+      vaInt8:
+        begin
+          if not ReadByte(B1) then
+          begin
+            AErrMsg := 'truncated ImageList.AllocBy value';
+            Exit;
+          end;
+          Val := ShortInt(B1);
+        end;
+      vaInt16:
+        begin
+          if (S.Size - S.Position < 2) or (S.Read(B2[0], 2) <> 2) then
+          begin
+            AErrMsg := 'truncated ImageList.AllocBy value';
+            Exit;
+          end;
+          Val := SmallInt(Word(B2[0]) or (Word(B2[1]) shl 8));
+        end;
+      vaInt32:
+        begin
+          if (S.Size - S.Position < 4) or (S.Read(B4[0], 4) <> 4) then
+          begin
+            AErrMsg := 'truncated ImageList.AllocBy value';
+            Exit;
+          end;
+          Val := LongInt(LongWord(B4[0]) or (LongWord(B4[1]) shl 8) or
+                         (LongWord(B4[2]) shl 16) or (LongWord(B4[3]) shl 24));
+        end;
+      vaInt64, vaQWord:
+        begin
+          if (S.Size - S.Position < 8) or (S.Read(B8[0], 8) <> 8) then
+          begin
+            AErrMsg := 'truncated ImageList.AllocBy value';
+            Exit;
+          end;
+          Val := Int64(QWord(B8[0]) or (QWord(B8[1]) shl 8) or
+                       (QWord(B8[2]) shl 16) or (QWord(B8[3]) shl 24) or
+                       (QWord(B8[4]) shl 32) or (QWord(B8[5]) shl 40) or
+                       (QWord(B8[6]) shl 48) or (QWord(B8[7]) shl 56));
+        end;
+    else
+      AErrMsg := 'ImageList.AllocBy must be an integer';
+      Exit;
+    end;
+    // imglist.inc AllocData computes ACount mod FAllocBy (div-by-zero if <= 0)
+    // and rounds ACount up (32-bit SetLength overflow risk if huge).
+    if (Val <= 0) or (Val > 1024) then
+    begin
+      AErrMsg := 'ImageList.AllocBy out of range';
+      Exit;
+    end;
+    Result := True;
+  end;
+
   function WalkObject(Depth: Integer): Boolean; forward;
 
   function WalkValue(const AObjCls, APropName: string; ValDepth: Integer): Boolean;
@@ -1629,6 +1693,7 @@ var
     StrTmp: string;
     NextB: Byte;
     BinBuf: TMemoryStream;
+    RegCls: TComponentClass;
   begin
     Result := False;
     if ValDepth > MAX_VAL_DEPTH then
@@ -1647,6 +1712,16 @@ var
       Exit;
     end;
     VT := TValueType(TagByte);
+    if SameText(APropName, 'AllocBy') then
+    begin
+      RegCls := LazFindRegisteredClass(AObjCls);
+      if SameText(AObjCls, 'TImageList') or
+         ((RegCls <> nil) and RegCls.InheritsFrom(TCustomImageList)) then
+      begin
+        Result := ValidateAllocByValue(VT);
+        Exit;
+      end;
+    end;
     case VT of
       vaNull, vaFalse, vaTrue, vaNil:
         Result := True;
