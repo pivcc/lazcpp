@@ -802,7 +802,7 @@ jobs:
       matrix:
         include:
           - arch: arm64
-            runner: macos-15
+            runner: macos-26
             sf_dir: Lazarus%20macOS%20aarch64
             laz_zip: lazarus-darwin-aarch64-4.4.zip
           - arch: x64
