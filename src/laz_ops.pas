@@ -21,11 +21,14 @@ uses
   InterfaceBase, LCLProc, LCLType, laz_types;
 
 const
-  LAZ_MAX_CONTROL_DIM    = 100000;
-  LAZ_MAX_CONTROL_COORD  = 100000;
-  LAZ_MAX_CONTROL_PIXELS = Int64(67108864); // 64 MP (blocks 16384x65535 4 GiB Qt QPixmap OOM)
-  LAZ_MAX_FONT_SIZE      = 1024;
-  LAZ_MAX_FONT_HEIGHT    = 1024;
+  LAZ_MAX_CONTROL_DIM      = 100000;
+  LAZ_MAX_CONTROL_COORD    = 100000;
+  LAZ_MAX_CONTROL_PIXELS   = Int64(67108864); // 64 MP (blocks 16384x65535 4 GiB Qt QPixmap OOM)
+  LAZ_MAX_FONT_SIZE        = 1024;
+  LAZ_MAX_FONT_HEIGHT      = 1024;
+  LAZ_MAX_IMAGE_FILE_BYTES = Int64(128) * 1024 * 1024;
+  LAZ_MAX_IMAGE_DIM        = 16384;
+  LAZ_MAX_IMAGE_PIXELS     = Int64(64) * 1024 * 1024;
 
 function LazCheckControlBounds(Left, Top, Width, Height: Int64; out ErrMsg: string): Boolean;
 function LazValidateBMPRLEStream(S: TStream; PixelOffset: Int64; ReadSize: Int64;
@@ -1901,6 +1904,7 @@ var
   RawImg: TRawImage;
   Desc: TRawImageDescription;
   Bpp, DstStride, SrcStride: SizeInt;
+  MinStride: Int64;
   RShift, GShift, BShift, AShift, PadShift: Integer;
   HasAlpha, BottomUp, FastPathOk: Boolean;
   Row, Col, DstY: Int32;
@@ -1913,11 +1917,24 @@ begin
     LazSetError(LAZ_ERR_INVALID, 'laz_canvas_blit_rgba: invalid argument');
     Exit(LAZ_ERR_INVALID);
   end;
-  C := TCanvas(CanvasObj);
-  if StrideBytes <= 0 then
-    SrcStride := SizeInt(Width) * 4
+  if (Width > LAZ_MAX_IMAGE_DIM) or (Height > LAZ_MAX_IMAGE_DIM) or
+     (Int64(Width) * Int64(Height) > LAZ_MAX_IMAGE_PIXELS) then
+  begin
+    LazSetError(LAZ_ERR_INVALID, 'laz_canvas_blit_rgba: invalid dimensions');
+    Exit(LAZ_ERR_INVALID);
+  end;
+  MinStride := Int64(Width) * 4;
+  if StrideBytes = 0 then
+    SrcStride := SizeInt(MinStride)
+  else if (StrideBytes < 0) or (Int64(StrideBytes) < MinStride) or
+          (Int64(Height - 1) * Int64(StrideBytes) + MinStride > Int64(LAZ_MAX_IMAGE_PIXELS) * 4) then
+  begin
+    LazSetError(LAZ_ERR_INVALID, 'laz_canvas_blit_rgba: invalid stride');
+    Exit(LAZ_ERR_INVALID);
+  end
   else
     SrcStride := SizeInt(StrideBytes);
+  C := TCanvas(CanvasObj);
   Bmp := TBitmap.Create;
   RawImg.Init;
   try
@@ -2017,11 +2034,6 @@ begin
   RawImg.FreeData;
   Bmp.Free;
 end;
-
-const
-  LAZ_MAX_IMAGE_FILE_BYTES = Int64(128) * 1024 * 1024;
-  LAZ_MAX_IMAGE_DIM        = 16384;
-  LAZ_MAX_IMAGE_PIXELS     = Int64(64) * 1024 * 1024;
 
 function ReadLE16(const Buf: array of Byte; Offset: Integer): Word; inline;
 begin

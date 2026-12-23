@@ -869,6 +869,85 @@ begin
   end;
 end;
 
+const
+  LAZ_MAX_FORM_CAPTION_BYTES = 4096;
+
+function LazIsValidUTF8(const S: string): Boolean;
+var
+  I, Len: SizeInt;
+  B0, B1, B2, B3: Byte;
+begin
+  Len := Length(S);
+  I := 1;
+  while I <= Len do
+  begin
+    B0 := Ord(S[I]);
+    if B0 < $80 then
+      Inc(I)
+    else if (B0 >= $C2) and (B0 <= $DF) then
+    begin
+      if Len - I < 1 then Exit(False);
+      B1 := Ord(S[I + 1]);
+      if (B1 < $80) or (B1 > $BF) then Exit(False);
+      Inc(I, 2);
+    end
+    else if (B0 >= $E0) and (B0 <= $EF) then
+    begin
+      if Len - I < 2 then Exit(False);
+      B1 := Ord(S[I + 1]);
+      B2 := Ord(S[I + 2]);
+      if (B2 < $80) or (B2 > $BF) then Exit(False);
+      if (B0 = $E0) and ((B1 < $A0) or (B1 > $BF)) then Exit(False)
+      else if (B0 = $ED) and ((B1 < $80) or (B1 > $9F)) then Exit(False)
+      else if (B1 < $80) or (B1 > $BF) then Exit(False);
+      Inc(I, 3);
+    end
+    else if (B0 >= $F0) and (B0 <= $F4) then
+    begin
+      if Len - I < 3 then Exit(False);
+      B1 := Ord(S[I + 1]);
+      B2 := Ord(S[I + 2]);
+      B3 := Ord(S[I + 3]);
+      if (B2 < $80) or (B2 > $BF) or (B3 < $80) or (B3 > $BF) then Exit(False);
+      if (B0 = $F0) and ((B1 < $90) or (B1 > $BF)) then Exit(False)
+      else if (B0 = $F4) and ((B1 < $80) or (B1 > $8F)) then Exit(False)
+      else if (B1 < $80) or (B1 > $BF) then Exit(False);
+      Inc(I, 4);
+    end
+    else
+      Exit(False);
+  end;
+  Result := True;
+end;
+
+function LazCheckControlStringProp(Target: TObject; Info: PPropInfo;
+  const S, PropPath: string; out ErrMsg: string): Boolean;
+var
+  PropName: string;
+begin
+  Result := True;
+  ErrMsg := '';
+  PropName := string(Info^.Name);
+  if (Target is TControl) and
+     (SameText(PropName, 'Caption') or
+      SameText(PropName, 'Text') or
+      SameText(PropName, 'Hint')) then
+  begin
+    if not LazIsValidUTF8(S) then
+    begin
+      ErrMsg := 'Invalid UTF-8 string for property ' + PropPath;
+      Exit(False);
+    end;
+    if (Target is TCustomForm) and SameText(PropName, 'Caption') and
+       (Length(S) > LAZ_MAX_FORM_CAPTION_BYTES) then
+    begin
+      ErrMsg := 'Form Caption exceeds maximum length (' +
+                IntToStr(LAZ_MAX_FORM_CAPTION_BYTES) + ' bytes) for property ' + PropPath;
+      Exit(False);
+    end;
+  end;
+end;
+
 function laz_prop_set_str(Obj: TLazHandle; PropPath: PChar; Value: PChar): Int32; LAZ_CALL;
 var
   Target: TObject;
@@ -1104,6 +1183,11 @@ begin
     case Info^.PropType^.Kind of
       tkSString, tkLString, tkAString:
         begin
+          if not LazCheckControlStringProp(Target, Info, S, string(PropPath), ErrMsg) then
+          begin
+            LazSetError(LAZ_ERR_INVALID, ErrMsg);
+            Exit(LAZ_ERR_INVALID);
+          end;
           if (Target is TCustomLabel) and SameText(string(Info^.Name), 'Caption') then
           begin
             if not LazCheckLabelAutoSize(TCustomLabel(Target), S,
@@ -1117,9 +1201,23 @@ begin
           SetStrProp(Target, Info, S);
         end;
       tkWString:
-        SetWideStrProp(Target, Info, UTF8Decode(S));
+        begin
+          if not LazCheckControlStringProp(Target, Info, S, string(PropPath), ErrMsg) then
+          begin
+            LazSetError(LAZ_ERR_INVALID, ErrMsg);
+            Exit(LAZ_ERR_INVALID);
+          end;
+          SetWideStrProp(Target, Info, UTF8Decode(S));
+        end;
       tkUString:
-        SetUnicodeStrProp(Target, Info, UTF8Decode(S));
+        begin
+          if not LazCheckControlStringProp(Target, Info, S, string(PropPath), ErrMsg) then
+          begin
+            LazSetError(LAZ_ERR_INVALID, ErrMsg);
+            Exit(LAZ_ERR_INVALID);
+          end;
+          SetUnicodeStrProp(Target, Info, UTF8Decode(S));
+        end;
       tkEnumeration:
         begin
           {$IF DEFINED(LCLQT5) OR DEFINED(LCLQT6)}

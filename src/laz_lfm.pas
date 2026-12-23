@@ -1952,10 +1952,12 @@ begin
   Result := True;
 end;
 
+const
+  LAZ_MAX_LFM_TEXT_BYTES = Int64(128) * 1024 * 1024;
+
 function TLazFormReader.ReadStreamIntoForm(AStream: TStream; ARoot: TComponent): Int32;
 const
   TPF0_MAGIC: array[0..3] of Byte = ($54, $50, $46, $30);
-  MAX_LFM_TEXT_BYTES = Int64(128) * 1024 * 1024;
 var
   Hdr: array[0..511] of Byte;
   ReadN, StartPos, I: Integer;
@@ -2007,7 +2009,7 @@ begin
       end;
 
       TextLen := AStream.Size - StartPos;
-      if (TextLen <= 0) or (TextLen > MAX_LFM_TEXT_BYTES) then
+      if (TextLen <= 0) or (TextLen > LAZ_MAX_LFM_TEXT_BYTES) then
       begin
         LazSetError(LAZ_ERR_INVALID, 'LFM form resource size out of range');
         Exit(LAZ_ERR_INVALID);
@@ -2275,7 +2277,9 @@ var
   Loader: TLazFormReader;
 begin
   LazClearError;
-  if (FormObj = nil) or (Data = nil) or (DataLen <= 0) or not (TObject(FormObj) is TComponent) then
+  if (FormObj = nil) or (Data = nil) or (DataLen <= 0) or
+     (Int64(DataLen) > LAZ_MAX_LFM_TEXT_BYTES) or
+     not (TObject(FormObj) is TComponent) then
   begin
     LazSetError(LAZ_ERR_INVALID, 'laz_load_lfm_memory: invalid arguments');
     Exit(LAZ_ERR_INVALID);
