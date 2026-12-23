@@ -966,6 +966,21 @@ def main() -> int:
 
         probe_obj = pdir / f"laz_probe_{gkey}.o"
         if not probe_obj.is_file():
+            # On AArch64 (Linux arm64 / macOS arm64), `fpc -s` emits .s + ppas*.sh
+            # instead of assembling directly with an internal assembler.
+            ppas_cands = sorted(pdir.glob("ppas*.sh"))
+            if ppas_cands:
+                ppas_txt = ppas_cands[0].read_text(encoding="utf-8", errors="replace")
+                if "echo Assembling " in ppas_txt:
+                    asm_lines = []
+                    for ln in ppas_txt.splitlines():
+                        if ln.startswith("echo Linking "):
+                            break
+                        asm_lines.append(ln)
+                    asm_sh = pdir / "asm_only.sh"
+                    asm_sh.write_text("\n".join(asm_lines) + "\n", encoding="utf-8")
+                    subprocess.run(["sh", str(asm_sh)], cwd=str(pdir), check=True)
+        if not probe_obj.is_file():
             # On macOS/ELF sometimes .o is next to executable name without extension.
             cands = list(pdir.glob(f"laz_probe_{gkey}*.o"))
             if not cands:
