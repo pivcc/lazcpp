@@ -876,12 +876,15 @@ jobs:
           bash scripts/gen-static-lib-macos.sh ${{ matrix.arch }}
           echo "=== Verify macOS ${{ matrix.arch }} lazcpp::sdk_static ==="
           rm -rf /tmp/st-smoke-mac && mkdir -p /tmp/st-smoke-mac
-          printf 'cmake_minimum_required(VERSION 3.15)\nproject(static_smoke LANGUAGES CXX)\nfind_package(lazcpp CONFIG REQUIRED)\nadd_executable(static_smoke main.cpp)\ntarget_link_libraries(static_smoke PRIVATE lazcpp::sdk_static)\nlazcpp_configure_app(static_smoke)\n' > /tmp/st-smoke-mac/CMakeLists.txt
+          printf 'cmake_minimum_required(VERSION 3.15)\nproject(static_smoke LANGUAGES CXX)\nfind_package(lazcpp CONFIG REQUIRED)\nadd_executable(static_smoke main.cpp)\ntarget_link_libraries(static_smoke PRIVATE lazcpp::sdk_static)\nlazcpp_configure_app(static_smoke)\nadd_executable(static_smoke_all main_all.cpp)\ntarget_link_libraries(static_smoke_all PRIVATE lazcpp::sdk_static)\nlazcpp_configure_app(static_smoke_all)\nlazcpp_enable_static_eager_all(static_smoke_all)\n' > /tmp/st-smoke-mac/CMakeLists.txt
           printf '#include "lazcpp.hpp"\n#include <iostream>\nint main(){ laz::Runtime rt; laz::Application::instance().title("st").initialize(); auto f=laz::Form::createStandalone(); f->caption("OK").bounds(40,40,320,200).show(); laz::Application::instance().processMessages(); std::cout << "STATIC_SMOKE_PASS " << rt.versionString() << "\\n"; return 0; }\n' > /tmp/st-smoke-mac/main.cpp
+          printf '#include "lazcpp.hpp"\n#include <iostream>\nint main(){ laz::Runtime rt; laz::Application::instance().title("sta").initialize(); auto f=laz::Form::createStandalone(); f->caption("OK").bounds(40,40,320,200); auto g=f->add<laz::StringGrid>(2,2).bounds(8,8,200,120); g.cell(0,0,"ok"); f->show(); laz::Application::instance().processMessages(); std::cout << "STATIC_SMOKE_ALL_PASS " << g.cell(0,0) << "\\n"; return 0; }\n' > /tmp/st-smoke-mac/main_all.cpp
           cmake -S /tmp/st-smoke-mac -B /tmp/st-smoke-mac/b -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$PWD/build/sdk"
           cmake --build /tmp/st-smoke-mac/b
           ! otool -L /tmp/st-smoke-mac/b/static_smoke | tail -n +2 | grep -qi liblazcpp
+          ! otool -L /tmp/st-smoke-mac/b/static_smoke_all | tail -n +2 | grep -qi liblazcpp
           /tmp/st-smoke-mac/b/static_smoke
+          /tmp/st-smoke-mac/b/static_smoke_all
           bash scripts/lfm-inspect.sh examples/scada-studio/forms/ScadaStudio.lfm build/lfm-inspect-mac
 
       - name: Verify LAB-21 Cocoa async scroll-adjust UAF fix (arm64/x64)

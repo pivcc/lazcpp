@@ -3401,11 +3401,18 @@ begin
     if not LazValidateIcnsStream(S, ErrMsg) then
       Exit;
   end
-  else if (N >= 24) and
+  else if (N >= 8) and
           (Hdr[0] = $89) and (Hdr[1] = $50) and (Hdr[2] = $4E) and (Hdr[3] = $47) and
-          (Hdr[4] = $0D) and (Hdr[5] = $0A) and (Hdr[6] = $1A) and (Hdr[7] = $0A) and
-          (Hdr[12] = Ord('I')) and (Hdr[13] = Ord('H')) and (Hdr[14] = Ord('D')) and (Hdr[15] = Ord('R')) then
+          (Hdr[4] = $0D) and (Hdr[5] = $0A) and (Hdr[6] = $1A) and (Hdr[7] = $0A) then
   begin
+    if (N < 33) or (FileSize < 33) or
+       (ReadBE32(Hdr, 8) <> 13) or
+       (Hdr[12] <> Ord('I')) or (Hdr[13] <> Ord('H')) or
+       (Hdr[14] <> Ord('D')) or (Hdr[15] <> Ord('R')) then
+    begin
+      ErrMsg := 'invalid or truncated PNG IHDR';
+      Exit;
+    end;
     PW := ReadBE32(Hdr, 16);
     PH := ReadBE32(Hdr, 20);
     if (PW = 0) or (PH = 0) or
