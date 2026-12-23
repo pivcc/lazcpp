@@ -303,6 +303,8 @@ if [[ -d "$ROOT/include/lazcpp" ]]; then
   cp -rf "$ROOT/include/lazcpp" "$SDK_DIR/include/"
 fi
 cp -f "$ROOT/cmake/lazcppConfig.cmake" "$SDK_DIR/lazcppConfig.cmake"
+mkdir -p "$SDK_DIR/scripts"
+cp -f "$ROOT/scripts/lfm2hpp.py" "$SDK_DIR/scripts/lfm2hpp.py"
 cp -f "$SO_SRC" "$SDK_DIR/linux-${ARCH}/liblazcpp.so"
 cp -f "$EMB_LIB_SRC" "$SDK_DIR/linux-${ARCH}/liblazcpp_embedded.a"
 if [[ -f "$ROOT/build/bin/linux-${ARCH}-${WS}/liblazcpp_static.a" ]]; then

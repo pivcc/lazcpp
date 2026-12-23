@@ -29,7 +29,7 @@ lazcpp_configure_app(myapp)
 4. **Prefer Adaptive Layouts Over Hardcoded Pixels**:
    - App shells: `align(LAZ_AL_TOP / BOTTOM / LEFT / RIGHT / CLIENT)` + `Splitter` + `margin(px)` + `padding(px)`;
    - Settings dialogs: `laz::FormLayout` (two-column aligned); sequential groups: `laz::VBox` / `laz::HBox`.
-5. **Use Pure-Text `.lfm` for Complex UIs**: `lazcpp` loads pure-text `.lfm` natively (auto-ignoring Lazarus IDE design-time event stubs). After editing `.lfm`, run `pwsh -NoProfile -File scripts\lfm-inspect.ps1 <file.lfm> build\lfm-inspect` (Windows) or `bash scripts/lfm-inspect.sh <file.lfm> build/lfm-inspect` (Linux/macOS) for zero-recompile layout auditing and per-tab PNG captures.
+5. **Use Pure-Text `.lfm` for Complex UIs**: `lazcpp` loads pure-text `.lfm` natively (auto-ignoring Lazarus IDE design-time event stubs). After editing `.lfm`, run `pwsh -NoProfile -File scripts\lfm-inspect.ps1 <file.lfm> build\lfm-inspect` (Windows) or `bash scripts/lfm-inspect.sh <file.lfm> build/lfm-inspect` (Linux/macOS) for zero-recompile layout auditing and per-tab PNG captures. Use `lazcpp_add_lfm(...)` / `scripts/lfm2hpp.py` for typed binding, embedding, and wrapper hooks (see [lfm-embedding.md](lfm-embedding.md)).
 
 ## 3. Runtime, Thread Dispatch & Universal RTTI (`namespace laz`)
 

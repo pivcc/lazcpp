@@ -277,6 +277,9 @@ if (Test-Path -LiteralPath $splitSrc) {
 Copy-Item -LiteralPath (Join-Path $root 'cmake\lazcppConfig.cmake') -Destination (Join-Path $sdkDir 'lazcppConfig.cmake') -Force
 Copy-Item -LiteralPath (Join-Path $root 'cmake\lazcpp_app.manifest') -Destination (Join-Path $sdkDir 'lazcpp_app.manifest') -Force
 Copy-Item -LiteralPath (Join-Path $root 'cmake\lazcpp_app.rc') -Destination (Join-Path $sdkDir 'lazcpp_app.rc') -Force
+$sdkScripts = Join-Path $sdkDir 'scripts'
+New-Item -ItemType Directory -Path $sdkScripts -Force | Out-Null
+Copy-Item -LiteralPath (Join-Path $root 'scripts\lfm2hpp.py') -Destination (Join-Path $sdkScripts 'lfm2hpp.py') -Force
 
 foreach ($a in @('x64', 'x86')) {
     $srcBin = Join-Path $root "build\bin\$a"

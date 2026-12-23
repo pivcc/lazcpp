@@ -136,6 +136,7 @@ int main() {
 |---|---|---|
 | [doc/en/architecture.md](doc/en/architecture.md) | [doc/架构设计.md](doc/架构设计.md) | **Core Spec**: 5-layer architecture, ABI v1, universal RTTI, re-entrant-safe events, `AliveToken`, `.lfm` loader |
 | [doc/en/AI_GUIDE.md](doc/en/AI_GUIDE.md) | [doc/AI_GUIDE.md](doc/AI_GUIDE.md) | High-density C++ & `.lfm` cheat sheet for developers and AI coding agents |
+| [doc/en/lfm-embedding.md](doc/en/lfm-embedding.md) | [doc/LFM内嵌与绑定.md](doc/LFM内嵌与绑定.md) | Build-time typed `.lfm` binding (`lfm2hpp.py`), `lazcpp_add_lfm`, embedding & wrapper hooks |
 | [doc/en/evaluation-and-migration.md](doc/en/evaluation-and-migration.md) | [doc/选型与迁移.md](doc/选型与迁移.md) | Objective comparison vs Qt 6 / wxWidgets / ImGui / FLTK / WinUI 3, 104 `lcl-all` classes (119 built-in in `full`) & Qt migration guide |
 | [doc/en/linux-backends.md](doc/en/linux-backends.md) | [doc/Linux跨平台实测与后端指南.md](doc/Linux跨平台实测与后端指南.md) | Linux Qt6 / Qt5 / GTK3 / GTK2 benchmarks, openEuler & Win11 stress results, and troubleshooting |
 | [doc/en/third-party-controls.md](doc/en/third-party-controls.md) | [doc/第三方控件接入.md](doc/第三方控件接入.md) | `3rd-party/` manifest plugin spec, `TLazLedGauge` example, and open-source Lazarus widget integration |

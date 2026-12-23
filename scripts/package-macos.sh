@@ -40,6 +40,8 @@ for h in lazcpp.h lazcpp.hpp lazcpp_embedded.hpp lazcpp_widgets.hpp lazcpp_inspe
 done
 [[ -d "$ROOT/include/lazcpp" ]] && cp -rf "$ROOT/include/lazcpp" "$STAGE_DIR/include/"
 cp -f "$ROOT/cmake/lazcppConfig.cmake" "$STAGE_DIR/lazcppConfig.cmake"
+mkdir -p "$STAGE_DIR/scripts"
+cp -f "$ROOT/scripts/lfm2hpp.py" "$STAGE_DIR/scripts/lfm2hpp.py"
 cp -f "$DYLIB_SRC" "$STAGE_DIR/macos-${ARCH}/liblazcpp.dylib"
 EMB_SRC="$ROOT/build/bin/macos-${ARCH}-cocoa/liblazcpp_embedded.a"
 [[ -f "$EMB_SRC" ]] && cp -f "$EMB_SRC" "$STAGE_DIR/macos-${ARCH}/liblazcpp_embedded.a"

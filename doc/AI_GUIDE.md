@@ -29,7 +29,7 @@ lazcpp_configure_app(myapp)
 4. **布局优先用自适应，少算像素**：
    - 主框架用 `align(LAZ_AL_TOP / BOTTOM / LEFT / RIGHT / CLIENT)` + `Splitter` + `margin(px)` + `padding(px)`；
    - 设置表单用 `laz::FormLayout`（两列自动对齐）；顺序排布用 `laz::VBox` / `laz::HBox`。
-5. **超复杂界面优先人机共编纯文本 `.lfm`**：`lazcpp` 运行库原生直载 `.lfm`（无需预转二进制流，自动忽略 Lazarus IDE 设计期事件占位符）；改完 `.lfm` 直接运行 `pwsh -NoProfile -File scripts\lfm-inspect.ps1 <file.lfm> build\lfm-inspect`（Windows）或 `bash scripts/lfm-inspect.sh <file.lfm> build/lfm-inspect`（Linux/macOS）零重编自动体检与逐页截图！
+5. **超复杂界面优先人机共编纯文本 `.lfm`**：`lazcpp` 运行库原生直载 `.lfm`（无需预转二进制流，自动忽略 Lazarus IDE 设计期事件占位符）；改完 `.lfm` 直接运行 `pwsh -NoProfile -File scripts\lfm-inspect.ps1 <file.lfm> build\lfm-inspect`（Windows）或 `bash scripts/lfm-inspect.sh <file.lfm> build/lfm-inspect`（Linux/macOS）零重编自动体检与逐页截图！需要强类型绑定、内嵌防检索或构建期变换时用 `lazcpp_add_lfm(...)` / `scripts/lfm2hpp.py`（见 [doc/LFM内嵌与绑定.md](LFM内嵌与绑定.md)）。
 
 ## 3. 核心运行时与通用 RTTI（`namespace laz`）
 

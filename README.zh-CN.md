@@ -136,6 +136,7 @@ int main() {
 |---|---|---|
 | [doc/架构设计.md](doc/架构设计.md) | [architecture.md](doc/en/architecture.md) | **核心规范**：5 层架构、ABI v1、通用 RTTI 引擎、重入安全事件槽、`AliveToken` 与 `.lfm` 直载 |
 | [doc/AI_GUIDE.md](doc/AI_GUIDE.md) | [AI_GUIDE.md](doc/en/AI_GUIDE.md) | 给 AI / Coding Agent 与 C++ 开发者的高密度速查手册（4 行 CMake、精准 API、`.lfm` 规范与视觉自检） |
+| [doc/LFM内嵌与绑定.md](doc/LFM内嵌与绑定.md) | [lfm-embedding.md](doc/en/lfm-embedding.md) | 构建期强类型 `.lfm` 绑定（`lfm2hpp.py`）、`lazcpp_add_lfm`、内嵌与混淆包装钩子 |
 | [doc/选型与迁移.md](doc/选型与迁移.md) | [evaluation-and-migration.md](doc/en/evaluation-and-migration.md) | C++ 友好度客观评价、`lcl-all` 104 类（`full` 119 个内置类）与 3rd-party 清单、Qt/wxWidgets 对标与迁移建议 |
 | [doc/Linux跨平台实测与后端指南.md](doc/Linux跨平台实测与后端指南.md) | [linux-backends.md](doc/en/linux-backends.md) | **Linux 跨平台与多后端压测实测**：Qt6 / Qt5 / GTK3 / GTK2 对比、openEuler 与 Win11 压测报告与避坑清单 |
 | [doc/第三方控件接入.md](doc/第三方控件接入.md) | [third-party-controls.md](doc/en/third-party-controls.md) | `3rd-party/` 清单式插件接入规范、内置 `TLazLedGauge` 范例与开源控件集成 |

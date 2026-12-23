@@ -375,3 +375,137 @@ function(lazcpp_configure_app target_name)
             VERBATIM)
     endif()
 endfunction()
+
+# Generate a C++11-C++23 typed UI binding header (and optional embedded .cpp / wrapper call)
+# from a Lazarus text .lfm file at build time.
+# Usage:
+#   lazcpp_add_lfm(<target>
+#       LFM <path/to/Form.lfm>
+#       [NAME <UiStructName>]
+#       [NAMESPACE <ns>]
+#       [OUTPUT_DIR <dir>]
+#       [NO_EMBED]
+#       [EMIT_CPP]
+#       [EMIT_STATIC_REG]
+#       [STRICT_TYPES]
+#       [CLASS_MAP <json>]
+#       [WRAP_INCLUDE <hdr>...]
+#       [WRAP_CALL <expr>]
+#       [WRAP_FORMAT <bytes|raw>]
+#       [TRANSFORM_CMD <cmd>]
+#       [TRANSFORM_DEPENDS <file>...]
+#   )
+function(lazcpp_add_lfm target_name)
+    cmake_parse_arguments(ARG
+        "NO_EMBED;EMIT_CPP;EMIT_STATIC_REG;STRICT_TYPES"
+        "LFM;NAME;NAMESPACE;OUTPUT_DIR;CLASS_MAP;WRAP_CALL;WRAP_FORMAT;TRANSFORM_CMD"
+        "WRAP_INCLUDE;TRANSFORM_DEPENDS"
+        ${ARGN})
+
+    if(NOT ARG_LFM)
+        message(FATAL_ERROR "lazcpp_add_lfm: LFM argument is required")
+    endif()
+
+    get_filename_component(_laz_lfm_abs "${ARG_LFM}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+    if(NOT EXISTS "${_laz_lfm_abs}")
+        message(FATAL_ERROR "lazcpp_add_lfm: LFM file not found: ${_laz_lfm_abs}")
+    endif()
+
+    set(_laz_lfm2hpp "${_LAZCPP_SDK_DIR}/scripts/lfm2hpp.py")
+    if(NOT EXISTS "${_laz_lfm2hpp}")
+        set(_laz_lfm2hpp "${_LAZCPP_SDK_DIR}/../scripts/lfm2hpp.py")
+    endif()
+    if(NOT EXISTS "${_laz_lfm2hpp}")
+        message(FATAL_ERROR "lazcpp_add_lfm: lfm2hpp.py not found under ${_LAZCPP_SDK_DIR}")
+    endif()
+
+    find_package(Python3 COMPONENTS Interpreter REQUIRED)
+
+    get_filename_component(_laz_lfm_stem "${_laz_lfm_abs}" NAME_WLE)
+    string(REGEX REPLACE "[^A-Za-z0-9_]" "_" _laz_lfm_stem_safe "${_laz_lfm_stem}")
+    if(ARG_NAME)
+        set(_laz_base_name "${ARG_NAME}")
+    else()
+        set(_laz_base_name "Ui${_laz_lfm_stem_safe}")
+    endif()
+
+    if(ARG_OUTPUT_DIR)
+        get_filename_component(_laz_out_dir "${ARG_OUTPUT_DIR}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_BINARY_DIR}")
+    else()
+        set(_laz_out_dir "${CMAKE_CURRENT_BINARY_DIR}/generated/${target_name}")
+    endif()
+
+    set(_laz_out_hpp "${_laz_out_dir}/${_laz_base_name}.hpp")
+    set(_laz_outputs "${_laz_out_hpp}")
+    set(_laz_deps "${_laz_lfm_abs}" "${_laz_lfm2hpp}")
+    set(_laz_cmd
+        "${Python3_EXECUTABLE}" "${_laz_lfm2hpp}"
+        "${_laz_lfm_abs}"
+        "-o" "${_laz_out_hpp}"
+        "--name" "${_laz_base_name}"
+        "--sdk-include" "${LAZCPP_INCLUDE_DIR}"
+    )
+    if(ARG_NAMESPACE)
+        list(APPEND _laz_cmd "--namespace" "${ARG_NAMESPACE}")
+    endif()
+    if(ARG_NO_EMBED)
+        list(APPEND _laz_cmd "--no-embed")
+    endif()
+    if(ARG_STRICT_TYPES)
+        list(APPEND _laz_cmd "--strict-types")
+    endif()
+    if(ARG_CLASS_MAP)
+        get_filename_component(_laz_cm_abs "${ARG_CLASS_MAP}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+        if(NOT EXISTS "${_laz_cm_abs}")
+            message(FATAL_ERROR "lazcpp_add_lfm: CLASS_MAP not found: ${_laz_cm_abs}")
+        endif()
+        list(APPEND _laz_cmd "--class-map" "${_laz_cm_abs}")
+        list(APPEND _laz_deps "${_laz_cm_abs}")
+    endif()
+    if(ARG_EMIT_CPP)
+        set(_laz_out_cpp "${_laz_out_dir}/${_laz_base_name}.cpp")
+        list(APPEND _laz_cmd "--emit-cpp" "${_laz_out_cpp}")
+        list(APPEND _laz_outputs "${_laz_out_cpp}")
+    endif()
+    if(ARG_EMIT_STATIC_REG)
+        set(_laz_out_reg "${_laz_out_dir}/${_laz_base_name}_laz_reg.cpp")
+        list(APPEND _laz_cmd "--emit-static-reg" "${_laz_out_reg}")
+        list(APPEND _laz_outputs "${_laz_out_reg}")
+        if(LAZCPP_STATIC_LIB_FILE)
+            get_filename_component(_laz_static_dir "${LAZCPP_STATIC_LIB_FILE}" DIRECTORY)
+            set(_laz_manifest "${_laz_static_dir}/static_reg_classes.txt")
+            if(EXISTS "${_laz_manifest}")
+                list(APPEND _laz_cmd "--static-manifest" "${_laz_manifest}")
+                list(APPEND _laz_deps "${_laz_manifest}")
+            endif()
+        endif()
+    endif()
+    foreach(_laz_inc IN LISTS ARG_WRAP_INCLUDE)
+        list(APPEND _laz_cmd "--wrap-include" "${_laz_inc}")
+    endforeach()
+    if(ARG_WRAP_CALL)
+        list(APPEND _laz_cmd "--wrap-call" "${ARG_WRAP_CALL}")
+    endif()
+    if(ARG_WRAP_FORMAT)
+        list(APPEND _laz_cmd "--wrap-format" "${ARG_WRAP_FORMAT}")
+    endif()
+    if(ARG_TRANSFORM_CMD)
+        list(APPEND _laz_cmd "--transform-cmd" "${ARG_TRANSFORM_CMD}")
+    endif()
+    foreach(_laz_tdep IN LISTS ARG_TRANSFORM_DEPENDS)
+        get_filename_component(_laz_tdep_abs "${_laz_tdep}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+        list(APPEND _laz_deps "${_laz_tdep_abs}")
+    endforeach()
+
+    add_custom_command(
+        OUTPUT ${_laz_outputs}
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${_laz_out_dir}"
+        COMMAND ${_laz_cmd}
+        DEPENDS ${_laz_deps}
+        COMMENT "Generating ${_laz_base_name}.hpp from ${_laz_lfm_stem}.lfm"
+        VERBATIM
+    )
+
+    target_include_directories(${target_name} PRIVATE "${_laz_out_dir}")
+    target_sources(${target_name} PRIVATE ${_laz_outputs})
+endfunction()
