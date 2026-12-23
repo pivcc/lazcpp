@@ -1024,9 +1024,12 @@ def main() -> int:
         call_lines: List[str] = []
         for idx, (ini, fin) in enumerate(excl_pairs):
             if ini:
-                ext_decls.append(f"procedure _gi_{idx}; external name '{ini}';")
+                # On Darwin, FPC `external name` auto-prepends `_` to Mach-O symbols.
+                ext_ini = ini[1:] if (args.obj_fmt == "macho" and ini.startswith("_")) else ini
+                ext_decls.append(f"procedure _gi_{idx}; external name '{ext_ini}';")
             if fin:
-                ext_decls.append(f"procedure _gf_{idx}; external name '{fin}';")
+                ext_fin = fin[1:] if (args.obj_fmt == "macho" and fin.startswith("_")) else fin
+                ext_decls.append(f"procedure _gf_{idx}; external name '{ext_fin}';")
             i_expr = f"@_gi_{idx}" if ini else "nil"
             f_expr = f"@_gf_{idx}" if fin else "nil"
             call_lines.append(f"  LazStaticRunInitOnce({i_expr}, {f_expr});")

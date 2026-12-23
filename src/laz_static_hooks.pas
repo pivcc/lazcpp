@@ -58,7 +58,6 @@ function LazInheritsByName(Cls: TClass; const TargetName: string): Boolean;
 
 procedure LazStaticDrainRegQueue; {$IFDEF MSWINDOWS}stdcall{$ELSE}cdecl{$ENDIF};
   external name {$IF DEFINED(CPU386) AND DEFINED(MSWINDOWS)}'_laz_static_drain_reg@0'
-                {$ELSEIF DEFINED(DARWIN)}'_laz_static_drain_reg'
                 {$ELSE}'laz_static_drain_reg'{$ENDIF};
 {$ENDIF}
 
