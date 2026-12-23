@@ -8,7 +8,8 @@ interface
 
 uses
   Classes, SysUtils, Types, TypInfo, Controls, Forms, ComCtrls
-  {$IFDEF LAZ_FEAT_GRIDS}, Grids{$ENDIF}, laz_types;
+  {$IFDEF LAZ_STATIC_LIB}, laz_static_hooks
+  {$ELSE}{$IFDEF LAZ_FEAT_GRIDS}, Grids{$ENDIF}{$ENDIF}, laz_types;
 
 function laz_on_notify(Obj: TLazHandle; EventName: PChar; Cb: TLazNotifyCb;
   UserData: Pointer; Dtor: TLazDtorCb): Int32; LAZ_CALL;
@@ -44,9 +45,9 @@ uses
 
 type
   TControlWheelAccess = class(TControl);
-  {$IFDEF LAZ_FEAT_GRIDS}
+  {$IFDEF LAZ_FEAT_GRIDS}{$IFNDEF LAZ_STATIC_LIB}
   TCustomDrawGridAccess = class(TCustomDrawGrid);
-  {$ENDIF}
+  {$ENDIF}{$ENDIF}
   TCustomTreeViewAccess = class(TCustomTreeView);
   TCustomListViewAccess = class(TCustomListView);
 
@@ -97,10 +98,10 @@ type
     procedure HandleMouseWheel(Sender: TObject; Shift: TShiftState; WheelDelta: Integer;
       MousePos: TPoint; var Handled: Boolean);
     procedure HandleSelectCell(Sender: TObject; aCol, aRow: Integer; var CanSelect: Boolean);
-    {$IFDEF LAZ_FEAT_GRIDS}
+    {$IFDEF LAZ_FEAT_GRIDS}{$IFNDEF LAZ_STATIC_LIB}
     procedure HandleDrawCell(Sender: TObject; aCol, aRow: Integer; aRect: TRect;
       aState: TGridDrawState);
-    {$ENDIF}
+    {$ENDIF}{$ENDIF}
     procedure HandleTreeChange(Sender: TObject; Node: TTreeNode);
     procedure HandleListSelect(Sender: TObject; Item: TListItem; Selected: Boolean);
     procedure HandleListData(Sender: TObject; Item: TListItem);
@@ -379,7 +380,7 @@ begin
   end;
 end;
 
-{$IFDEF LAZ_FEAT_GRIDS}
+{$IFDEF LAZ_FEAT_GRIDS}{$IFNDEF LAZ_STATIC_LIB}
 procedure TLazEventSlot.HandleDrawCell(Sender: TObject; aCol, aRow: Integer;
   aRect: TRect; aState: TGridDrawState);
 var
@@ -408,7 +409,7 @@ begin
     EndDispatch(Frame);
   end;
 end;
-{$ENDIF}
+{$ENDIF}{$ENDIF}
 
 procedure TLazEventSlot.HandleTreeChange(Sender: TObject; Node: TTreeNode);
 var
@@ -819,7 +820,19 @@ end;
 
 function laz_on_select_cell(GridObj: TLazHandle; Cb: TLazSelectCellCb;
   UserData: Pointer; Dtor: TLazDtorCb): Int32; LAZ_CALL;
-{$IFDEF LAZ_FEAT_GRIDS}
+{$IF DEFINED(LAZ_STATIC_LIB)}
+begin
+  LazClearError;
+  if Assigned(GLazStaticOnSelectCell) then
+    Result := GLazStaticOnSelectCell(GridObj, Cb, UserData, Dtor)
+  else
+  begin
+    SafeCallDtor(Dtor, UserData);
+    LazSetError(LAZ_ERR_NOT_FOUND, 'Grids static stub not registered');
+    Result := LAZ_ERR_NOT_FOUND;
+  end;
+end;
+{$ELSEIF DEFINED(LAZ_FEAT_GRIDS)}
 var
   G: TCustomDrawGridAccess;
   Slot: TLazEventSlot;
@@ -1037,7 +1050,19 @@ end;
 
 function laz_on_draw_cell(GridObj: TLazHandle; Cb: TLazDrawCellCb;
   UserData: Pointer; Dtor: TLazDtorCb): Int32; LAZ_CALL;
-{$IFDEF LAZ_FEAT_GRIDS}
+{$IF DEFINED(LAZ_STATIC_LIB)}
+begin
+  LazClearError;
+  if Assigned(GLazStaticOnDrawCell) then
+    Result := GLazStaticOnDrawCell(GridObj, Cb, UserData, Dtor)
+  else
+  begin
+    SafeCallDtor(Dtor, UserData);
+    LazSetError(LAZ_ERR_NOT_FOUND, 'Grids static stub not registered');
+    Result := LAZ_ERR_NOT_FOUND;
+  end;
+end;
+{$ELSEIF DEFINED(LAZ_FEAT_GRIDS)}
 var
   G: TCustomDrawGridAccess;
   Slot: TLazEventSlot;

@@ -217,10 +217,45 @@ if ($LASTEXITCODE -ne 0) { throw "Failed to strip RT_VERSION from $lclRes" }
 & $windres -i $lclRes -O coff -F $peTarget -o $lclResObj
 if ($LASTEXITCODE -ne 0) { throw "windres -> lazcpp_lcl_res.obj failed for $Arch" }
 
-Write-Host "=== [$Arch static] Step 2: Strip debug & convert COFF -> universal lazcpp_static.lib ==="
+Write-Host "=== [$Arch static] Step 1b: Generate on-demand lazy registration stubs (B-21) ==="
 $text = Get-Content $linkRes.FullName -Raw
 $inputBlock = [regex]::Match($text, 'INPUT\(([^)]+)\)').Groups[1].Value
-$objs = @($inputBlock -split "`r?`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ -and $_ -notmatch '\.(obj|or)$' })
+$coreObjs = @($inputBlock -split "`r?`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ -and $_ -notmatch '\.(obj|or)$' })
+$coreObjsFile = Join-Path $outRoot 'core_objs.list'
+[System.IO.File]::WriteAllLines($coreObjsFile, $coreObjs, [System.Text.UTF8Encoding]::new($false))
+
+$lazyWork = Join-Path $outRoot 'lazy'
+$classesOut = Join-Path $binDir 'static_reg_classes.txt'
+$extraObjsOut = Join-Path $outRoot 'extra_objs.list'
+$stubFpcArgs = @("-P$cpu", "-T$os", '-MObjFPC', '-Scghi', '-CX', '-O3', '-XX', '-vh-', '-vn-',
+    "-Fi$genDir", "-Fi$fpcOut")
+foreach ($up in $unitPaths) {
+    if (Test-Path $up) { $stubFpcArgs += "-Fu$up" }
+}
+$stubFpcArgs += @('-dLCL', '-dLCLwin32', '-dLAZ_USE_GENERATED_FEATURES', '-dLAZ_STATIC_LIB')
+$fpcArgsJsonFile = Join-Path $outRoot 'stub_fpc_args.json'
+[System.IO.File]::WriteAllText($fpcArgsJsonFile, (ConvertTo-Json -InputObject @($stubFpcArgs) -Compress), [System.Text.UTF8Encoding]::new($false))
+& $pyExe (Join-Path $PSScriptRoot 'gen-static-lazy-stubs.py') `
+    --root $root `
+    --fpc $fpcExe `
+    --fpc-args-file $fpcArgsJsonFile `
+    --core-obj (Join-Path $fpcOut 'lazcpp.o') `
+    --core-objs-file $coreObjsFile `
+    --features-inc (Join-Path $genDir 'laz_active_features.inc') `
+    --work-dir $lazyWork `
+    --obj-fmt coff `
+    --ws win32 `
+    --out-classes $classesOut `
+    --out-extra-objs $extraObjsOut
+if ($LASTEXITCODE -ne 0) { throw "gen-static-lazy-stubs.py ($Arch) failed" }
+
+$extraObjs = @()
+if (Test-Path -LiteralPath $extraObjsOut) {
+    $extraObjs = @(Get-Content -LiteralPath $extraObjsOut | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+}
+$objs = @($coreObjs) + @($extraObjs)
+
+Write-Host "=== [$Arch static] Step 2: Strip debug & convert COFF -> universal lazcpp_static.lib ==="
 
 $strippedList = New-Object System.Collections.Generic.List[string]
 $idx = 0
@@ -311,9 +346,13 @@ if ($LASTEXITCODE -ne 0) { throw "convert_fpc_coff.py ($Arch) failed" }
 $coffObjs = Get-Content $rspCoff | ForEach-Object { $_.Trim().Trim('"') } | Where-Object { $_ }
 $tlsC = Join-Path $root 'src\laz_static_tls_win.c'
 $tlsObj = Join-Path $outRoot 'laz_static_tls_win.obj'
+$queueC = Join-Path $root 'src\laz_static_reg_queue.c'
+$queueObj = Join-Path $outRoot 'laz_static_reg_queue.obj'
+$eagerC = Join-Path $root 'src\laz_static_eager_anchor.c'
+$eagerObj = Join-Path $outRoot 'laz_static_eager_anchor.obj'
 $libOut = Join-Path $binDir 'lazcpp_static.lib'
 $libRsp = Join-Path $outRoot 'lib_inputs.rsp'
-$libLines = @($coffObjs | ForEach-Object { "`"$_`"" }) + @("`"$tlsObj`"")
+$libLines = @($coffObjs | ForEach-Object { "`"$_`"" }) + @("`"$tlsObj`"", "`"$queueObj`"", "`"$eagerObj`"")
 [System.IO.File]::WriteAllLines($libRsp, $libLines, [System.Text.UTF8Encoding]::new($false))
 
 $packBat = Join-Path $outRoot 'pack_lib.bat'
@@ -321,6 +360,8 @@ $batLines = @(
     '@echo off',
     "call `"$vcvars`" >nul || exit /b 1",
     "cl /nologo /c /O2 /GS- /Zl /Fo`"$tlsObj`" `"$tlsC`" || exit /b 1",
+    "cl /nologo /c /O2 /GS- /Zl /Fo`"$queueObj`" `"$queueC`" || exit /b 1",
+    "cl /nologo /c /O2 /GS- /Zl /Fo`"$eagerObj`" `"$eagerC`" || exit /b 1",
     "lib.exe /nologo /OUT:`"$libOut`" @`"$libRsp`" || exit /b 1"
 )
 [System.IO.File]::WriteAllLines($packBat, $batLines, [System.Text.ASCIIEncoding]::new())

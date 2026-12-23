@@ -11,7 +11,16 @@ class Action : public ::laz::ComponentBase<Action> {
 public:
     using ::laz::ComponentBase<Action>::ComponentBase;
     static constexpr const char *kLclClassName = "TAction";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TAction);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TAction; }
+#endif
     static Action create(LazHandle owner) {
+        ensureStaticRegistered();
         return Action(LAZ_INVOKE(laz_create, kLclClassName, owner));
     }
     bool autoCheck() const { return this->getBool("AutoCheck"); }
@@ -53,7 +62,16 @@ class ActionList : public ::laz::ComponentBase<ActionList> {
 public:
     using ::laz::ComponentBase<ActionList>::ComponentBase;
     static constexpr const char *kLclClassName = "TActionList";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TActionList);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TActionList; }
+#endif
     static ActionList create(LazHandle owner) {
+        ensureStaticRegistered();
         return ActionList(LAZ_INVOKE(laz_create, kLclClassName, owner));
     }
     LazHandle images() const { return this->getObj("Images"); }
@@ -68,7 +86,16 @@ class ApplicationProperties : public ::laz::ComponentBase<ApplicationProperties>
 public:
     using ::laz::ComponentBase<ApplicationProperties>::ComponentBase;
     static constexpr const char *kLclClassName = "TApplicationProperties";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TApplicationProperties);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TApplicationProperties; }
+#endif
     static ApplicationProperties create(LazHandle owner) {
+        ensureStaticRegistered();
         return ApplicationProperties(LAZ_INVOKE(laz_create, kLclClassName, owner));
     }
     bool captureExceptions() const { return this->getBool("CaptureExceptions"); }
@@ -117,7 +144,16 @@ class Arrow : public ::laz::ControlBase<Arrow> {
 public:
     using ::laz::ControlBase<Arrow>::ControlBase;
     static constexpr const char *kLclClassName = "TArrow";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TArrow);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TArrow; }
+#endif
     static Arrow create(LazHandle owner, LazHandle parent = nullptr) {
+        ensureStaticRegistered();
         return Arrow(LAZ_INVOKE(laz_create_control, kLclClassName, owner, parent));
     }
     LazHandle anchorSideBottom() const { return this->getObj("AnchorSideBottom"); }
@@ -171,7 +207,16 @@ class Bevel : public ::laz::ControlBase<Bevel> {
 public:
     using ::laz::ControlBase<Bevel>::ControlBase;
     static constexpr const char *kLclClassName = "TBevel";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TBevel);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TBevel; }
+#endif
     static Bevel create(LazHandle owner, LazHandle parent = nullptr) {
+        ensureStaticRegistered();
         return Bevel(LAZ_INVOKE(laz_create_control, kLclClassName, owner, parent));
     }
     LazHandle anchorSideBottom() const { return this->getObj("AnchorSideBottom"); }
@@ -212,7 +257,16 @@ class BitBtn : public ::laz::WinControlBase<BitBtn> {
 public:
     using ::laz::WinControlBase<BitBtn>::WinControlBase;
     static constexpr const char *kLclClassName = "TBitBtn";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TBitBtn);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TBitBtn; }
+#endif
     static BitBtn create(LazHandle owner, LazHandle parent = nullptr) {
+        ensureStaticRegistered();
         return BitBtn(LAZ_INVOKE(laz_create_control, kLclClassName, owner, parent));
     }
     LazHandle action() const { return this->getObj("Action"); }
@@ -377,7 +431,16 @@ class ButtonPanel : public ::laz::WinControlBase<ButtonPanel> {
 public:
     using ::laz::WinControlBase<ButtonPanel>::WinControlBase;
     static constexpr const char *kLclClassName = "TButtonPanel";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TButtonPanel);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TButtonPanel; }
+#endif
     static ButtonPanel create(LazHandle owner, LazHandle parent = nullptr) {
+        ensureStaticRegistered();
         return ButtonPanel(LAZ_INVOKE(laz_create_control, kLclClassName, owner, parent));
     }
     LazHandle anchorSideBottom() const { return this->getObj("AnchorSideBottom"); }
@@ -432,7 +495,16 @@ class CalcEdit : public ::laz::WinControlBase<CalcEdit> {
 public:
     using ::laz::WinControlBase<CalcEdit>::WinControlBase;
     static constexpr const char *kLclClassName = "TCalcEdit";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TCalcEdit);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TCalcEdit; }
+#endif
     static CalcEdit create(LazHandle owner, LazHandle parent = nullptr) {
+        ensureStaticRegistered();
         return CalcEdit(LAZ_INVOKE(laz_create_control, kLclClassName, owner, parent));
     }
     std::string alignment() const { return this->getStr("Alignment"); }
@@ -631,7 +703,16 @@ class CheckComboBox : public ::laz::WinControlBase<CheckComboBox> {
 public:
     using ::laz::WinControlBase<CheckComboBox>::WinControlBase;
     static constexpr const char *kLclClassName = "TCheckComboBox";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TCheckComboBox);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TCheckComboBox; }
+#endif
     static CheckComboBox create(LazHandle owner, LazHandle parent = nullptr) {
+        ensureStaticRegistered();
         return CheckComboBox(LAZ_INVOKE(laz_create_control, kLclClassName, owner, parent));
     }
     bool allowGrayed() const { return this->getBool("AllowGrayed"); }
@@ -725,7 +806,16 @@ class CheckGroup : public ::laz::WinControlBase<CheckGroup> {
 public:
     using ::laz::WinControlBase<CheckGroup>::WinControlBase;
     static constexpr const char *kLclClassName = "TCheckGroup";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TCheckGroup);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TCheckGroup; }
+#endif
     static CheckGroup create(LazHandle owner, LazHandle parent = nullptr) {
+        ensureStaticRegistered();
         return CheckGroup(LAZ_INVOKE(laz_create_control, kLclClassName, owner, parent));
     }
     LazHandle anchorSideBottom() const { return this->getObj("AnchorSideBottom"); }
@@ -802,7 +892,16 @@ class CheckListBox : public ::laz::WinControlBase<CheckListBox> {
 public:
     using ::laz::WinControlBase<CheckListBox>::WinControlBase;
     static constexpr const char *kLclClassName = "TCheckListBox";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TCheckListBox);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TCheckListBox; }
+#endif
     static CheckListBox create(LazHandle owner, LazHandle parent = nullptr) {
+        ensureStaticRegistered();
         return CheckListBox(LAZ_INVOKE(laz_create_control, kLclClassName, owner, parent));
     }
     bool allowGrayed() const { return this->getBool("AllowGrayed"); }
@@ -894,7 +993,16 @@ class ColorBox : public ::laz::WinControlBase<ColorBox> {
 public:
     using ::laz::WinControlBase<ColorBox>::WinControlBase;
     static constexpr const char *kLclClassName = "TColorBox";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TColorBox);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TColorBox; }
+#endif
     static ColorBox create(LazHandle owner, LazHandle parent = nullptr) {
+        ensureStaticRegistered();
         return ColorBox(LAZ_INVOKE(laz_create_control, kLclClassName, owner, parent));
     }
     LazHandle anchorSideBottom() const { return this->getObj("AnchorSideBottom"); }
@@ -986,7 +1094,16 @@ class ColorButton : public ::laz::ControlBase<ColorButton> {
 public:
     using ::laz::ControlBase<ColorButton>::ControlBase;
     static constexpr const char *kLclClassName = "TColorButton";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TColorButton);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TColorButton; }
+#endif
     static ColorButton create(LazHandle owner, LazHandle parent = nullptr) {
+        ensureStaticRegistered();
         return ColorButton(LAZ_INVOKE(laz_create_control, kLclClassName, owner, parent));
     }
     LazHandle action() const { return this->getObj("Action"); }
@@ -1053,7 +1170,16 @@ class ColorListBox : public ::laz::WinControlBase<ColorListBox> {
 public:
     using ::laz::WinControlBase<ColorListBox>::WinControlBase;
     static constexpr const char *kLclClassName = "TColorListBox";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TColorListBox);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TColorListBox; }
+#endif
     static ColorListBox create(LazHandle owner, LazHandle parent = nullptr) {
+        ensureStaticRegistered();
         return ColorListBox(LAZ_INVOKE(laz_create_control, kLclClassName, owner, parent));
     }
     LazHandle anchorSideBottom() const { return this->getObj("AnchorSideBottom"); }
@@ -1246,7 +1372,16 @@ class ComboBoxEx : public ::laz::WinControlBase<ComboBoxEx> {
 public:
     using ::laz::WinControlBase<ComboBoxEx>::WinControlBase;
     static constexpr const char *kLclClassName = "TComboBoxEx";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TComboBoxEx);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TComboBoxEx; }
+#endif
     static ComboBoxEx create(LazHandle owner, LazHandle parent = nullptr) {
+        ensureStaticRegistered();
         return ComboBoxEx(LAZ_INVOKE(laz_create_control, kLclClassName, owner, parent));
     }
     LazHandle anchorSideBottom() const { return this->getObj("AnchorSideBottom"); }
@@ -1355,7 +1490,16 @@ class ControlBar : public ::laz::WinControlBase<ControlBar> {
 public:
     using ::laz::WinControlBase<ControlBar>::WinControlBase;
     static constexpr const char *kLclClassName = "TControlBar";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TControlBar);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TControlBar; }
+#endif
     static ControlBar create(LazHandle owner, LazHandle parent = nullptr) {
+        ensureStaticRegistered();
         return ControlBar(LAZ_INVOKE(laz_create_control, kLclClassName, owner, parent));
     }
     LazHandle anchorSideBottom() const { return this->getObj("AnchorSideBottom"); }
@@ -1448,7 +1592,16 @@ class CoolBar : public ::laz::WinControlBase<CoolBar> {
 public:
     using ::laz::WinControlBase<CoolBar>::WinControlBase;
     static constexpr const char *kLclClassName = "TCoolBar";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TCoolBar);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TCoolBar; }
+#endif
     static CoolBar create(LazHandle owner, LazHandle parent = nullptr) {
+        ensureStaticRegistered();
         return CoolBar(LAZ_INVOKE(laz_create_control, kLclClassName, owner, parent));
     }
     LazHandle anchorSideBottom() const { return this->getObj("AnchorSideBottom"); }
@@ -1546,7 +1699,16 @@ class DateEdit : public ::laz::WinControlBase<DateEdit> {
 public:
     using ::laz::WinControlBase<DateEdit>::WinControlBase;
     static constexpr const char *kLclClassName = "TDateEdit";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TDateEdit);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TDateEdit; }
+#endif
     static DateEdit create(LazHandle owner, LazHandle parent = nullptr) {
+        ensureStaticRegistered();
         return DateEdit(LAZ_INVOKE(laz_create_control, kLclClassName, owner, parent));
     }
     LazHandle action() const { return this->getObj("Action"); }
@@ -1673,7 +1835,16 @@ class DirectoryEdit : public ::laz::WinControlBase<DirectoryEdit> {
 public:
     using ::laz::WinControlBase<DirectoryEdit>::WinControlBase;
     static constexpr const char *kLclClassName = "TDirectoryEdit";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TDirectoryEdit);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TDirectoryEdit; }
+#endif
     static DirectoryEdit create(LazHandle owner, LazHandle parent = nullptr) {
+        ensureStaticRegistered();
         return DirectoryEdit(LAZ_INVOKE(laz_create_control, kLclClassName, owner, parent));
     }
     std::string alignment() const { return this->getStr("Alignment"); }
@@ -1887,7 +2058,16 @@ class FileNameEdit : public ::laz::WinControlBase<FileNameEdit> {
 public:
     using ::laz::WinControlBase<FileNameEdit>::WinControlBase;
     static constexpr const char *kLclClassName = "TFileNameEdit";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TFileNameEdit);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TFileNameEdit; }
+#endif
     static FileNameEdit create(LazHandle owner, LazHandle parent = nullptr) {
+        ensureStaticRegistered();
         return FileNameEdit(LAZ_INVOKE(laz_create_control, kLclClassName, owner, parent));
     }
     std::string alignment() const { return this->getStr("Alignment"); }
@@ -2013,7 +2193,16 @@ class FloatSpinEdit : public ::laz::WinControlBase<FloatSpinEdit> {
 public:
     using ::laz::WinControlBase<FloatSpinEdit>::WinControlBase;
     static constexpr const char *kLclClassName = "TFloatSpinEdit";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TFloatSpinEdit);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TFloatSpinEdit; }
+#endif
     static FloatSpinEdit create(LazHandle owner, LazHandle parent = nullptr) {
+        ensureStaticRegistered();
         return FloatSpinEdit(LAZ_INVOKE(laz_create_control, kLclClassName, owner, parent));
     }
     std::string alignment() const { return this->getStr("Alignment"); }
@@ -2082,7 +2271,16 @@ class FlowPanel : public ::laz::WinControlBase<FlowPanel> {
 public:
     using ::laz::WinControlBase<FlowPanel>::WinControlBase;
     static constexpr const char *kLclClassName = "TFlowPanel";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TFlowPanel);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TFlowPanel; }
+#endif
     static FlowPanel create(LazHandle owner, LazHandle parent = nullptr) {
+        ensureStaticRegistered();
         return FlowPanel(LAZ_INVOKE(laz_create_control, kLclClassName, owner, parent));
     }
     std::string alignment() const { return this->getStr("Alignment"); }
@@ -2461,7 +2659,16 @@ class HeaderControl : public ::laz::WinControlBase<HeaderControl> {
 public:
     using ::laz::WinControlBase<HeaderControl>::WinControlBase;
     static constexpr const char *kLclClassName = "THeaderControl";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_THeaderControl);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_THeaderControl; }
+#endif
     static HeaderControl create(LazHandle owner, LazHandle parent = nullptr) {
+        ensureStaticRegistered();
         return HeaderControl(LAZ_INVOKE(laz_create_control, kLclClassName, owner, parent));
     }
     LazHandle anchorSideBottom() const { return this->getObj("AnchorSideBottom"); }
@@ -2522,7 +2729,16 @@ class IdleTimer : public ::laz::ComponentBase<IdleTimer> {
 public:
     using ::laz::ComponentBase<IdleTimer>::ComponentBase;
     static constexpr const char *kLclClassName = "TIdleTimer";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TIdleTimer);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TIdleTimer; }
+#endif
     static IdleTimer create(LazHandle owner) {
+        ensureStaticRegistered();
         return IdleTimer(LAZ_INVOKE(laz_create, kLclClassName, owner));
     }
     bool autoEnabled() const { return this->getBool("AutoEnabled"); }
@@ -2618,7 +2834,16 @@ class ImageList : public ::laz::ComponentBase<ImageList> {
 public:
     using ::laz::ComponentBase<ImageList>::ComponentBase;
     static constexpr const char *kLclClassName = "TImageList";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TImageList);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TImageList; }
+#endif
     static ImageList create(LazHandle owner) {
+        ensureStaticRegistered();
         return ImageList(LAZ_INVOKE(laz_create, kLclClassName, owner));
     }
     int64_t allocBy() const { return this->getInt("AllocBy"); }
@@ -2721,7 +2946,16 @@ class LabeledEdit : public ::laz::WinControlBase<LabeledEdit> {
 public:
     using ::laz::WinControlBase<LabeledEdit>::WinControlBase;
     static constexpr const char *kLclClassName = "TLabeledEdit";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TLabeledEdit);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TLabeledEdit; }
+#endif
     static LabeledEdit create(LazHandle owner, LazHandle parent = nullptr) {
+        ensureStaticRegistered();
         return LabeledEdit(LAZ_INVOKE(laz_create_control, kLclClassName, owner, parent));
     }
     std::string alignment() const { return this->getStr("Alignment"); }
@@ -2818,7 +3052,16 @@ class LazLedGauge : public ::laz::ControlBase<LazLedGauge> {
 public:
     using ::laz::ControlBase<LazLedGauge>::ControlBase;
     static constexpr const char *kLclClassName = "TLazLedGauge";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TLazLedGauge);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TLazLedGauge; }
+#endif
     static LazLedGauge create(LazHandle owner, LazHandle parent = nullptr) {
+        ensureStaticRegistered();
         return LazLedGauge(LAZ_INVOKE(laz_create_control, kLclClassName, owner, parent));
     }
     LazHandle anchorSideBottom() const { return this->getObj("AnchorSideBottom"); }
@@ -2965,7 +3208,16 @@ class ListView : public ::laz::WinControlBase<ListView> {
 public:
     using ::laz::WinControlBase<ListView>::WinControlBase;
     static constexpr const char *kLclClassName = "TListView";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TListView);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TListView; }
+#endif
     static ListView create(LazHandle owner, LazHandle parent = nullptr) {
+        ensureStaticRegistered();
         return ListView(LAZ_INVOKE(laz_create_control, kLclClassName, owner, parent));
     }
     int64_t allocBy() const { return this->getInt("AllocBy"); }
@@ -3112,7 +3364,16 @@ class MaskEdit : public ::laz::WinControlBase<MaskEdit> {
 public:
     using ::laz::WinControlBase<MaskEdit>::WinControlBase;
     static constexpr const char *kLclClassName = "TMaskEdit";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TMaskEdit);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TMaskEdit; }
+#endif
     static MaskEdit create(LazHandle owner, LazHandle parent = nullptr) {
+        ensureStaticRegistered();
         return MaskEdit(LAZ_INVOKE(laz_create_control, kLclClassName, owner, parent));
     }
     std::string alignment() const { return this->getStr("Alignment"); }
@@ -3355,7 +3616,16 @@ class Notebook : public ::laz::WinControlBase<Notebook> {
 public:
     using ::laz::WinControlBase<Notebook>::WinControlBase;
     static constexpr const char *kLclClassName = "TNotebook";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TNotebook);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TNotebook; }
+#endif
     static Notebook create(LazHandle owner, LazHandle parent = nullptr) {
+        ensureStaticRegistered();
         return Notebook(LAZ_INVOKE(laz_create_control, kLclClassName, owner, parent));
     }
     LazHandle anchorSideBottom() const { return this->getObj("AnchorSideBottom"); }
@@ -3411,7 +3681,16 @@ class Page : public ::laz::WinControlBase<Page> {
 public:
     using ::laz::WinControlBase<Page>::WinControlBase;
     static constexpr const char *kLclClassName = "TPage";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TPage);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TPage; }
+#endif
     static Page create(LazHandle owner, LazHandle parent = nullptr) {
+        ensureStaticRegistered();
         return Page(LAZ_INVOKE(laz_create_control, kLclClassName, owner, parent));
     }
     LazHandle anchorSideBottom() const { return this->getObj("AnchorSideBottom"); }
@@ -3593,7 +3872,16 @@ class PairSplitter : public ::laz::WinControlBase<PairSplitter> {
 public:
     using ::laz::WinControlBase<PairSplitter>::WinControlBase;
     static constexpr const char *kLclClassName = "TPairSplitter";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TPairSplitter);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TPairSplitter; }
+#endif
     static PairSplitter create(LazHandle owner, LazHandle parent = nullptr) {
+        ensureStaticRegistered();
         return PairSplitter(LAZ_INVOKE(laz_create_control, kLclClassName, owner, parent));
     }
     LazHandle anchorSideBottom() const { return this->getObj("AnchorSideBottom"); }
@@ -3634,7 +3922,16 @@ class PairSplitterSide : public ::laz::WinControlBase<PairSplitterSide> {
 public:
     using ::laz::WinControlBase<PairSplitterSide>::WinControlBase;
     static constexpr const char *kLclClassName = "TPairSplitterSide";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TPairSplitterSide);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TPairSplitterSide; }
+#endif
     static PairSplitterSide create(LazHandle owner, LazHandle parent = nullptr) {
+        ensureStaticRegistered();
         return PairSplitterSide(LAZ_INVOKE(laz_create_control, kLclClassName, owner, parent));
     }
     LazHandle anchorSideBottom() const { return this->getObj("AnchorSideBottom"); }
@@ -3810,7 +4107,16 @@ class PopupNotifier : public ::laz::ComponentBase<PopupNotifier> {
 public:
     using ::laz::ComponentBase<PopupNotifier>::ComponentBase;
     static constexpr const char *kLclClassName = "TPopupNotifier";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TPopupNotifier);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TPopupNotifier; }
+#endif
     static PopupNotifier create(LazHandle owner) {
+        ensureStaticRegistered();
         return PopupNotifier(LAZ_INVOKE(laz_create, kLclClassName, owner));
     }
     int64_t color() const { return this->getInt("Color"); }
@@ -3833,7 +4139,16 @@ class ProgressBar : public ::laz::WinControlBase<ProgressBar> {
 public:
     using ::laz::WinControlBase<ProgressBar>::WinControlBase;
     static constexpr const char *kLclClassName = "TProgressBar";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TProgressBar);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TProgressBar; }
+#endif
     static ProgressBar create(LazHandle owner, LazHandle parent = nullptr) {
+        ensureStaticRegistered();
         return ProgressBar(LAZ_INVOKE(laz_create_control, kLclClassName, owner, parent));
     }
     LazHandle anchorSideBottom() const { return this->getObj("AnchorSideBottom"); }
@@ -3976,7 +4291,16 @@ class RadioGroup : public ::laz::WinControlBase<RadioGroup> {
 public:
     using ::laz::WinControlBase<RadioGroup>::WinControlBase;
     static constexpr const char *kLclClassName = "TRadioGroup";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TRadioGroup);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TRadioGroup; }
+#endif
     static RadioGroup create(LazHandle owner, LazHandle parent = nullptr) {
+        ensureStaticRegistered();
         return RadioGroup(LAZ_INVOKE(laz_create_control, kLclClassName, owner, parent));
     }
     LazHandle anchorSideBottom() const { return this->getObj("AnchorSideBottom"); }
@@ -4056,7 +4380,16 @@ class ScrollBar : public ::laz::WinControlBase<ScrollBar> {
 public:
     using ::laz::WinControlBase<ScrollBar>::WinControlBase;
     static constexpr const char *kLclClassName = "TScrollBar";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TScrollBar);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TScrollBar; }
+#endif
     static ScrollBar create(LazHandle owner, LazHandle parent = nullptr) {
+        ensureStaticRegistered();
         return ScrollBar(LAZ_INVOKE(laz_create_control, kLclClassName, owner, parent));
     }
     LazHandle anchorSideBottom() const { return this->getObj("AnchorSideBottom"); }
@@ -4203,7 +4536,16 @@ class Shape : public ::laz::ControlBase<Shape> {
 public:
     using ::laz::ControlBase<Shape>::ControlBase;
     static constexpr const char *kLclClassName = "TShape";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TShape);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TShape; }
+#endif
     static Shape create(LazHandle owner, LazHandle parent = nullptr) {
+        ensureStaticRegistered();
         return Shape(LAZ_INVOKE(laz_create_control, kLclClassName, owner, parent));
     }
     LazHandle anchorSideBottom() const { return this->getObj("AnchorSideBottom"); }
@@ -4254,7 +4596,16 @@ class SpeedButton : public ::laz::ControlBase<SpeedButton> {
 public:
     using ::laz::ControlBase<SpeedButton>::ControlBase;
     static constexpr const char *kLclClassName = "TSpeedButton";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TSpeedButton);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TSpeedButton; }
+#endif
     static SpeedButton create(LazHandle owner, LazHandle parent = nullptr) {
+        ensureStaticRegistered();
         return SpeedButton(LAZ_INVOKE(laz_create_control, kLclClassName, owner, parent));
     }
     LazHandle action() const { return this->getObj("Action"); }
@@ -4348,7 +4699,16 @@ class SpinEdit : public ::laz::WinControlBase<SpinEdit> {
 public:
     using ::laz::WinControlBase<SpinEdit>::WinControlBase;
     static constexpr const char *kLclClassName = "TSpinEdit";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TSpinEdit);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TSpinEdit; }
+#endif
     static SpinEdit create(LazHandle owner, LazHandle parent = nullptr) {
+        ensureStaticRegistered();
         return SpinEdit(LAZ_INVOKE(laz_create_control, kLclClassName, owner, parent));
     }
     std::string alignment() const { return this->getStr("Alignment"); }
@@ -4466,7 +4826,16 @@ class StaticText : public ::laz::WinControlBase<StaticText> {
 public:
     using ::laz::WinControlBase<StaticText>::WinControlBase;
     static constexpr const char *kLclClassName = "TStaticText";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TStaticText);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TStaticText; }
+#endif
     static StaticText create(LazHandle owner, LazHandle parent = nullptr) {
+        ensureStaticRegistered();
         return StaticText(LAZ_INVOKE(laz_create_control, kLclClassName, owner, parent));
     }
     std::string alignment() const { return this->getStr("Alignment"); }
@@ -4610,7 +4979,16 @@ class TabControl : public ::laz::WinControlBase<TabControl> {
 public:
     using ::laz::WinControlBase<TabControl>::WinControlBase;
     static constexpr const char *kLclClassName = "TTabControl";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TTabControl);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TTabControl; }
+#endif
     static TabControl create(LazHandle owner, LazHandle parent = nullptr) {
+        ensureStaticRegistered();
         return TabControl(LAZ_INVOKE(laz_create_control, kLclClassName, owner, parent));
     }
     LazHandle anchorSideBottom() const { return this->getObj("AnchorSideBottom"); }
@@ -4760,7 +5138,16 @@ class TimeEdit : public ::laz::WinControlBase<TimeEdit> {
 public:
     using ::laz::WinControlBase<TimeEdit>::WinControlBase;
     static constexpr const char *kLclClassName = "TTimeEdit";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TTimeEdit);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TTimeEdit; }
+#endif
     static TimeEdit create(LazHandle owner, LazHandle parent = nullptr) {
+        ensureStaticRegistered();
         return TimeEdit(LAZ_INVOKE(laz_create_control, kLclClassName, owner, parent));
     }
     LazHandle action() const { return this->getObj("Action"); }
@@ -4899,7 +5286,16 @@ class ToggleBox : public ::laz::WinControlBase<ToggleBox> {
 public:
     using ::laz::WinControlBase<ToggleBox>::WinControlBase;
     static constexpr const char *kLclClassName = "TToggleBox";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TToggleBox);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TToggleBox; }
+#endif
     static ToggleBox create(LazHandle owner, LazHandle parent = nullptr) {
+        ensureStaticRegistered();
         return ToggleBox(LAZ_INVOKE(laz_create_control, kLclClassName, owner, parent));
     }
     bool allowGrayed() const { return this->getBool("AllowGrayed"); }
@@ -4967,7 +5363,16 @@ class ToolBar : public ::laz::WinControlBase<ToolBar> {
 public:
     using ::laz::WinControlBase<ToolBar>::WinControlBase;
     static constexpr const char *kLclClassName = "TToolBar";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TToolBar);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TToolBar; }
+#endif
     static ToolBar create(LazHandle owner, LazHandle parent = nullptr) {
+        ensureStaticRegistered();
         return ToolBar(LAZ_INVOKE(laz_create_control, kLclClassName, owner, parent));
     }
     LazHandle anchorSideBottom() const { return this->getObj("AnchorSideBottom"); }
@@ -5060,7 +5465,16 @@ class ToolButton : public ::laz::ControlBase<ToolButton> {
 public:
     using ::laz::ControlBase<ToolButton>::ControlBase;
     static constexpr const char *kLclClassName = "TToolButton";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TToolButton);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TToolButton; }
+#endif
     static ToolButton create(LazHandle owner, LazHandle parent = nullptr) {
+        ensureStaticRegistered();
         return ToolButton(LAZ_INVOKE(laz_create_control, kLclClassName, owner, parent));
     }
     LazHandle action() const { return this->getObj("Action"); }
@@ -5128,7 +5542,16 @@ class TrackBar : public ::laz::WinControlBase<TrackBar> {
 public:
     using ::laz::WinControlBase<TrackBar>::WinControlBase;
     static constexpr const char *kLclClassName = "TTrackBar";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TTrackBar);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TTrackBar; }
+#endif
     static TrackBar create(LazHandle owner, LazHandle parent = nullptr) {
+        ensureStaticRegistered();
         return TrackBar(LAZ_INVOKE(laz_create_control, kLclClassName, owner, parent));
     }
     LazHandle anchorSideBottom() const { return this->getObj("AnchorSideBottom"); }
@@ -5214,7 +5637,16 @@ class TrayIcon : public ::laz::ComponentBase<TrayIcon> {
 public:
     using ::laz::ComponentBase<TrayIcon>::ComponentBase;
     static constexpr const char *kLclClassName = "TTrayIcon";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TTrayIcon);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TTrayIcon; }
+#endif
     static TrayIcon create(LazHandle owner) {
+        ensureStaticRegistered();
         return TrayIcon(LAZ_INVOKE(laz_create, kLclClassName, owner));
     }
     std::string balloonFlags() const { return this->getStr("BalloonFlags"); }
@@ -5243,7 +5675,16 @@ class TreeView : public ::laz::WinControlBase<TreeView> {
 public:
     using ::laz::WinControlBase<TreeView>::WinControlBase;
     static constexpr const char *kLclClassName = "TTreeView";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TTreeView);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TTreeView; }
+#endif
     static TreeView create(LazHandle owner, LazHandle parent = nullptr) {
+        ensureStaticRegistered();
         return TreeView(LAZ_INVOKE(laz_create_control, kLclClassName, owner, parent));
     }
     LazHandle anchorSideBottom() const { return this->getObj("AnchorSideBottom"); }
@@ -5380,7 +5821,16 @@ class UpDown : public ::laz::WinControlBase<UpDown> {
 public:
     using ::laz::WinControlBase<UpDown>::WinControlBase;
     static constexpr const char *kLclClassName = "TUpDown";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TUpDown);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TUpDown; }
+#endif
     static UpDown create(LazHandle owner, LazHandle parent = nullptr) {
+        ensureStaticRegistered();
         return UpDown(LAZ_INVOKE(laz_create_control, kLclClassName, owner, parent));
     }
     std::string alignButton() const { return this->getStr("AlignButton"); }

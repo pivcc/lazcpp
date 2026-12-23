@@ -29,6 +29,16 @@ Copy-Item -LiteralPath (Join-Path $sdkDir 'lazcpp_app.manifest') -Destination $s
 if (Test-Path -LiteralPath (Join-Path $sdkDir 'lazcpp_app.rc')) {
     Copy-Item -LiteralPath (Join-Path $sdkDir 'lazcpp_app.rc') -Destination $stageDir -Force
 }
+$lfm2hppSrc = Join-Path $sdkDir 'scripts\lfm2hpp.py'
+if (-not (Test-Path -LiteralPath $lfm2hppSrc)) {
+    $lfm2hppSrc = Join-Path $root 'scripts\lfm2hpp.py'
+}
+if (-not (Test-Path -LiteralPath $lfm2hppSrc)) {
+    throw "scripts\lfm2hpp.py not found in $sdkDir or $root"
+}
+$stageScripts = Join-Path $stageDir 'scripts'
+New-Item -ItemType Directory -Path $stageScripts -Force | Out-Null
+Copy-Item -LiteralPath $lfm2hppSrc -Destination (Join-Path $stageScripts 'lfm2hpp.py') -Force
 foreach ($a in @('x64', 'x86')) {
     $srcA = Join-Path $sdkDir $a
     if (Test-Path -LiteralPath $srcA) {

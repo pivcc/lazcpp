@@ -118,7 +118,7 @@ int main() {
 
 - **四种接入模式如何选择（`sdk_import` / `sdk_static` / `sdk_embedded` / `sdk`）**：
   - **`lazcpp::sdk_import`** *（默认模式）*：将 `lazcpp.dll` / `liblazcpp.so` / `liblazcpp.dylib` 与主程序同目录打包分发（Windows DLL 内置 PE `VERSIONINFO`），构建配置少，便于动态链接替换与合规。
-  - **`lazcpp::sdk_static`** *（三端原生真静态链接：Windows Win64/Win32、Linux `x64`/`ARM64`、macOS `arm64`/`x64`）*：直接将 `lazcpp_static.lib` / `liblazcpp_static.a` 静态编入可执行程序，**零外置 `lazcpp` 动态库、零运行期临时目录解压**。Windows 上同一份 `x64` `.lib` 支持 MSVC（`/MT`、`/MTd`、`/MD`、`/MDd`）、`clang-cl` + `lld-link` 与 MinGW-w64（已剥离 `RT_VERSION`，避免与宿主资源冲突）；macOS 避免临时 `.dylib` 加载，适配 Hardened Runtime `.app` 签名（CMake 自动启用 `-Wl,-ld_classic`；`lazcpp` 主仓 CI 运行未签名 `static_smoke`，Hardened Runtime 签名由 `lazcpp-lab` 覆盖验证）。
+  - **`lazcpp::sdk_static`** *（三端原生真静态链接：Windows Win64/Win32、Linux `x64`/`ARM64`、macOS `arm64`/`x64`）*：直接将 `lazcpp_static.lib` / `liblazcpp_static.a` 静态编入可执行程序，**零外置 `lazcpp` 动态库、零运行期临时目录解压**。可选组件组（`ext`、`grids`、`datetime`、`dialogs`、`shell`、`lazctrls`、`storage`、`printers`、`synedit`、`tachart`、`3rd-party`）按需惰性注册并在未使用时由链接器自动裁剪（`full` 预设 `button_only` 实测：Win64 MSVC `/MT` `8.26 MB → 4.72 MB` **`-42.9%`**，Linux Qt5 `strip` `9.43 MB → 3.80 MB` **`-59.7%`**；若需运行期加载未扫描 `.lfm` 可调用 `lazcpp_enable_static_eager_all(<target>)`）。Windows 上同一份 `x64` `.lib` 支持 MSVC（`/MT`、`/MTd`、`/MD`、`/MDd`）、`clang-cl` + `lld-link` 与 MinGW-w64（已剥离 `RT_VERSION`，避免与宿主资源冲突）；macOS 避免临时 `.dylib` 加载，适配 Hardened Runtime `.app` 签名（CMake 自动启用 `-Wl,-ld_classic`；`lazcpp` 主仓 CI 运行未签名 `static_smoke`，Hardened Runtime 签名由 `lazcpp-lab` 覆盖验证）。
   - **`lazcpp::sdk_embedded`**：将压缩后的运行时（`.lib`/`.a` 约 **1.08–2.54 MB**）内嵌进单文件可执行程序，启动时 CRC32 校验原子展开（Linux 优先 `memfd_create` 内存加载，失败再回退磁盘缓存）。在受限目录环境中可通过环境变量 `LAZCPP_EMBED_CACHE_DIR` 指定缓存目录，或直接改用 `lazcpp::sdk_static` / `lazcpp::sdk_import`。
   - **`lazcpp::sdk`**：运行期动态加载 `lazcpp.dll` / `liblazcpp.so` / `liblazcpp.dylib`（不绑导入库，支持 UTF-8/中文路径与显式指定库路径），适合插件宿主、按需延迟加载或动态库缺失时的优雅降级。
 - **图像头预检边界（`laz_image_load_file`）**：通过单次 `TFileStream` 按魔数（忽略伪造扩展名）校验文件大小（上限 128 MiB）、尺寸（上限 16384 px / 64 MP）及 BMP DIB 头 / `biClrUsed` / `INT32_MIN` 边界，当前覆盖 **BMP、PNG、GIF**。`.lfm` 内嵌图像（`Picture.Data`/`Glyph.Data`/`Icon.Data`/`ImageList`）与其他格式（JPEG/TIFF/ICO/PNM/XPM）暂未做尺寸预检；请勿加载不可信来源的 `.lfm` 文件。
@@ -136,6 +136,7 @@ int main() {
 |---|---|---|
 | [doc/架构设计.md](doc/架构设计.md) | [architecture.md](doc/en/architecture.md) | **核心规范**：5 层架构、ABI v1、通用 RTTI 引擎、重入安全事件槽、`AliveToken` 与 `.lfm` 直载 |
 | [doc/AI_GUIDE.md](doc/AI_GUIDE.md) | [AI_GUIDE.md](doc/en/AI_GUIDE.md) | 给 AI / Coding Agent 与 C++ 开发者的高密度速查手册（4 行 CMake、精准 API、`.lfm` 规范与视觉自检） |
+| [doc/LFM内嵌与绑定.md](doc/LFM内嵌与绑定.md) | [lfm-embedding.md](doc/en/lfm-embedding.md) | 构建期强类型 `.lfm` 绑定（`lfm2hpp.py`）、`lazcpp_add_lfm`、内嵌与混淆包装钩子 |
 | [doc/选型与迁移.md](doc/选型与迁移.md) | [evaluation-and-migration.md](doc/en/evaluation-and-migration.md) | C++ 友好度客观评价、`lcl-all` 104 类（`full` 119 个内置类）与 3rd-party 清单、Qt/wxWidgets 对标与迁移建议 |
 | [doc/Linux跨平台实测与后端指南.md](doc/Linux跨平台实测与后端指南.md) | [linux-backends.md](doc/en/linux-backends.md) | **Linux 跨平台与多后端压测实测**：Qt6 / Qt5 / GTK3 / GTK2 对比、openEuler 与 Win11 压测报告与避坑清单 |
 | [doc/第三方控件接入.md](doc/第三方控件接入.md) | [third-party-controls.md](doc/en/third-party-controls.md) | `3rd-party/` 清单式插件接入规范、内置 `TLazLedGauge` 范例与开源控件集成 |

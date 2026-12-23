@@ -20,16 +20,20 @@ function laz_call_method(Obj: TLazHandle; MethodName: PChar; ArgArr: PLazVal;
 implementation
 
 uses
-  StdCtrls, Controls, Forms, ComCtrls
-  {$IFDEF LAZ_FEAT_EXT}, ExtCtrls, CheckLst{$ENDIF}
+  StdCtrls, Controls, Forms, ComCtrls, ExtCtrls
+  {$IFDEF LAZ_STATIC_LIB}
+  , LCLVersion, laz_static_hooks
+  {$ELSE}
+  {$IFDEF LAZ_FEAT_EXT}, CheckLst{$ENDIF}
   {$IFDEF LAZ_FEAT_GRIDS}, Grids, LCLVersion{$ENDIF}
   {$IFDEF LAZ_FEAT_SHELL}, ShellCtrls{$ENDIF}
   {$IFDEF LAZ_FEAT_SYNEDIT}, SynEdit{$ENDIF}
   {$IFDEF LAZ_FEAT_TACHART}, TAGraph, TASeries, TACustomSeries{$ENDIF}
   {$IFDEF LAZ_PLUGIN_LAZ_GAUGE}, laz_led_gauge{$ENDIF}
+  {$ENDIF}
   ;
 
-{$IFDEF LAZ_FEAT_GRIDS}
+{$IF DEFINED(LAZ_FEAT_GRIDS) OR DEFINED(LAZ_STATIC_LIB)}
 type
   TLazListViewAccess = class(TCustomListView);
 {$IF lcl_major < 4}
@@ -259,6 +263,7 @@ begin
         Matched := True;
       end;
     end;
+    {$IFNDEF LAZ_STATIC_LIB}
     if (not Matched) and (TObject(Obj) is TCheckListBox) then
     begin
       if SameText(MName, 'SetItemChecked') then
@@ -278,6 +283,7 @@ begin
         Matched := True;
       end;
     end;
+    {$ENDIF}
     if (not Matched) and (TObject(Obj) is TProgressBar) then
     begin
       if SameText(MName, 'StepIt') then
@@ -334,6 +340,7 @@ begin
         Matched := True;
       end;
     end;
+    {$IFNDEF LAZ_STATIC_LIB}
     if (not Matched) and (TObject(Obj) is TStringGrid) then
     begin
       if SameText(MName, 'AutoSizeColumns') then
@@ -373,7 +380,9 @@ begin
       end;
     end;
     {$ENDIF}
+    {$ENDIF}
     {$IFDEF LAZ_FEAT_SHELL}
+    {$IFNDEF LAZ_STATIC_LIB}
     if (not Matched) and (TObject(Obj) is TShellTreeView) then
     begin
       if SameText(MName, 'GetPathFromSelected') then
@@ -384,7 +393,9 @@ begin
       end;
     end;
     {$ENDIF}
+    {$ENDIF}
     {$IFDEF LAZ_FEAT_SYNEDIT}
+    {$IFNDEF LAZ_STATIC_LIB}
     if (not Matched) and (TObject(Obj) is TSynEdit) then
     begin
       if SameText(MName, 'LoadFromFile') then
@@ -409,7 +420,9 @@ begin
       end;
     end;
     {$ENDIF}
+    {$ENDIF}
     {$IFDEF LAZ_FEAT_TACHART}
+    {$IFNDEF LAZ_STATIC_LIB}
     if (not Matched) and (TObject(Obj) is TChart) then
     begin
       if SameText(MName, 'AddSeries') then
@@ -428,6 +441,8 @@ begin
         Matched := True;
       end;
     end;
+    {$ENDIF}
+    {$IFNDEF LAZ_STATIC_LIB}
     if (not Matched) and (TObject(Obj) is TChartSeries) then
     begin
       if SameText(MName, 'AddXY') then
@@ -449,7 +464,9 @@ begin
       end;
     end;
     {$ENDIF}
+    {$ENDIF}
     {$IFDEF LAZ_PLUGIN_LAZ_GAUGE}
+    {$IFNDEF LAZ_STATIC_LIB}
     if (not Matched) and (TObject(Obj) is TLazLedGauge) then
     begin
       if SameText(MName, 'PeakValue') then
@@ -463,6 +480,14 @@ begin
         TLazLedGauge(Obj).ResetPeak;
         Matched := True;
       end;
+    end;
+    {$ENDIF}
+    {$ENDIF}
+    {$IFDEF LAZ_STATIC_LIB}
+    if not Matched then
+    begin
+      Result := LazStaticDispatchMethod(TObject(Obj), MName, ArgArr, ArgCount, OutRet, Matched);
+      if Matched then Exit;
     end;
     {$ENDIF}
     if not Matched then
@@ -480,7 +505,7 @@ begin
   end;
 end;
 
-{$IFDEF LAZ_FEAT_GRIDS}{$IF lcl_major < 4}
+{$IF DEFINED(LAZ_FEAT_GRIDS) OR DEFINED(LAZ_STATIC_LIB)}{$IF lcl_major < 4}
 finalization
   FreeAndNil(GTvTracker);
 {$ENDIF}{$ENDIF}

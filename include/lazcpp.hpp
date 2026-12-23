@@ -12,6 +12,7 @@
 #endif
 
 #ifdef LAZCPP_USE_STATIC
+#  include "lazcpp/static_reg.hpp"
 #  ifdef _WIN32
 extern "C" {
 extern volatile long lazcpp_static_fpc_ready;
@@ -399,6 +400,7 @@ public:
 #if defined(LAZCPP_USE_STATIC)
         (void)dllPath;
         detail::ensureStaticFpcInitialized();
+        laz_static_drain_reg();
         st.ownsModule = false;
 #elif !defined(LAZCPP_USE_IMPORT_LIB)
 #  ifdef LAZCPP_USE_EMBEDDED
@@ -1002,6 +1004,9 @@ public:
 
     template <typename TargetWidget>
     TargetWidget find(const std::string &componentName) const {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegistered<TargetWidget>();
+#endif
         return TargetWidget(LAZ_INVOKE(laz_find_component, h_, componentName.c_str()));
     }
 
@@ -1201,6 +1206,9 @@ public:
 
     template <typename ChildWidget, typename... Args>
     ChildWidget add(Args &&...args) {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegistered<ChildWidget>();
+#endif
         return ChildWidget::create(h_, h_, std::forward<Args>(args)...);
     }
 };
@@ -2599,7 +2607,16 @@ public:
 class BitBtn : public WinControlBase<BitBtn> {
 public:
     using WinControlBase::WinControlBase;
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TBitBtn);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TBitBtn; }
+#endif
     static BitBtn create(LazHandle owner, LazHandle parent = nullptr, const std::string &cap = "") {
+        ensureStaticRegistered();
         BitBtn w(LAZ_INVOKE(laz_create_control, "TBitBtn", owner, parent));
         if (!cap.empty()) w.caption(cap);
         return w;
@@ -2645,7 +2662,16 @@ public:
 class SpinEdit : public WinControlBase<SpinEdit> {
 public:
     using WinControlBase::WinControlBase;
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TSpinEdit);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TSpinEdit; }
+#endif
     static SpinEdit create(LazHandle owner, LazHandle parent = nullptr, int32_t initial = 0) {
+        ensureStaticRegistered();
         SpinEdit w(LAZ_INVOKE(laz_create_control, "TSpinEdit", owner, parent));
         w.value(initial);
         return w;
@@ -2660,7 +2686,16 @@ public:
 class FloatSpinEdit : public WinControlBase<FloatSpinEdit> {
 public:
     using WinControlBase::WinControlBase;
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TFloatSpinEdit);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TFloatSpinEdit; }
+#endif
     static FloatSpinEdit create(LazHandle owner, LazHandle parent = nullptr, double initial = 0.0) {
+        ensureStaticRegistered();
         FloatSpinEdit w(LAZ_INVOKE(laz_create_control, "TFloatSpinEdit", owner, parent));
         w.value(initial);
         return w;
@@ -2675,7 +2710,16 @@ public:
 class DateTimePicker : public WinControlBase<DateTimePicker> {
 public:
     using WinControlBase::WinControlBase;
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TDateTimePicker);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TDateTimePicker; }
+#endif
     static DateTimePicker create(LazHandle owner, LazHandle parent = nullptr) {
+        ensureStaticRegistered();
         return DateTimePicker(LAZ_INVOKE(laz_create_control, "TDateTimePicker", owner, parent));
     }
     DateTimePicker &kind(const std::string &k) { return setStr("Kind", k); }
@@ -2700,7 +2744,16 @@ public:
 class RadioGroup : public WinControlBase<RadioGroup> {
 public:
     using WinControlBase::WinControlBase;
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TRadioGroup);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TRadioGroup; }
+#endif
     static RadioGroup create(LazHandle owner, LazHandle parent = nullptr, const std::string &cap = "") {
+        ensureStaticRegistered();
         RadioGroup w(LAZ_INVOKE(laz_create_control, "TRadioGroup", owner, parent));
         if (!cap.empty()) w.caption(cap);
         return w;
@@ -2741,7 +2794,16 @@ public:
 class ProgressBar : public WinControlBase<ProgressBar> {
 public:
     using WinControlBase::WinControlBase;
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TProgressBar);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TProgressBar; }
+#endif
     static ProgressBar create(LazHandle owner, LazHandle parent = nullptr) {
+        ensureStaticRegistered();
         return ProgressBar(LAZ_INVOKE(laz_create_control, "TProgressBar", owner, parent));
     }
     ProgressBar &range(int32_t minV, int32_t maxV) { setInt("Min", minV); setInt("Max", maxV); return *this; }
@@ -2752,7 +2814,16 @@ public:
 class TrackBar : public WinControlBase<TrackBar> {
 public:
     using WinControlBase::WinControlBase;
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TTrackBar);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TTrackBar; }
+#endif
     static TrackBar create(LazHandle owner, LazHandle parent = nullptr) {
+        ensureStaticRegistered();
         return TrackBar(LAZ_INVOKE(laz_create_control, "TTrackBar", owner, parent));
     }
     TrackBar &range(int32_t minV, int32_t maxV) { setInt("Min", minV); setInt("Max", maxV); return *this; }
@@ -2800,12 +2871,29 @@ public:
 class ToolButton : public ControlBase<ToolButton> {
 public:
     using ControlBase::ControlBase;
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TToolButton);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TToolButton; }
+#endif
 };
 
 class ToolBar : public WinControlBase<ToolBar> {
 public:
     using WinControlBase::WinControlBase;
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TToolBar);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TToolBar; }
+#endif
     static ToolBar create(LazHandle owner, LazHandle parent = nullptr) {
+        ensureStaticRegistered();
         return ToolBar(LAZ_INVOKE(laz_create_control, "TToolBar", owner, parent));
     }
     ToolBar &showCaptions(bool v) { return setBool("ShowCaptions", v); }
@@ -2849,7 +2937,16 @@ public:
 class StringGrid : public WinControlBase<StringGrid> {
 public:
     using WinControlBase::WinControlBase;
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TStringGrid);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TStringGrid; }
+#endif
     static StringGrid create(LazHandle owner, LazHandle parent = nullptr, int32_t cols = 4, int32_t rows = 5) {
+        ensureStaticRegistered();
         StringGrid g(LAZ_INVOKE(laz_create_control, "TStringGrid", owner, parent));
         g.colCount(cols).rowCount(rows);
         return g;
@@ -2907,7 +3004,16 @@ public:
 class ValueListEditor : public WinControlBase<ValueListEditor> {
 public:
     using WinControlBase::WinControlBase;
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TValueListEditor);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TValueListEditor; }
+#endif
     static ValueListEditor create(LazHandle owner, LazHandle parent = nullptr) {
+        ensureStaticRegistered();
         return ValueListEditor(LAZ_INVOKE(laz_create_control, "TValueListEditor", owner, parent));
     }
     ValueListEditor &setValue(const std::string &k, const std::string &v) {
@@ -2938,7 +3044,16 @@ private:
 class TreeView : public WinControlBase<TreeView> {
 public:
     using WinControlBase::WinControlBase;
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TTreeView);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TTreeView; }
+#endif
     static TreeView create(LazHandle owner, LazHandle parent = nullptr) {
+        ensureStaticRegistered();
         return TreeView(LAZ_INVOKE(laz_create_control, "TTreeView", owner, parent));
     }
     TreeNode addRoot(const std::string &text) { return TreeNode(LAZ_INVOKE(laz_tree_add_root, h_, text.c_str())); }
@@ -2988,7 +3103,16 @@ private:
 class ListView : public WinControlBase<ListView> {
 public:
     using WinControlBase::WinControlBase;
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TListView);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TListView; }
+#endif
     static ListView create(LazHandle owner, LazHandle parent = nullptr) {
+        ensureStaticRegistered();
         return ListView(LAZ_INVOKE(laz_create_control, "TListView", owner, parent));
     }
     ListView &viewStyle(const std::string &vs) { return setStr("ViewStyle", vs); }
@@ -3097,10 +3221,20 @@ public:
 class OpenDialog : public FileDialogBase<OpenDialog> {
 public:
     using FileDialogBase::FileDialogBase;
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TOpenDialog);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TOpenDialog; }
+#endif
     static OpenDialog create(LazHandle owner) {
+        ensureStaticRegistered();
         return OpenDialog(LAZ_INVOKE(laz_create, "TOpenDialog", owner));
     }
     static Owned<OpenDialog> createStandalone() {
+        ensureStaticRegistered();
         return Owned<OpenDialog>(LAZ_INVOKE(laz_create, "TOpenDialog", nullptr));
     }
 };
@@ -3108,10 +3242,20 @@ public:
 class SaveDialog : public FileDialogBase<SaveDialog> {
 public:
     using FileDialogBase::FileDialogBase;
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TSaveDialog);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TSaveDialog; }
+#endif
     static SaveDialog create(LazHandle owner) {
+        ensureStaticRegistered();
         return SaveDialog(LAZ_INVOKE(laz_create, "TSaveDialog", owner));
     }
     static Owned<SaveDialog> createStandalone() {
+        ensureStaticRegistered();
         return Owned<SaveDialog>(LAZ_INVOKE(laz_create, "TSaveDialog", nullptr));
     }
 };

@@ -17,7 +17,7 @@ target_link_libraries(myapp PRIVATE lazcpp::sdk_import) # 或 lazcpp::sdk / lazc
 lazcpp_configure_app(myapp)
 ```
 
-> 使用 `lazcpp::sdk_static` 时原生静态编入 `lazcpp_static.lib` / `liblazcpp_static.a`（**零外置动态库、零运行期解压**，适用于严格杀软与 macOS Hardened Runtime 环境）。使用 `lazcpp::sdk_embedded` 时，`lazcpp_configure_app` 自动跳过拷贝 `lazcpp.dll`/`liblazcpp.so`，生成**独立单文件可执行程序**（Windows 约 1.7~2.0 MB 且同时兼容 `/MT` 与 `/MD`；Linux Qt5 自动一并内嵌 `libQt5Pas.so.1` 且优先 `memfd_create` 纯内存加载，不可用时自动降级磁盘缓存，可用 `LAZCPP_EMBED_MODE=disk` / `LAZCPP_EMBED_CACHE_DIR=...` 覆盖）。
+> 使用 `lazcpp::sdk_static` 时原生静态编入 `lazcpp_static.lib` / `liblazcpp_static.a`（**零外置动态库、零运行期解压**，可选组件组自动按需裁剪，适用于严格杀软与 macOS Hardened Runtime 环境；需运行期加载未扫描 `.lfm` 时加 `lazcpp_enable_static_eager_all(myapp)`）。使用 `lazcpp::sdk_embedded` 时，`lazcpp_configure_app` 自动跳过拷贝 `lazcpp.dll`/`liblazcpp.so`，生成**独立单文件可执行程序**（Windows 约 1.7~2.0 MB 且同时兼容 `/MT` 与 `/MD`；Linux Qt5 自动一并内嵌 `libQt5Pas.so.1` 且优先 `memfd_create` 纯内存加载，不可用时自动降级磁盘缓存，可用 `LAZCPP_EMBED_MODE=disk` / `LAZCPP_EMBED_CACHE_DIR=...` 覆盖）。
 
 ## 2. 五条铁律
 
@@ -29,7 +29,7 @@ lazcpp_configure_app(myapp)
 4. **布局优先用自适应，少算像素**：
    - 主框架用 `align(LAZ_AL_TOP / BOTTOM / LEFT / RIGHT / CLIENT)` + `Splitter` + `margin(px)` + `padding(px)`；
    - 设置表单用 `laz::FormLayout`（两列自动对齐）；顺序排布用 `laz::VBox` / `laz::HBox`。
-5. **超复杂界面优先人机共编纯文本 `.lfm`**：`lazcpp` 运行库原生直载 `.lfm`（无需预转二进制流，自动忽略 Lazarus IDE 设计期事件占位符）；改完 `.lfm` 直接运行 `pwsh -NoProfile -File scripts\lfm-inspect.ps1 <file.lfm> build\lfm-inspect`（Windows）或 `bash scripts/lfm-inspect.sh <file.lfm> build/lfm-inspect`（Linux/macOS）零重编自动体检与逐页截图！
+5. **超复杂界面优先人机共编纯文本 `.lfm`**：`lazcpp` 运行库原生直载 `.lfm`（无需预转二进制流，自动忽略 Lazarus IDE 设计期事件占位符）；改完 `.lfm` 直接运行 `pwsh -NoProfile -File scripts\lfm-inspect.ps1 <file.lfm> build\lfm-inspect`（Windows）或 `bash scripts/lfm-inspect.sh <file.lfm> build/lfm-inspect`（Linux/macOS）零重编自动体检与逐页截图！需要强类型绑定、内嵌防检索或构建期变换时用 `lazcpp_add_lfm(...)` / `scripts/lfm2hpp.py`（见 [doc/LFM内嵌与绑定.md](LFM内嵌与绑定.md)）。
 
 ## 3. 核心运行时与通用 RTTI（`namespace laz`）
 

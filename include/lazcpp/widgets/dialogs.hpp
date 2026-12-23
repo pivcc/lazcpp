@@ -11,7 +11,16 @@ class CalculatorDialog : public ::laz::ComponentBase<CalculatorDialog> {
 public:
     using ::laz::ComponentBase<CalculatorDialog>::ComponentBase;
     static constexpr const char *kLclClassName = "TCalculatorDialog";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TCalculatorDialog);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TCalculatorDialog; }
+#endif
     static CalculatorDialog create(LazHandle owner) {
+        ensureStaticRegistered();
         return CalculatorDialog(LAZ_INVOKE(laz_create, kLclClassName, owner));
     }
     bool execute() { return LAZ_INVOKE(laz_dialog_execute, this->h_) != 0; }
@@ -59,7 +68,16 @@ class CalendarDialog : public ::laz::ComponentBase<CalendarDialog> {
 public:
     using ::laz::ComponentBase<CalendarDialog>::ComponentBase;
     static constexpr const char *kLclClassName = "TCalendarDialog";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TCalendarDialog);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TCalendarDialog; }
+#endif
     static CalendarDialog create(LazHandle owner) {
+        ensureStaticRegistered();
         return CalendarDialog(LAZ_INVOKE(laz_create, kLclClassName, owner));
     }
     bool execute() { return LAZ_INVOKE(laz_dialog_execute, this->h_) != 0; }
@@ -93,7 +111,16 @@ class ColorDialog : public ::laz::ComponentBase<ColorDialog> {
 public:
     using ::laz::ComponentBase<ColorDialog>::ComponentBase;
     static constexpr const char *kLclClassName = "TColorDialog";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TColorDialog);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TColorDialog; }
+#endif
     static ColorDialog create(LazHandle owner) {
+        ensureStaticRegistered();
         return ColorDialog(LAZ_INVOKE(laz_create, kLclClassName, owner));
     }
     bool execute() { return LAZ_INVOKE(laz_dialog_execute, this->h_) != 0; }
@@ -115,7 +142,16 @@ class FindDialog : public ::laz::ComponentBase<FindDialog> {
 public:
     using ::laz::ComponentBase<FindDialog>::ComponentBase;
     static constexpr const char *kLclClassName = "TFindDialog";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TFindDialog);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TFindDialog; }
+#endif
     static FindDialog create(LazHandle owner) {
+        ensureStaticRegistered();
         return FindDialog(LAZ_INVOKE(laz_create, kLclClassName, owner));
     }
     bool execute() { return LAZ_INVOKE(laz_dialog_execute, this->h_) != 0; }
@@ -137,7 +173,16 @@ class FontDialog : public ::laz::ComponentBase<FontDialog> {
 public:
     using ::laz::ComponentBase<FontDialog>::ComponentBase;
     static constexpr const char *kLclClassName = "TFontDialog";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TFontDialog);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TFontDialog; }
+#endif
     static FontDialog create(LazHandle owner) {
+        ensureStaticRegistered();
         return FontDialog(LAZ_INVOKE(laz_create, kLclClassName, owner));
     }
     bool execute() { return LAZ_INVOKE(laz_dialog_execute, this->h_) != 0; }
@@ -164,7 +209,16 @@ class OpenDialog : public ::laz::ComponentBase<OpenDialog> {
 public:
     using ::laz::ComponentBase<OpenDialog>::ComponentBase;
     static constexpr const char *kLclClassName = "TOpenDialog";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TOpenDialog);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TOpenDialog; }
+#endif
     static OpenDialog create(LazHandle owner) {
+        ensureStaticRegistered();
         return OpenDialog(LAZ_INVOKE(laz_create, kLclClassName, owner));
     }
     bool execute() { return LAZ_INVOKE(laz_dialog_execute, this->h_) != 0; }
@@ -198,7 +252,16 @@ class OpenPictureDialog : public ::laz::ComponentBase<OpenPictureDialog> {
 public:
     using ::laz::ComponentBase<OpenPictureDialog>::ComponentBase;
     static constexpr const char *kLclClassName = "TOpenPictureDialog";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TOpenPictureDialog);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TOpenPictureDialog; }
+#endif
     static OpenPictureDialog create(LazHandle owner) {
+        ensureStaticRegistered();
         return OpenPictureDialog(LAZ_INVOKE(laz_create, kLclClassName, owner));
     }
     bool execute() { return LAZ_INVOKE(laz_dialog_execute, this->h_) != 0; }
@@ -232,7 +295,16 @@ class ReplaceDialog : public ::laz::ComponentBase<ReplaceDialog> {
 public:
     using ::laz::ComponentBase<ReplaceDialog>::ComponentBase;
     static constexpr const char *kLclClassName = "TReplaceDialog";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TReplaceDialog);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TReplaceDialog; }
+#endif
     static ReplaceDialog create(LazHandle owner) {
+        ensureStaticRegistered();
         return ReplaceDialog(LAZ_INVOKE(laz_create, kLclClassName, owner));
     }
     bool execute() { return LAZ_INVOKE(laz_dialog_execute, this->h_) != 0; }
@@ -257,7 +329,16 @@ class SaveDialog : public ::laz::ComponentBase<SaveDialog> {
 public:
     using ::laz::ComponentBase<SaveDialog>::ComponentBase;
     static constexpr const char *kLclClassName = "TSaveDialog";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TSaveDialog);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TSaveDialog; }
+#endif
     static SaveDialog create(LazHandle owner) {
+        ensureStaticRegistered();
         return SaveDialog(LAZ_INVOKE(laz_create, kLclClassName, owner));
     }
     bool execute() { return LAZ_INVOKE(laz_dialog_execute, this->h_) != 0; }
@@ -291,7 +372,16 @@ class SavePictureDialog : public ::laz::ComponentBase<SavePictureDialog> {
 public:
     using ::laz::ComponentBase<SavePictureDialog>::ComponentBase;
     static constexpr const char *kLclClassName = "TSavePictureDialog";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TSavePictureDialog);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TSavePictureDialog; }
+#endif
     static SavePictureDialog create(LazHandle owner) {
+        ensureStaticRegistered();
         return SavePictureDialog(LAZ_INVOKE(laz_create, kLclClassName, owner));
     }
     bool execute() { return LAZ_INVOKE(laz_dialog_execute, this->h_) != 0; }
@@ -325,7 +415,16 @@ class SelectDirectoryDialog : public ::laz::ComponentBase<SelectDirectoryDialog>
 public:
     using ::laz::ComponentBase<SelectDirectoryDialog>::ComponentBase;
     static constexpr const char *kLclClassName = "TSelectDirectoryDialog";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TSelectDirectoryDialog);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TSelectDirectoryDialog; }
+#endif
     static SelectDirectoryDialog create(LazHandle owner) {
+        ensureStaticRegistered();
         return SelectDirectoryDialog(LAZ_INVOKE(laz_create, kLclClassName, owner));
     }
     bool execute() { return LAZ_INVOKE(laz_dialog_execute, this->h_) != 0; }
@@ -359,7 +458,16 @@ class TaskDialog : public ::laz::ComponentBase<TaskDialog> {
 public:
     using ::laz::ComponentBase<TaskDialog>::ComponentBase;
     static constexpr const char *kLclClassName = "TTaskDialog";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TTaskDialog);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TTaskDialog; }
+#endif
     static TaskDialog create(LazHandle owner) {
+        ensureStaticRegistered();
         return TaskDialog(LAZ_INVOKE(laz_create, kLclClassName, owner));
     }
     bool execute() { return LAZ_INVOKE(laz_dialog_execute, this->h_) != 0; }

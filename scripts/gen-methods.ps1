@@ -51,8 +51,11 @@ $sb = [System.Text.StringBuilder]::new(24576)
 [void]$sb.AppendLine('implementation')
 [void]$sb.AppendLine('')
 [void]$sb.AppendLine('uses')
-[void]$sb.AppendLine('  StdCtrls, Controls, Forms, ComCtrls')
-[void]$sb.AppendLine('  {$IFDEF LAZ_FEAT_EXT}, ExtCtrls, CheckLst{$ENDIF}')
+[void]$sb.AppendLine('  StdCtrls, Controls, Forms, ComCtrls, ExtCtrls')
+[void]$sb.AppendLine('  {$IFDEF LAZ_STATIC_LIB}')
+[void]$sb.AppendLine('  , LCLVersion, laz_static_hooks')
+[void]$sb.AppendLine('  {$ELSE}')
+[void]$sb.AppendLine('  {$IFDEF LAZ_FEAT_EXT}, CheckLst{$ENDIF}')
 [void]$sb.AppendLine('  {$IFDEF LAZ_FEAT_GRIDS}, Grids, LCLVersion{$ENDIF}')
 [void]$sb.AppendLine('  {$IFDEF LAZ_FEAT_SHELL}, ShellCtrls{$ENDIF}')
 [void]$sb.AppendLine('  {$IFDEF LAZ_FEAT_SYNEDIT}, SynEdit{$ENDIF}')
@@ -62,9 +65,10 @@ foreach ($pg in $pluginMethodGroups) {
         [void]$sb.AppendLine("  {`$IFDEF $($pg.Macro)}, $($pg.Units -join ', '){`$ENDIF}")
     }
 }
+[void]$sb.AppendLine('  {$ENDIF}')
 [void]$sb.AppendLine('  ;')
 [void]$sb.AppendLine('')
-[void]$sb.AppendLine('{$IFDEF LAZ_FEAT_GRIDS}')
+[void]$sb.AppendLine('{$IF DEFINED(LAZ_FEAT_GRIDS) OR DEFINED(LAZ_STATIC_LIB)}')
 [void]$sb.AppendLine('type')
 [void]$sb.AppendLine('  TLazListViewAccess = class(TCustomListView);')
 [void]$sb.AppendLine('{$IF lcl_major < 4}')
@@ -244,11 +248,16 @@ foreach ($pg in $pluginMethodGroups) {
 [void]$sb.AppendLine('  Matched := False;')
 [void]$sb.AppendLine('  try')
 
+$coreSafeClasses = [System.Collections.Generic.HashSet[string]]::new([string[]]@(
+    'TCustomEdit','TCustomMemo','TCheckGroup','TProgressBar','TCustomListView','TCustomTreeView'
+))
 function Emit-MethodGroup($methodsList, [string]$ifdefMacro) {
     if ($ifdefMacro) { [void]$sb.AppendLine("    {`$IFDEF $ifdefMacro}") }
     $byClass = $methodsList | Group-Object -Property class
     foreach ($cg in $byClass) {
         $cls = [string]$cg.Name
+        $wrapStatic = -not $coreSafeClasses.Contains($cls)
+        if ($wrapStatic) { [void]$sb.AppendLine('    {$IFNDEF LAZ_STATIC_LIB}') }
         [void]$sb.AppendLine("    if (not Matched) and (TObject(Obj) is $cls) then")
         [void]$sb.AppendLine('    begin')
         $items = @($cg.Group)
@@ -270,6 +279,7 @@ function Emit-MethodGroup($methodsList, [string]$ifdefMacro) {
             [void]$sb.AppendLine("      $endTok")
         }
         [void]$sb.AppendLine('    end;')
+        if ($wrapStatic) { [void]$sb.AppendLine('    {$ENDIF}') }
     }
     if ($ifdefMacro) { [void]$sb.AppendLine('    {$ENDIF}') }
 }
@@ -286,6 +296,13 @@ foreach ($pg in $pluginMethodGroups) {
     $totalCount += $pg.Methods.Count
 }
 
+[void]$sb.AppendLine('    {$IFDEF LAZ_STATIC_LIB}')
+[void]$sb.AppendLine('    if not Matched then')
+[void]$sb.AppendLine('    begin')
+[void]$sb.AppendLine('      Result := LazStaticDispatchMethod(TObject(Obj), MName, ArgArr, ArgCount, OutRet, Matched);')
+[void]$sb.AppendLine('      if Matched then Exit;')
+[void]$sb.AppendLine('    end;')
+[void]$sb.AppendLine('    {$ENDIF}')
 [void]$sb.AppendLine('    if not Matched then')
 [void]$sb.AppendLine('    begin')
 [void]$sb.AppendLine('      LazSetError(LAZ_ERR_NOT_FOUND, ''Method not found: '' + TObject(Obj).ClassName + ''.'' + MName);')
@@ -301,7 +318,7 @@ foreach ($pg in $pluginMethodGroups) {
 [void]$sb.AppendLine('  end;')
 [void]$sb.AppendLine('end;')
 [void]$sb.AppendLine('')
-[void]$sb.AppendLine('{$IFDEF LAZ_FEAT_GRIDS}{$IF lcl_major < 4}')
+[void]$sb.AppendLine('{$IF DEFINED(LAZ_FEAT_GRIDS) OR DEFINED(LAZ_STATIC_LIB)}{$IF lcl_major < 4}')
 [void]$sb.AppendLine('finalization')
 [void]$sb.AppendLine('  FreeAndNil(GTvTracker);')
 [void]$sb.AppendLine('{$ENDIF}{$ENDIF}')

@@ -16,8 +16,11 @@ uses
   {$IFDEF LCLGTK3}LazGdk3,{$ENDIF}
   Classes, SysUtils, Types, SyncObjs, DateUtils, Clipbrd, Graphics, GraphType, Controls, Forms,
   ExtCtrls, ComCtrls, Dialogs, Menus
+  {$IFDEF LAZ_STATIC_LIB}, laz_static_hooks
+  {$ELSE}
   {$IFDEF LAZ_FEAT_GRIDS}, Grids, ValEdit{$ENDIF}
-  {$IFDEF LAZ_FEAT_DATETIME}, DateTimePicker{$ENDIF},
+  {$IFDEF LAZ_FEAT_DATETIME}, DateTimePicker{$ENDIF}
+  {$ENDIF},
   InterfaceBase, LCLProc, LCLType, laz_types;
 
 const
@@ -199,9 +202,9 @@ end;
 
 type
   TControlAccess = class(TControl);
-  {$IFDEF LAZ_FEAT_GRIDS}
+  {$IFDEF LAZ_FEAT_GRIDS}{$IFNDEF LAZ_STATIC_LIB}
   TCustomGridAccess = class(TCustomGrid);
-  {$ENDIF}
+  {$ENDIF}{$ENDIF}
   TCustomListViewAccess = class(TCustomListView);
 
   PLazAsyncTask = ^TLazAsyncTask;
@@ -328,6 +331,9 @@ begin
   LazClearError;
   GMainThreadId := GetCurrentThreadId;
   GMainThreadIdSet := True;
+  {$IFDEF LAZ_STATIC_LIB}
+  LazStaticDrainRegQueue;
+  {$ENDIF}
   try
     {$IFDEF MSWINDOWS}
     {$PUSH}{$WARN 5044 OFF}
@@ -1329,7 +1335,14 @@ end;
 
 // StringGrid & ValueListEditor
 function laz_grid_get_cell(Grid: TLazHandle; Col, Row: Int32): PChar; LAZ_CALL;
-{$IFDEF LAZ_FEAT_GRIDS}
+{$IF DEFINED(LAZ_STATIC_LIB)}
+begin
+  if Assigned(GLazStaticGridGetCell) then
+    Result := GLazStaticGridGetCell(Grid, Col, Row)
+  else
+    Result := PChar('');
+end;
+{$ELSEIF DEFINED(LAZ_FEAT_GRIDS)}
 var
   G: TCustomStringGrid;
 begin
@@ -1346,7 +1359,12 @@ begin Result := PChar(''); end;
 {$ENDIF}
 
 procedure laz_grid_set_cell(Grid: TLazHandle; Col, Row: Int32; Value: PChar); LAZ_CALL;
-{$IFDEF LAZ_FEAT_GRIDS}
+{$IF DEFINED(LAZ_STATIC_LIB)}
+begin
+  if Assigned(GLazStaticGridSetCell) then
+    GLazStaticGridSetCell(Grid, Col, Row, Value);
+end;
+{$ELSEIF DEFINED(LAZ_FEAT_GRIDS)}
 var
   G: TCustomStringGrid;
 begin
@@ -1363,7 +1381,12 @@ begin end;
 {$ENDIF}
 
 procedure laz_grid_set_col_width(Grid: TLazHandle; Col, WidthPx: Int32); LAZ_CALL;
-{$IFDEF LAZ_FEAT_GRIDS}
+{$IF DEFINED(LAZ_STATIC_LIB)}
+begin
+  if Assigned(GLazStaticGridSetColWidth) then
+    GLazStaticGridSetColWidth(Grid, Col, WidthPx);
+end;
+{$ELSEIF DEFINED(LAZ_FEAT_GRIDS)}
 var
   G: TCustomGridAccess;
 begin
@@ -1379,7 +1402,12 @@ begin end;
 {$ENDIF}
 
 procedure laz_grid_set_row_height(Grid: TLazHandle; Row, HeightPx: Int32); LAZ_CALL;
-{$IFDEF LAZ_FEAT_GRIDS}
+{$IF DEFINED(LAZ_STATIC_LIB)}
+begin
+  if Assigned(GLazStaticGridSetRowHeight) then
+    GLazStaticGridSetRowHeight(Grid, Row, HeightPx);
+end;
+{$ELSEIF DEFINED(LAZ_FEAT_GRIDS)}
 var
   G: TCustomGridAccess;
 begin
@@ -1395,7 +1423,12 @@ begin end;
 {$ENDIF}
 
 procedure laz_grid_clear(Grid: TLazHandle); LAZ_CALL;
-{$IFDEF LAZ_FEAT_GRIDS}
+{$IF DEFINED(LAZ_STATIC_LIB)}
+begin
+  if Assigned(GLazStaticGridClear) then
+    GLazStaticGridClear(Grid);
+end;
+{$ELSEIF DEFINED(LAZ_FEAT_GRIDS)}
 begin
   if (Grid <> nil) and (TObject(Grid) is TCustomStringGrid) then
     TCustomStringGrid(Grid).Clean;
@@ -1405,7 +1438,12 @@ begin end;
 {$ENDIF}
 
 procedure laz_vle_set_value(Vle: TLazHandle; Key, Value: PChar); LAZ_CALL;
-{$IFDEF LAZ_FEAT_GRIDS}
+{$IF DEFINED(LAZ_STATIC_LIB)}
+begin
+  if Assigned(GLazStaticVleSetValue) then
+    GLazStaticVleSetValue(Vle, Key, Value);
+end;
+{$ELSEIF DEFINED(LAZ_FEAT_GRIDS)}
 var
   V: TValueListEditor;
   K, Val: string;
@@ -1423,7 +1461,14 @@ begin end;
 {$ENDIF}
 
 function laz_vle_get_value(Vle: TLazHandle; Key: PChar): PChar; LAZ_CALL;
-{$IFDEF LAZ_FEAT_GRIDS}
+{$IF DEFINED(LAZ_STATIC_LIB)}
+begin
+  if Assigned(GLazStaticVleGetValue) then
+    Result := GLazStaticVleGetValue(Vle, Key)
+  else
+    Result := PChar('');
+end;
+{$ELSEIF DEFINED(LAZ_FEAT_GRIDS)}
 begin
   Result := PChar('');
   if (Vle <> nil) and (TObject(Vle) is TValueListEditor) and (Key <> nil) then
@@ -3434,7 +3479,14 @@ begin
 end;
 
 function laz_dtp_get_unix(DtpObj: TLazHandle): Int64; LAZ_CALL;
-{$IFDEF LAZ_FEAT_DATETIME}
+{$IF DEFINED(LAZ_STATIC_LIB)}
+begin
+  if Assigned(GLazStaticDtpGetUnix) then
+    Result := GLazStaticDtpGetUnix(DtpObj)
+  else
+    Result := 0;
+end;
+{$ELSEIF DEFINED(LAZ_FEAT_DATETIME)}
 begin
   Result := 0;
   try
@@ -3450,7 +3502,12 @@ begin Result := 0; end;
 {$ENDIF}
 
 procedure laz_dtp_set_unix(DtpObj: TLazHandle; UnixTime: Int64); LAZ_CALL;
-{$IFDEF LAZ_FEAT_DATETIME}
+{$IF DEFINED(LAZ_STATIC_LIB)}
+begin
+  if Assigned(GLazStaticDtpSetUnix) then
+    GLazStaticDtpSetUnix(DtpObj, UnixTime);
+end;
+{$ELSEIF DEFINED(LAZ_FEAT_DATETIME)}
 begin
   try
     if (DtpObj <> nil) and (TObject(DtpObj) is TDateTimePicker) then

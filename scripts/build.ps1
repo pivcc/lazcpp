@@ -277,13 +277,16 @@ if (Test-Path -LiteralPath $splitSrc) {
 Copy-Item -LiteralPath (Join-Path $root 'cmake\lazcppConfig.cmake') -Destination (Join-Path $sdkDir 'lazcppConfig.cmake') -Force
 Copy-Item -LiteralPath (Join-Path $root 'cmake\lazcpp_app.manifest') -Destination (Join-Path $sdkDir 'lazcpp_app.manifest') -Force
 Copy-Item -LiteralPath (Join-Path $root 'cmake\lazcpp_app.rc') -Destination (Join-Path $sdkDir 'lazcpp_app.rc') -Force
+$sdkScripts = Join-Path $sdkDir 'scripts'
+New-Item -ItemType Directory -Path $sdkScripts -Force | Out-Null
+Copy-Item -LiteralPath (Join-Path $root 'scripts\lfm2hpp.py') -Destination (Join-Path $sdkScripts 'lfm2hpp.py') -Force
 
 foreach ($a in @('x64', 'x86')) {
     $srcBin = Join-Path $root "build\bin\$a"
     if (Test-Path -LiteralPath (Join-Path $srcBin 'lazcpp.dll')) {
         $dstBin = Join-Path $sdkDir $a
         New-Item -ItemType Directory -Path $dstBin -Force | Out-Null
-        foreach ($f in @('lazcpp.dll', 'lazcpp.lib', 'lazcpp.def', 'lazcpp_embedded.lib', 'lazcpp_static.lib', 'lazcpp_lcl.res', 'lazcpp_lcl_res.obj')) {
+        foreach ($f in @('lazcpp.dll', 'lazcpp.lib', 'lazcpp.def', 'lazcpp_embedded.lib', 'lazcpp_static.lib', 'lazcpp_lcl.res', 'lazcpp_lcl_res.obj', 'static_reg_classes.txt')) {
             $p = Join-Path $srcBin $f
             if (Test-Path -LiteralPath $p) { Copy-Item -LiteralPath $p -Destination (Join-Path $dstBin $f) -Force }
         }
