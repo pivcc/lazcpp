@@ -286,7 +286,7 @@ foreach ($a in @('x64', 'x86')) {
     if (Test-Path -LiteralPath (Join-Path $srcBin 'lazcpp.dll')) {
         $dstBin = Join-Path $sdkDir $a
         New-Item -ItemType Directory -Path $dstBin -Force | Out-Null
-        foreach ($f in @('lazcpp.dll', 'lazcpp.lib', 'lazcpp.def', 'lazcpp_embedded.lib', 'lazcpp_static.lib', 'lazcpp_lcl.res', 'lazcpp_lcl_res.obj')) {
+        foreach ($f in @('lazcpp.dll', 'lazcpp.lib', 'lazcpp.def', 'lazcpp_embedded.lib', 'lazcpp_static.lib', 'lazcpp_lcl.res', 'lazcpp_lcl_res.obj', 'static_reg_classes.txt')) {
             $p = Join-Path $srcBin $f
             if (Test-Path -LiteralPath $p) { Copy-Item -LiteralPath $p -Destination (Join-Path $dstBin $f) -Force }
         }

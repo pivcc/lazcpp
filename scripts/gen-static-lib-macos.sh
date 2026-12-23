@@ -200,6 +200,51 @@ print(f"Collected {len(clean_objs)} Mach-O objects")
 print("Frameworks:", " ".join(frameworks), "| Weak:", " ".join(weak_frameworks), "| Libs:", " ".join(libs))
 PY
 
+CLASSES_OUT="$BIN_DIR/static_reg_classes.txt"
+EXTRA_OBJS="$OUT_DIR/extra_objs.list"
+STUB_FPC_ARGS="$(python3 - "$FPC_CPU" "$GEN_DIR" "$OUT_DIR/fpc" ${VALID_FU[@]+"${VALID_FU[@]}"} <<'PY'
+import json, sys
+cpu, gen_dir, fpc_out = sys.argv[1:4]
+fu = sys.argv[4:]
+args = [f"-P{cpu}", "-Tdarwin", "-MObjFPC", "-Scghi", "-O2", "-CX", "-XX", "-vh-", "-vn-",
+        f"-Fi{gen_dir}", f"-Fi{fpc_out}", *fu, "-dLCL", "-dLCLcocoa", "-dLAZ_USE_GENERATED_FEATURES", "-dLAZ_STATIC_LIB"]
+print(json.dumps(args))
+PY
+)"
+echo "=== [macOS ${ARCH} Cocoa static] Step 1b: Generate lazy registration stubs (B-21) ==="
+python3 "$ROOT/scripts/gen-static-lazy-stubs.py" \
+  --root "$ROOT" \
+  --fpc fpc \
+  --fpc-args "$STUB_FPC_ARGS" \
+  --core-obj "$OUT_DIR/fpc/lazcpp.o" \
+  --core-objs-file "$OUT_DIR/objs.list" \
+  --features-inc "$GEN_DIR/laz_active_features.inc" \
+  --work-dir "$OUT_DIR/lazy" \
+  --obj-fmt macho \
+  --ws cocoa \
+  --out-classes "$CLASSES_OUT" \
+  --out-extra-objs "$EXTRA_OBJS"
+
+if [[ -f "$EXTRA_OBJS" ]]; then
+  while IFS= read -r eo; do
+    [[ -n "$eo" && -f "$eo" ]] || continue
+    bn="$(basename "$eo")"
+    dst="$OUT_DIR/clean/ext_${bn}"
+    cp -f "$eo" "$dst"
+    strip -S "$dst" || true
+    echo "$dst" >> "$OUT_DIR/objs.list"
+  done < "$EXTRA_OBJS"
+fi
+
+CLANG_ARCH="arm64"
+[[ "$ARCH" == "x64" ]] && CLANG_ARCH="x86_64"
+QUEUE_OBJ="$OUT_DIR/laz_static_reg_queue.o"
+clang -arch "$CLANG_ARCH" -c -O2 -fPIC "$ROOT/src/laz_static_reg_queue.c" -o "$QUEUE_OBJ"
+echo "$QUEUE_OBJ" >> "$OUT_DIR/objs.list"
+EAGER_OBJ="$OUT_DIR/laz_static_eager_anchor.o"
+clang -arch "$CLANG_ARCH" -c -O2 -fPIC "$ROOT/src/laz_static_eager_anchor.c" -o "$EAGER_OBJ"
+echo "$EAGER_OBJ" >> "$OUT_DIR/objs.list"
+
 rm -f "$ARCHIVE_OUT"
 libtool -static -o "$ARCHIVE_OUT" -filelist "$OUT_DIR/objs.list"
 laz_cocoa_fix_verify_artifact "$ARCHIVE_OUT"
@@ -208,6 +253,7 @@ laz_cocoa_fix_verify_artifact "$ARCHIVE_OUT"
 if [[ -d "$ROOT/build/sdk/macos-${ARCH}" ]]; then
   cp -f "$ARCHIVE_OUT" "$ROOT/build/sdk/macos-${ARCH}/liblazcpp_static.a"
   cp -f "$DEPS_OUT" "$ROOT/build/sdk/macos-${ARCH}/lazcpp_static_deps.cmake"
+  [[ -f "$CLASSES_OUT" ]] && cp -f "$CLASSES_OUT" "$ROOT/build/sdk/macos-${ARCH}/static_reg_classes.txt"
 fi
 
 SIZE_MB=$(python3 -c "import os; print(f'{os.path.getsize(\"$ARCHIVE_OUT\")/(1024*1024):.2f}')")

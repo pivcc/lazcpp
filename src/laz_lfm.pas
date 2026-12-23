@@ -8,7 +8,8 @@ interface
 
 uses
   Classes, SysUtils, TypInfo, Controls, Forms, StdCtrls, ExtCtrls, ComCtrls, Menus,
-  LResources, laz_types
+  LResources, laz_types{$IFDEF LAZ_STATIC_LIB}, laz_static_hooks{$ENDIF}
+  {$IFNDEF LAZ_STATIC_LIB}
   {$IFDEF LAZ_FEAT_EXT}, Buttons, Spin, CheckLst, MaskEdit, ColorBox, EditBtn, ComboEx,
     ActnList, ButtonPanel, PairSplitter, Arrow, PopupNotifier{$ENDIF}
   {$IFDEF LAZ_FEAT_GRIDS}, Grids, ValEdit{$ENDIF}
@@ -23,9 +24,14 @@ uses
     SynHighlighterHTML, SynHighlighterXML, SynHighlighterSQL, SynHighlighterIni,
     SynHighlighterPython{$ENDIF}
   {$IFDEF LAZ_FEAT_TACHART}, TAGraph, TASeries{$ENDIF}
-  {$IFDEF LAZ_HAS_3RDPARTY}{$I laz_3rdparty_uses.inc}{$ENDIF};
+  {$IFDEF LAZ_HAS_3RDPARTY}{$I laz_3rdparty_uses.inc}{$ENDIF}
+  {$ENDIF};
 
 function LazFindRegisteredClass(const AClassName: string): TComponentClass;
+{$IFDEF LAZ_STATIC_LIB}
+procedure LazStaticEnsureClassMap;
+procedure LazStaticRegClass(C: TComponentClass);
+{$ENDIF}
 
 function laz_create(ClassName: PChar; Owner: TLazHandle): TLazHandle; LAZ_CALL;
 function laz_create_control(ClassName: PChar; Owner, Parent: TLazHandle): TLazHandle; LAZ_CALL;
@@ -72,8 +78,50 @@ begin
     RegClass(C);
 end;
 
+procedure RegisterCoreClasses;
+begin
+  if GClassMap <> nil then Exit;
+  GClassMap := TClassMap.Create;
+  GClassMap.Sorted := True;
+  // Feature: core (always enabled - 23 essential LCL classes)
+  RegClasses([
+    TForm, TFrame,
+    TPanel, TGroupBox, TScrollBox, TSplitter, TPageControl, TTabSheet,
+    TPaintBox, TImage,
+    TButton, TLabel, TEdit, TMemo,
+    TCheckBox, TRadioButton, TListBox, TComboBox,
+    TMainMenu, TPopupMenu, TMenuItem, TStatusBar, TTimer
+  ]);
+end;
+
+{$IFDEF LAZ_STATIC_LIB}
+procedure LazStaticEnsureClassMap;
+begin
+  LazStaticLock;
+  try
+    RegisterCoreClasses;
+  finally
+    LazStaticUnlock;
+  end;
+end;
+
+procedure LazStaticRegClass(C: TComponentClass);
+begin
+  LazStaticLock;
+  try
+    RegisterCoreClasses;
+    RegClass(C);
+  finally
+    LazStaticUnlock;
+  end;
+end;
+{$ENDIF}
+
 procedure RegisterBuiltInClasses;
 begin
+  {$IFDEF LAZ_STATIC_LIB}
+  RegisterCoreClasses;
+  {$ELSE}
   GClassMap := TClassMap.Create;
   GClassMap.Sorted := True;
 
@@ -180,12 +228,26 @@ begin
     {$I laz_3rdparty_register.inc}
     {$ENDIF}
   {$ENDIF}
+  {$ENDIF}
 end;
 
 function LazFindRegisteredClass(const AClassName: string): TComponentClass;
 var
   Idx: Integer;
 begin
+  {$IFDEF LAZ_STATIC_LIB}
+  LazStaticDrainRegQueue;
+  LazStaticLock;
+  try
+    RegisterCoreClasses;
+    Result := nil;
+    if GClassMap.Find(UpperCase(AClassName), Idx) then
+      Result := GClassMap.Data[Idx];
+  finally
+    LazStaticUnlock;
+  end;
+  Exit;
+  {$ENDIF}
   Result := nil;
   if GClassMap.Find(UpperCase(AClassName), Idx) then
     Result := GClassMap.Data[Idx];
@@ -1519,7 +1581,8 @@ begin
   if LowProp = 'data' then
   begin
     if SameText(AObjClassName, 'TCheckListBox')
-       {$IFDEF LAZ_FEAT_EXT} or ((Cls <> nil) and Cls.InheritsFrom(TCustomCheckListBox)) {$ENDIF} then
+       {$IF DEFINED(LAZ_STATIC_LIB)} or ((Cls <> nil) and LazInheritsByName(Cls, 'TCustomCheckListBox'))
+       {$ELSEIF DEFINED(LAZ_FEAT_EXT)} or ((Cls <> nil) and Cls.InheritsFrom(TCustomCheckListBox)) {$ENDIF} then
     begin
       Result := ValidateChecksData(AData, Ord(High(TCheckBoxState)));
       Exit;
@@ -1552,7 +1615,8 @@ begin
     Exit((Cls <> nil) and (Cls.InheritsFrom(TCustomTreeView) or Cls.InheritsFrom(TCustomListView)));
   if LowProp = 'data' then
     Exit(SameText(AObjClassName, 'TCheckListBox') or SameText(AObjClassName, 'TCheckGroup') or
-         {$IFDEF LAZ_FEAT_EXT} ((Cls <> nil) and Cls.InheritsFrom(TCustomCheckListBox)) or {$ENDIF}
+         {$IF DEFINED(LAZ_STATIC_LIB)} ((Cls <> nil) and LazInheritsByName(Cls, 'TCustomCheckListBox')) or
+         {$ELSEIF DEFINED(LAZ_FEAT_EXT)} ((Cls <> nil) and Cls.InheritsFrom(TCustomCheckListBox)) or {$ENDIF}
          ((Cls <> nil) and Cls.InheritsFrom(TCustomCheckGroup)));
   Result := False;
 end;
@@ -1977,6 +2041,10 @@ begin
   end;
 
   BinStream := nil;
+  {$IFDEF LAZ_STATIC_LIB}
+  RegisterCoreClasses;
+  LazStaticDrainRegQueue;
+  {$ENDIF}
   try
     AStream.Position := 0;
     ReadN := AStream.Read(Hdr[0], SizeOf(Hdr));
@@ -2061,10 +2129,18 @@ begin
         {$IF lcl_major < 5}
         // Workaround for Lazarus 4.x GTK3 TGtk3SpinEdit.CreateWidget casting
         // TCustomFloatSpinEdit to TCustomSpinEdit (Round(Increment) = 0 -> GTK3 segfault).
+        {$IFDEF LAZ_STATIC_LIB}
+        for I := 0 to ARoot.ComponentCount - 1 do
+          if LazInheritsByName(ARoot.Components[I].ClassType, 'TCustomFloatSpinEdit') and
+             (GetPropInfo(ARoot.Components[I], 'Increment') <> nil) and
+             (Abs(GetFloatProp(ARoot.Components[I], 'Increment')) < 1.0) then
+            SetFloatProp(ARoot.Components[I], 'Increment', 1.0);
+        {$ELSE}
         for I := 0 to ARoot.ComponentCount - 1 do
           if (ARoot.Components[I] is TCustomFloatSpinEdit) and
              (Abs(TCustomFloatSpinEdit(ARoot.Components[I]).Increment) < 1.0) then
             TCustomFloatSpinEdit(ARoot.Components[I]).Increment := 1.0;
+        {$ENDIF}
         {$ENDIF}
         {$ENDIF}{$ENDIF}
         NotifyGlobalLoading;
@@ -2333,6 +2409,7 @@ end;
 function laz_export_rtti_json: PChar; LAZ_CALL;
 var
   SB: TStringList;
+  ClassesSnap: array of TComponentClass;
   I, J, K, PropCount: Integer;
   Cls: TComponentClass;
   PropList: PPropList;
@@ -2344,17 +2421,33 @@ var
 begin
   Result := PChar('{}');
   LazClearError;
+  {$IFDEF LAZ_STATIC_LIB}
+  LazStaticDrainRegQueue;
+  LazStaticLock;
+  try
+    RegisterCoreClasses;
+    SetLength(ClassesSnap, GClassMap.Count);
+    for I := 0 to GClassMap.Count - 1 do
+      ClassesSnap[I] := GClassMap.Data[I];
+  finally
+    LazStaticUnlock;
+  end;
+  {$ELSE}
+  SetLength(ClassesSnap, GClassMap.Count);
+  for I := 0 to GClassMap.Count - 1 do
+    ClassesSnap[I] := GClassMap.Data[I];
+  {$ENDIF}
   SB := TStringList.Create;
   try
     SB.LineBreak := #10;
     SB.Add('{');
     SB.Add('  "abi_version": ' + IntToStr(LAZ_ABI_VER) + ',');
-    SB.Add('  "class_count": ' + IntToStr(GClassMap.Count) + ',');
+    SB.Add('  "class_count": ' + IntToStr(Length(ClassesSnap)) + ',');
     SB.Add('  "classes": [');
 
-    for I := 0 to GClassMap.Count - 1 do
+    for I := 0 to High(ClassesSnap) do
     begin
-      Cls := GClassMap.Data[I];
+      Cls := ClassesSnap[I];
       if Cls.ClassParent <> nil then
         ParentName := Cls.ClassParent.ClassName
       else
@@ -2441,7 +2534,7 @@ begin
       end;
 
       SB.Add('      ]');
-      if I < GClassMap.Count - 1 then
+      if I < High(ClassesSnap) then
         SB.Add('    },')
       else
         SB.Add('    }');
@@ -2461,6 +2554,9 @@ initialization
   RegisterBuiltInClasses;
 
 finalization
+  {$IFDEF LAZ_STATIC_LIB}
+  LazStaticRunPendingFinis;
+  {$ENDIF}
   FreeAndNil(GClassMap);
 
 end.

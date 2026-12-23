@@ -11,7 +11,16 @@ class FileListBox : public ::laz::WinControlBase<FileListBox> {
 public:
     using ::laz::WinControlBase<FileListBox>::WinControlBase;
     static constexpr const char *kLclClassName = "TFileListBox";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TFileListBox);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TFileListBox; }
+#endif
     static FileListBox create(LazHandle owner, LazHandle parent = nullptr) {
+        ensureStaticRegistered();
         return FileListBox(LAZ_INVOKE(laz_create_control, kLclClassName, owner, parent));
     }
     LazHandle anchorSideBottom() const { return this->getObj("AnchorSideBottom"); }
@@ -92,7 +101,16 @@ class FilterComboBox : public ::laz::WinControlBase<FilterComboBox> {
 public:
     using ::laz::WinControlBase<FilterComboBox>::WinControlBase;
     static constexpr const char *kLclClassName = "TFilterComboBox";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TFilterComboBox);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TFilterComboBox; }
+#endif
     static FilterComboBox create(LazHandle owner, LazHandle parent = nullptr) {
+        ensureStaticRegistered();
         return FilterComboBox(LAZ_INVOKE(laz_create_control, kLclClassName, owner, parent));
     }
     LazHandle anchorSideBottom() const { return this->getObj("AnchorSideBottom"); }
@@ -167,7 +185,16 @@ class ShellListView : public ::laz::WinControlBase<ShellListView> {
 public:
     using ::laz::WinControlBase<ShellListView>::WinControlBase;
     static constexpr const char *kLclClassName = "TShellListView";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TShellListView);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TShellListView; }
+#endif
     static ShellListView create(LazHandle owner, LazHandle parent = nullptr) {
+        ensureStaticRegistered();
         return ShellListView(LAZ_INVOKE(laz_create_control, kLclClassName, owner, parent));
     }
     LazHandle anchorSideBottom() const { return this->getObj("AnchorSideBottom"); }
@@ -269,7 +296,16 @@ class ShellTreeView : public ::laz::WinControlBase<ShellTreeView> {
 public:
     using ::laz::WinControlBase<ShellTreeView>::WinControlBase;
     static constexpr const char *kLclClassName = "TShellTreeView";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TShellTreeView);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TShellTreeView; }
+#endif
     static ShellTreeView create(LazHandle owner, LazHandle parent = nullptr) {
+        ensureStaticRegistered();
         return ShellTreeView(LAZ_INVOKE(laz_create_control, kLclClassName, owner, parent));
     }
     LazHandle anchorSideBottom() const { return this->getObj("AnchorSideBottom"); }

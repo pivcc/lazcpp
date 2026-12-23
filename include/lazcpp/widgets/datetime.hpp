@@ -11,7 +11,16 @@ class Calendar : public ::laz::WinControlBase<Calendar> {
 public:
     using ::laz::WinControlBase<Calendar>::WinControlBase;
     static constexpr const char *kLclClassName = "TCalendar";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TCalendar);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TCalendar; }
+#endif
     static Calendar create(LazHandle owner, LazHandle parent = nullptr) {
+        ensureStaticRegistered();
         return Calendar(LAZ_INVOKE(laz_create_control, kLclClassName, owner, parent));
     }
     LazHandle anchorSideBottom() const { return this->getObj("AnchorSideBottom"); }
@@ -70,7 +79,16 @@ class DateTimePicker : public ::laz::WinControlBase<DateTimePicker> {
 public:
     using ::laz::WinControlBase<DateTimePicker>::WinControlBase;
     static constexpr const char *kLclClassName = "TDateTimePicker";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TDateTimePicker);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TDateTimePicker; }
+#endif
     static DateTimePicker create(LazHandle owner, LazHandle parent = nullptr) {
+        ensureStaticRegistered();
         return DateTimePicker(LAZ_INVOKE(laz_create_control, kLclClassName, owner, parent));
     }
     std::string alignment() const { return this->getStr("Alignment"); }

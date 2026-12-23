@@ -34,7 +34,11 @@ FU_ARGS=(
   "-Fu${GEN_DIR}"
 )
 
-COMPILED_XML="$ROOT/build/obj/linux-${ARCH}-${WS}/lazcpp.compiled"
+if [[ "$LPI_REL" == *"full"* && -f "$ROOT/build/obj/linux-${ARCH}-${WS}-full/lazcpp.compiled" ]]; then
+  COMPILED_XML="$ROOT/build/obj/linux-${ARCH}-${WS}-full/lazcpp.compiled"
+else
+  COMPILED_XML="$ROOT/build/obj/linux-${ARCH}-${WS}/lazcpp.compiled"
+fi
 if [[ -f "$COMPILED_XML" ]]; then
   echo "Reading exact -Fu unit paths from $COMPILED_XML"
   while IFS= read -r fu; do
@@ -172,6 +176,49 @@ PY
 
 BIN_DIR="$ROOT/build/bin/linux-${ARCH}-${WS}"
 mkdir -p "$BIN_DIR"
+CLASSES_OUT="$BIN_DIR/static_reg_classes.txt"
+EXTRA_OBJS="$OUT_DIR/extra_objs.list"
+STUB_FPC_ARGS="$(python3 - "$FPC_CPU" "$GEN_DIR" "$OUT_DIR/fpc" "$WS" ${VALID_FU[@]+"${VALID_FU[@]}"} <<'PY'
+import json, sys
+cpu, gen_dir, fpc_out, ws = sys.argv[1:5]
+fu = sys.argv[5:]
+args = [f"-P{cpu}", "-Tlinux", "-MObjFPC", "-Scghi", "-O2", "-CX", "-XX", "-fPIC", "-vh-", "-vn-",
+        f"-Fi{gen_dir}", f"-Fi{fpc_out}", *fu, "-dLCL", f"-dLCL{ws}", "-dLAZ_USE_GENERATED_FEATURES", "-dLAZ_STATIC_LIB"]
+print(json.dumps(args))
+PY
+)"
+echo "=== [Linux ${ARCH} ${WS} static] Step 1b: Generate lazy registration stubs (B-21) ==="
+python3 "$ROOT/scripts/gen-static-lazy-stubs.py" \
+  --root "$ROOT" \
+  --fpc fpc \
+  --fpc-args "$STUB_FPC_ARGS" \
+  --core-obj "$OUT_DIR/fpc/lazcpp.o" \
+  --core-objs-file "$OUT_DIR/objs.list" \
+  --features-inc "$GEN_DIR/laz_active_features.inc" \
+  --work-dir "$OUT_DIR/lazy" \
+  --obj-fmt elf \
+  --ws "$WS" \
+  --out-classes "$CLASSES_OUT" \
+  --out-extra-objs "$EXTRA_OBJS"
+
+if [[ -f "$EXTRA_OBJS" ]]; then
+  while IFS= read -r eo; do
+    [[ -n "$eo" && -f "$eo" ]] || continue
+    bn="$(basename "$eo")"
+    dst="$OUT_DIR/clean/ext_${bn}"
+    cp -f "$eo" "$dst"
+    objcopy --strip-debug "$dst" || true
+    echo "$dst" >> "$OUT_DIR/objs.list"
+  done < "$EXTRA_OBJS"
+fi
+
+QUEUE_OBJ="$OUT_DIR/laz_static_reg_queue.o"
+cc -c -O2 -fPIC "$ROOT/src/laz_static_reg_queue.c" -o "$QUEUE_OBJ"
+echo "$QUEUE_OBJ" >> "$OUT_DIR/objs.list"
+EAGER_OBJ="$OUT_DIR/laz_static_eager_anchor.o"
+cc -c -O2 -fPIC "$ROOT/src/laz_static_eager_anchor.c" -o "$EAGER_OBJ"
+echo "$EAGER_OBJ" >> "$OUT_DIR/objs.list"
+
 ARCHIVE_OUT="$BIN_DIR/liblazcpp_static.a"
 rm -f "$ARCHIVE_OUT"
 xargs -d '\n' -a "$OUT_DIR/objs.list" ar rcs "$ARCHIVE_OUT"
@@ -198,6 +245,7 @@ PY
 if [[ -d "$ROOT/build/sdk/linux-${ARCH}" ]]; then
   cp -f "$ARCHIVE_OUT" "$ROOT/build/sdk/linux-${ARCH}/liblazcpp_static.a"
   cp -f "$DEPS_OUT" "$ROOT/build/sdk/linux-${ARCH}/lazcpp_static_deps.cmake"
+  [[ -f "$CLASSES_OUT" ]] && cp -f "$CLASSES_OUT" "$ROOT/build/sdk/linux-${ARCH}/static_reg_classes.txt"
 fi
 
 SIZE_MB=$(python3 -c "import os; print(f'{os.path.getsize(\"$ARCHIVE_OUT\")/(1024*1024):.2f}')")

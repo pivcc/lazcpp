@@ -17,7 +17,7 @@ target_link_libraries(myapp PRIVATE lazcpp::sdk_import) # 或 lazcpp::sdk / lazc
 lazcpp_configure_app(myapp)
 ```
 
-> 使用 `lazcpp::sdk_static` 时原生静态编入 `lazcpp_static.lib` / `liblazcpp_static.a`（**零外置动态库、零运行期解压**，适用于严格杀软与 macOS Hardened Runtime 环境）。使用 `lazcpp::sdk_embedded` 时，`lazcpp_configure_app` 自动跳过拷贝 `lazcpp.dll`/`liblazcpp.so`，生成**独立单文件可执行程序**（Windows 约 1.7~2.0 MB 且同时兼容 `/MT` 与 `/MD`；Linux Qt5 自动一并内嵌 `libQt5Pas.so.1` 且优先 `memfd_create` 纯内存加载，不可用时自动降级磁盘缓存，可用 `LAZCPP_EMBED_MODE=disk` / `LAZCPP_EMBED_CACHE_DIR=...` 覆盖）。
+> 使用 `lazcpp::sdk_static` 时原生静态编入 `lazcpp_static.lib` / `liblazcpp_static.a`（**零外置动态库、零运行期解压**，可选组件组自动按需裁剪，适用于严格杀软与 macOS Hardened Runtime 环境；需运行期加载未扫描 `.lfm` 时加 `lazcpp_enable_static_eager_all(myapp)`）。使用 `lazcpp::sdk_embedded` 时，`lazcpp_configure_app` 自动跳过拷贝 `lazcpp.dll`/`liblazcpp.so`，生成**独立单文件可执行程序**（Windows 约 1.7~2.0 MB 且同时兼容 `/MT` 与 `/MD`；Linux Qt5 自动一并内嵌 `libQt5Pas.so.1` 且优先 `memfd_create` 纯内存加载，不可用时自动降级磁盘缓存，可用 `LAZCPP_EMBED_MODE=disk` / `LAZCPP_EMBED_CACHE_DIR=...` 覆盖）。
 
 ## 2. 五条铁律
 

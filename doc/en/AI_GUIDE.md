@@ -17,7 +17,7 @@ target_link_libraries(myapp PRIVATE lazcpp::sdk_import) # or lazcpp::sdk / lazcp
 lazcpp_configure_app(myapp)
 ```
 
-> With **`lazcpp::sdk_static`**, `lazcpp_static.lib` / `liblazcpp_static.a` is linked directly into your binary (**zero sidecar library, zero runtime extraction** — best for strict antivirus & macOS Hardened Runtime). With **`lazcpp::sdk_embedded`**, `lazcpp_configure_app` skips copying `lazcpp.dll`/`liblazcpp.so` and produces a **standalone single-file executable** (~1.7–2.0 MB on Windows with `/MT` or `/MD`; ~2.7 MB on Linux Qt5 with bundled `libQt5Pas.so.1` loaded via `memfd_create` in memory, falling back to disk cache if restricted; overridable via `LAZCPP_EMBED_MODE=disk` and `LAZCPP_EMBED_CACHE_DIR`).
+> With **`lazcpp::sdk_static`**, `lazcpp_static.lib` / `liblazcpp_static.a` is linked directly into your binary (**zero sidecar library, zero runtime extraction**, with optional widget groups lazily registered & dead-stripped when unused — best for strict antivirus & macOS Hardened Runtime; call `lazcpp_enable_static_eager_all(myapp)` if loading arbitrary un-scanned `.lfm` files). With **`lazcpp::sdk_embedded`**, `lazcpp_configure_app` skips copying `lazcpp.dll`/`liblazcpp.so` and produces a **standalone single-file executable** (~1.7–2.0 MB on Windows with `/MT` or `/MD`; ~2.7 MB on Linux Qt5 with bundled `libQt5Pas.so.1` loaded via `memfd_create` in memory, falling back to disk cache if restricted; overridable via `LAZCPP_EMBED_MODE=disk` and `LAZCPP_EMBED_CACHE_DIR`).
 
 ## 2. Five Golden Rules
 

@@ -15,6 +15,7 @@ uses
   laz_lfm,
   laz_methods_gen,
   laz_ops{$IFDEF LAZ_STATIC_LIB},
+  laz_static_hooks,
   laz_static_rt,
   laz_static_exports{$ENDIF};
 

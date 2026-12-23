@@ -11,7 +11,16 @@ class IniPropStorage : public ::laz::ComponentBase<IniPropStorage> {
 public:
     using ::laz::ComponentBase<IniPropStorage>::ComponentBase;
     static constexpr const char *kLclClassName = "TIniPropStorage";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TIniPropStorage);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TIniPropStorage; }
+#endif
     static IniPropStorage create(LazHandle owner) {
+        ensureStaticRegistered();
         return IniPropStorage(LAZ_INVOKE(laz_create, kLclClassName, owner));
     }
     bool active() const { return this->getBool("Active"); }
@@ -32,7 +41,16 @@ class JSONPropStorage : public ::laz::ComponentBase<JSONPropStorage> {
 public:
     using ::laz::ComponentBase<JSONPropStorage>::ComponentBase;
     static constexpr const char *kLclClassName = "TJSONPropStorage";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TJSONPropStorage);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TJSONPropStorage; }
+#endif
     static JSONPropStorage create(LazHandle owner) {
+        ensureStaticRegistered();
         return JSONPropStorage(LAZ_INVOKE(laz_create, kLclClassName, owner));
     }
     bool active() const { return this->getBool("Active"); }
@@ -53,7 +71,16 @@ class XMLPropStorage : public ::laz::ComponentBase<XMLPropStorage> {
 public:
     using ::laz::ComponentBase<XMLPropStorage>::ComponentBase;
     static constexpr const char *kLclClassName = "TXMLPropStorage";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TXMLPropStorage);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TXMLPropStorage; }
+#endif
     static XMLPropStorage create(LazHandle owner) {
+        ensureStaticRegistered();
         return XMLPropStorage(LAZ_INVOKE(laz_create, kLclClassName, owner));
     }
     bool active() const { return this->getBool("Active"); }

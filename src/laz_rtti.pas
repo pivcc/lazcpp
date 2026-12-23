@@ -34,8 +34,9 @@ uses
   {$IFDEF LCLQT6}, qt6, qtwidgets{$ENDIF}
   {$IFDEF LCLGTK2}, BaseUnix, Gtk2, GLib2{$ENDIF}
   {$IFDEF LCLCocoa}, CocoaAll, cocoa_extra{$ENDIF}
-  {$IFDEF LCLGTK3}, LCLVersion, LazGtk3, LazGdk3, LazGObject2, gtk3widgets{$IFDEF LAZ_FEAT_EXT}, Spin{$ENDIF}{$ENDIF}
-  {$IF DEFINED(LCLQT5) OR DEFINED(LCLQT6)}{$IFDEF LAZ_FEAT_TACHART}, IDEWindowIntf{$ENDIF}{$ENDIF};
+  {$IFDEF LCLGTK3}, LCLVersion, LazGtk3, LazGdk3, LazGObject2, gtk3widgets{$IFNDEF LAZ_STATIC_LIB}{$IFDEF LAZ_FEAT_EXT}, Spin{$ENDIF}{$ENDIF}{$ENDIF}
+  {$IFDEF LAZ_STATIC_LIB}, laz_static_hooks
+  {$ELSE}{$IF DEFINED(LCLQT5) OR DEFINED(LCLQT6)}{$IFDEF LAZ_FEAT_TACHART}, IDEWindowIntf{$ENDIF}{$ENDIF}{$ENDIF};
 
 type
   TGraphicControlAccess = class(TGraphicControl);
@@ -739,8 +740,9 @@ begin
     {$IF lcl_major < 5}
     // Workaround for Lazarus 4.x GTK3 TGtk3SpinEdit.CreateWidget casting
     // TCustomFloatSpinEdit to TCustomSpinEdit (Round(Increment) = 0 -> GTK3 segfault).
-    if (Target is TCustomFloatSpinEdit) and SameText(string(Info^.Name), 'Increment') and
-       (Abs(Value) < 1.0) then
+    if {$IFDEF LAZ_STATIC_LIB}LazInheritsByName(Target.ClassType, 'TCustomFloatSpinEdit')
+       {$ELSE}(Target is TCustomFloatSpinEdit){$ENDIF} and
+       SameText(string(Info^.Name), 'Increment') and (Abs(Value) < 1.0) then
       Value := 1.0;
     {$ENDIF}
     {$ENDIF}{$ENDIF}
@@ -977,7 +979,10 @@ begin
         GOrigQtPalette := nil;
       end;
       GQtDarkThemeState := -1;
-      {$IFDEF LAZ_FEAT_TACHART}
+      {$IF DEFINED(LAZ_STATIC_LIB)}
+      if Assigned(GLazStaticPreWidgetSetFini) then
+        GLazStaticPreWidgetSetFini();
+      {$ELSEIF DEFINED(LAZ_FEAT_TACHART)}
       // In full/TAChart builds, IDEWindowIntf's finalization frees IDEDialogLayoutList,
       // whose destructor calls Screen.RemoveHandlerRemoveForm without checking Screen <> nil.
       // Free these globals while Screen is still alive before tearing down Screen.

@@ -11,7 +11,16 @@ class DrawGrid : public ::laz::WinControlBase<DrawGrid> {
 public:
     using ::laz::WinControlBase<DrawGrid>::WinControlBase;
     static constexpr const char *kLclClassName = "TDrawGrid";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TDrawGrid);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TDrawGrid; }
+#endif
     static DrawGrid create(LazHandle owner, LazHandle parent = nullptr) {
+        ensureStaticRegistered();
         return DrawGrid(LAZ_INVOKE(laz_create_control, kLclClassName, owner, parent));
     }
     int64_t alternateColor() const { return this->getInt("AlternateColor"); }
@@ -161,7 +170,16 @@ class StringGrid : public ::laz::WinControlBase<StringGrid> {
 public:
     using ::laz::WinControlBase<StringGrid>::WinControlBase;
     static constexpr const char *kLclClassName = "TStringGrid";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TStringGrid);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TStringGrid; }
+#endif
     static StringGrid create(LazHandle owner, LazHandle parent = nullptr) {
+        ensureStaticRegistered();
         return StringGrid(LAZ_INVOKE(laz_create_control, kLclClassName, owner, parent));
     }
     int64_t alternateColor() const { return this->getInt("AlternateColor"); }
@@ -326,7 +344,16 @@ class ValueListEditor : public ::laz::WinControlBase<ValueListEditor> {
 public:
     using ::laz::WinControlBase<ValueListEditor>::WinControlBase;
     static constexpr const char *kLclClassName = "TValueListEditor";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TValueListEditor);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TValueListEditor; }
+#endif
     static ValueListEditor create(LazHandle owner, LazHandle parent = nullptr) {
+        ensureStaticRegistered();
         return ValueListEditor(LAZ_INVOKE(laz_create_control, kLclClassName, owner, parent));
     }
     int64_t alternateColor() const { return this->getInt("AlternateColor"); }

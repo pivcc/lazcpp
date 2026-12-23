@@ -1,0 +1,208 @@
+#ifndef LAZCPP_STATIC_REG_HPP
+#define LAZCPP_STATIC_REG_HPP
+
+// On-demand lazy registration primitives for lazcpp::sdk_static (B-21).
+// Never included in dynamic/import/embedded builds; zero impact on the 140
+// frozen laz_* C ABI v1 exports.
+
+#include <stdint.h>
+#include "../lazcpp.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef void (LAZ_CALL *LazStaticRegFn)(void);
+
+typedef struct LazStaticRegNode {
+    LazStaticRegFn fn;
+    struct LazStaticRegNode *next;
+    volatile int32_t queued;
+} LazStaticRegNode;
+
+void LAZ_CALL laz_static_queue_reg(LazStaticRegNode *node);
+void LAZ_CALL laz_static_drain_reg(void);
+void LAZ_CALL laz_reg_all(void);
+
+// Optional built-in class registration stubs (linked on demand from lazcpp_static.lib/.a).
+// ext
+void LAZ_CALL laz_reg_TFlowPanel(void);
+void LAZ_CALL laz_reg_THeaderControl(void);
+void LAZ_CALL laz_reg_TBevel(void);
+void LAZ_CALL laz_reg_TShape(void);
+void LAZ_CALL laz_reg_TScrollBar(void);
+void LAZ_CALL laz_reg_TButtonPanel(void);
+void LAZ_CALL laz_reg_TPairSplitter(void);
+void LAZ_CALL laz_reg_TPairSplitterSide(void);
+void LAZ_CALL laz_reg_TNotebook(void);
+void LAZ_CALL laz_reg_TPage(void);
+void LAZ_CALL laz_reg_TControlBar(void);
+void LAZ_CALL laz_reg_TTabControl(void);
+void LAZ_CALL laz_reg_TArrow(void);
+void LAZ_CALL laz_reg_TBitBtn(void);
+void LAZ_CALL laz_reg_TSpeedButton(void);
+void LAZ_CALL laz_reg_TColorButton(void);
+void LAZ_CALL laz_reg_TToggleBox(void);
+void LAZ_CALL laz_reg_TStaticText(void);
+void LAZ_CALL laz_reg_TLabeledEdit(void);
+void LAZ_CALL laz_reg_TMaskEdit(void);
+void LAZ_CALL laz_reg_TSpinEdit(void);
+void LAZ_CALL laz_reg_TFloatSpinEdit(void);
+void LAZ_CALL laz_reg_TDirectoryEdit(void);
+void LAZ_CALL laz_reg_TFileNameEdit(void);
+void LAZ_CALL laz_reg_TDateEdit(void);
+void LAZ_CALL laz_reg_TTimeEdit(void);
+void LAZ_CALL laz_reg_TCalcEdit(void);
+void LAZ_CALL laz_reg_TRadioGroup(void);
+void LAZ_CALL laz_reg_TCheckGroup(void);
+void LAZ_CALL laz_reg_TCheckListBox(void);
+void LAZ_CALL laz_reg_TComboBoxEx(void);
+void LAZ_CALL laz_reg_TCheckComboBox(void);
+void LAZ_CALL laz_reg_TColorBox(void);
+void LAZ_CALL laz_reg_TColorListBox(void);
+void LAZ_CALL laz_reg_TToolBar(void);
+void LAZ_CALL laz_reg_TToolButton(void);
+void LAZ_CALL laz_reg_TCoolBar(void);
+void LAZ_CALL laz_reg_TActionList(void);
+void LAZ_CALL laz_reg_TAction(void);
+void LAZ_CALL laz_reg_TProgressBar(void);
+void LAZ_CALL laz_reg_TTrackBar(void);
+void LAZ_CALL laz_reg_TUpDown(void);
+void LAZ_CALL laz_reg_TImageList(void);
+void LAZ_CALL laz_reg_TTrayIcon(void);
+void LAZ_CALL laz_reg_TIdleTimer(void);
+void LAZ_CALL laz_reg_TApplicationProperties(void);
+void LAZ_CALL laz_reg_TPopupNotifier(void);
+
+// grids
+void LAZ_CALL laz_reg_TStringGrid(void);
+void LAZ_CALL laz_reg_TDrawGrid(void);
+void LAZ_CALL laz_reg_TValueListEditor(void);
+void LAZ_CALL laz_reg_TTreeView(void);
+void LAZ_CALL laz_reg_TListView(void);
+
+// datetime
+void LAZ_CALL laz_reg_TDateTimePicker(void);
+void LAZ_CALL laz_reg_TCalendar(void);
+
+// dialogs
+void LAZ_CALL laz_reg_TOpenDialog(void);
+void LAZ_CALL laz_reg_TSaveDialog(void);
+void LAZ_CALL laz_reg_TSelectDirectoryDialog(void);
+void LAZ_CALL laz_reg_TColorDialog(void);
+void LAZ_CALL laz_reg_TFontDialog(void);
+void LAZ_CALL laz_reg_TTaskDialog(void);
+void LAZ_CALL laz_reg_TOpenPictureDialog(void);
+void LAZ_CALL laz_reg_TSavePictureDialog(void);
+void LAZ_CALL laz_reg_TFindDialog(void);
+void LAZ_CALL laz_reg_TReplaceDialog(void);
+void LAZ_CALL laz_reg_TCalculatorDialog(void);
+void LAZ_CALL laz_reg_TCalendarDialog(void);
+
+// shell
+void LAZ_CALL laz_reg_TShellTreeView(void);
+void LAZ_CALL laz_reg_TShellListView(void);
+void LAZ_CALL laz_reg_TFileListBox(void);
+void LAZ_CALL laz_reg_TFilterComboBox(void);
+
+// lazctrls
+void LAZ_CALL laz_reg_TDividerBevel(void);
+void LAZ_CALL laz_reg_TExtendedNotebook(void);
+void LAZ_CALL laz_reg_TListFilterEdit(void);
+void LAZ_CALL laz_reg_TListViewFilterEdit(void);
+void LAZ_CALL laz_reg_TTreeFilterEdit(void);
+void LAZ_CALL laz_reg_TCheckBoxThemed(void);
+void LAZ_CALL laz_reg_TShortPathEdit(void);
+
+// storage
+void LAZ_CALL laz_reg_TIniPropStorage(void);
+void LAZ_CALL laz_reg_TXMLPropStorage(void);
+void LAZ_CALL laz_reg_TJSONPropStorage(void);
+
+// printers
+void LAZ_CALL laz_reg_TPrintDialog(void);
+void LAZ_CALL laz_reg_TPrinterSetupDialog(void);
+void LAZ_CALL laz_reg_TPageSetupDialog(void);
+
+// synedit
+void LAZ_CALL laz_reg_TSynEdit(void);
+void LAZ_CALL laz_reg_TSynCppSyn(void);
+void LAZ_CALL laz_reg_TSynPasSyn(void);
+void LAZ_CALL laz_reg_TSynHTMLSyn(void);
+void LAZ_CALL laz_reg_TSynXMLSyn(void);
+void LAZ_CALL laz_reg_TSynSQLSyn(void);
+void LAZ_CALL laz_reg_TSynIniSyn(void);
+void LAZ_CALL laz_reg_TSynPythonSyn(void);
+
+// tachart
+void LAZ_CALL laz_reg_TChart(void);
+void LAZ_CALL laz_reg_TLineSeries(void);
+void LAZ_CALL laz_reg_TBarSeries(void);
+void LAZ_CALL laz_reg_TAreaSeries(void);
+void LAZ_CALL laz_reg_TPieSeries(void);
+
+// Bundled & discovered 3rd-party plugin stubs (auto-generated by gen-widgets.ps1)
+void LAZ_CALL laz_reg_TLazLedGauge(void);
+#include "widgets/static_reg_plugins.inc"
+
+#ifdef __cplusplus
+} // extern "C"
+
+namespace laz {
+namespace detail {
+
+// SFINAE trait: instantiates a pre-main static registrar ONLY when a wrapper
+// class T is actually used via find<T>() / add<T>() / create() (zero bytes
+// pulled in merely by #including lazcpp.hpp or lazcpp_widgets.hpp).
+template <typename T, typename = void>
+struct HasStaticRegFn {
+    static constexpr bool value = false;
+};
+
+template <typename T>
+struct HasStaticRegFn<T, decltype(static_cast<void>(T::staticRegFn()))> {
+    static constexpr bool value = true;
+};
+
+template <typename T, bool Has>
+struct LazStaticAutoReg {
+    static void touch() noexcept {}
+};
+
+template <typename T>
+struct LazStaticAutoReg<T, true> {
+    static LazStaticRegNode node;
+    struct Registrar {
+        Registrar() noexcept { laz_static_queue_reg(&node); }
+    };
+    static Registrar registrar;
+    static void touch() noexcept {
+        (void)&registrar;
+        laz_static_queue_reg(&node);
+    }
+};
+
+template <typename T>
+LazStaticRegNode LazStaticAutoReg<T, true>::node = { T::staticRegFn(), nullptr, 0 };
+
+template <typename T>
+typename LazStaticAutoReg<T, true>::Registrar LazStaticAutoReg<T, true>::registrar;
+
+template <typename T>
+inline void ensureRegistered() noexcept {
+    LazStaticAutoReg<T, HasStaticRegFn<T>::value>::touch();
+}
+
+// Inline helper for direct Wrapper::create() calls (invokes idempotent stub
+// immediately; no dangling stack node and zero .init_array bloat when unused).
+inline void ensureRegisteredNow(LazStaticRegFn fn) noexcept {
+    if (fn) {
+        fn();
+    }
+}
+
+} // namespace detail
+} // namespace laz
+#endif // __cplusplus
+
+#endif // LAZCPP_STATIC_REG_HPP

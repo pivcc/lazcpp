@@ -11,7 +11,16 @@ class CheckBoxThemed : public ::laz::WinControlBase<CheckBoxThemed> {
 public:
     using ::laz::WinControlBase<CheckBoxThemed>::WinControlBase;
     static constexpr const char *kLclClassName = "TCheckBoxThemed";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TCheckBoxThemed);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TCheckBoxThemed; }
+#endif
     static CheckBoxThemed create(LazHandle owner, LazHandle parent = nullptr) {
+        ensureStaticRegistered();
         return CheckBoxThemed(LAZ_INVOKE(laz_create_control, kLclClassName, owner, parent));
     }
     LazHandle action() const { return this->getObj("Action"); }
@@ -86,7 +95,16 @@ class DividerBevel : public ::laz::ControlBase<DividerBevel> {
 public:
     using ::laz::ControlBase<DividerBevel>::ControlBase;
     static constexpr const char *kLclClassName = "TDividerBevel";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TDividerBevel);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TDividerBevel; }
+#endif
     static DividerBevel create(LazHandle owner, LazHandle parent = nullptr) {
+        ensureStaticRegistered();
         return DividerBevel(LAZ_INVOKE(laz_create_control, kLclClassName, owner, parent));
     }
     LazHandle anchorSideBottom() const { return this->getObj("AnchorSideBottom"); }
@@ -158,7 +176,16 @@ class ExtendedNotebook : public ::laz::WinControlBase<ExtendedNotebook> {
 public:
     using ::laz::WinControlBase<ExtendedNotebook>::WinControlBase;
     static constexpr const char *kLclClassName = "TExtendedNotebook";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TExtendedNotebook);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TExtendedNotebook; }
+#endif
     static ExtendedNotebook create(LazHandle owner, LazHandle parent = nullptr) {
+        ensureStaticRegistered();
         return ExtendedNotebook(LAZ_INVOKE(laz_create_control, kLclClassName, owner, parent));
     }
     LazHandle activePage() const { return this->getObj("ActivePage"); }
@@ -256,7 +283,16 @@ class ListFilterEdit : public ::laz::WinControlBase<ListFilterEdit> {
 public:
     using ::laz::WinControlBase<ListFilterEdit>::WinControlBase;
     static constexpr const char *kLclClassName = "TListFilterEdit";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TListFilterEdit);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TListFilterEdit; }
+#endif
     static ListFilterEdit create(LazHandle owner, LazHandle parent = nullptr) {
+        ensureStaticRegistered();
         return ListFilterEdit(LAZ_INVOKE(laz_create_control, kLclClassName, owner, parent));
     }
     std::string alignment() const { return this->getStr("Alignment"); }
@@ -370,7 +406,16 @@ class ListViewFilterEdit : public ::laz::WinControlBase<ListViewFilterEdit> {
 public:
     using ::laz::WinControlBase<ListViewFilterEdit>::WinControlBase;
     static constexpr const char *kLclClassName = "TListViewFilterEdit";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TListViewFilterEdit);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TListViewFilterEdit; }
+#endif
     static ListViewFilterEdit create(LazHandle owner, LazHandle parent = nullptr) {
+        ensureStaticRegistered();
         return ListViewFilterEdit(LAZ_INVOKE(laz_create_control, kLclClassName, owner, parent));
     }
     std::string alignment() const { return this->getStr("Alignment"); }
@@ -486,7 +531,16 @@ class ShortPathEdit : public ::laz::WinControlBase<ShortPathEdit> {
 public:
     using ::laz::WinControlBase<ShortPathEdit>::WinControlBase;
     static constexpr const char *kLclClassName = "TShortPathEdit";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TShortPathEdit);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TShortPathEdit; }
+#endif
     static ShortPathEdit create(LazHandle owner, LazHandle parent = nullptr) {
+        ensureStaticRegistered();
         return ShortPathEdit(LAZ_INVOKE(laz_create_control, kLclClassName, owner, parent));
     }
     std::string alignment() const { return this->getStr("Alignment"); }
@@ -602,7 +656,16 @@ class TreeFilterEdit : public ::laz::WinControlBase<TreeFilterEdit> {
 public:
     using ::laz::WinControlBase<TreeFilterEdit>::WinControlBase;
     static constexpr const char *kLclClassName = "TTreeFilterEdit";
+    static void ensureStaticRegistered() noexcept {
+#ifdef LAZCPP_USE_STATIC
+        ::laz::detail::ensureRegisteredNow(&::laz_reg_TTreeFilterEdit);
+#endif
+    }
+#ifdef LAZCPP_USE_STATIC
+    static constexpr LazStaticRegFn staticRegFn() noexcept { return &::laz_reg_TTreeFilterEdit; }
+#endif
     static TreeFilterEdit create(LazHandle owner, LazHandle parent = nullptr) {
+        ensureStaticRegistered();
         return TreeFilterEdit(LAZ_INVOKE(laz_create_control, kLclClassName, owner, parent));
     }
     std::string alignment() const { return this->getStr("Alignment"); }
