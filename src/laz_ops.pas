@@ -227,6 +227,7 @@ type
   public
     procedure HandleAsync(Data: PtrInt);
     procedure HandleSync(Data: PtrInt);
+    procedure HandleAppException(Sender: TObject; E: Exception);
   end;
 
 var
@@ -326,6 +327,16 @@ begin
   end;
 end;
 
+procedure TAsyncDispatcher.HandleAppException(Sender: TObject; E: Exception);
+begin
+  // Prevent unhandled LCL exceptions raised inside widgetset/layout callbacks
+  // from popping up a blocking modal dialog and hanging headless/C++ hosts.
+  if E <> nil then
+    LazSetError(LAZ_ERR_EXCEPTION, E.Message)
+  else
+    LazSetError(LAZ_ERR_EXCEPTION, 'Unhandled LCL exception');
+end;
+
 procedure laz_app_init; LAZ_CALL;
 begin
   LazClearError;
@@ -352,6 +363,8 @@ begin
     {$POP}
     {$ENDIF}
     Application.Scaled := True;
+    if (Application <> nil) and (not Assigned(Application.OnException)) and (GAsyncDispatcher <> nil) then
+      Application.OnException := @GAsyncDispatcher.HandleAppException;
     Application.Initialize;
     {$IFDEF MSWINDOWS}
     // LAB-22: In DLL mode, TWin32ThemeServices initializes during DLL_PROCESS_ATTACH
@@ -3595,6 +3608,9 @@ begin
   if (Application <> nil) and (GAsyncDispatcher <> nil) then
   begin
     try
+      if (TMethod(Application.OnException).Data = Pointer(GAsyncDispatcher)) and
+         (TMethod(Application.OnException).Code = Pointer(@TAsyncDispatcher.HandleAppException)) then
+        Application.OnException := nil;
       Application.RemoveAsyncCalls(GAsyncDispatcher);
     except
     end;

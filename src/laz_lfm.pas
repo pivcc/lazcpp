@@ -2223,7 +2223,10 @@ begin
       on E: Exception do
       begin
         LazSetError(LAZ_ERR_EXCEPTION, E.Message);
-        TObject(Result).Free;
+        try
+          TObject(Result).Free;
+        except
+        end;
         Result := nil;
       end;
     end;

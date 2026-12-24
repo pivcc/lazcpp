@@ -142,8 +142,11 @@ struct RuntimeState {
     std::function<void(int32_t, const std::string &)> errorHandler;
 
     static RuntimeState &get() {
-        static RuntimeState st;
-        return st;
+        // Intentionally heap-allocated (immortal) so earlier-constructed static
+        // objects (e.g. Owned<Form> singletons) never hit heap-use-after-free
+        // calling resolve("laz_free") after ~RuntimeState() during exit().
+        static RuntimeState *st = new RuntimeState();
+        return *st;
     }
 
     void *resolve(const char *name) {
