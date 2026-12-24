@@ -40,6 +40,7 @@ function LazValidateDIBStream(S: TStream; StartPos, StreamEnd: Int64;
   IsIcon: Boolean; out ErrMsg: string): Boolean;
 function LazValidateIconStream(S: TStream; out ErrMsg: string): Boolean;
 function LazValidateIcnsStream(S: TStream; out ErrMsg: string): Boolean;
+function LazValidateTiffStream(S: TStream; StartOff, FileSize: Int64; out ErrMsg: string): Boolean;
 function LazValidateImageStream(S: TStream; out ErrMsg: string): Boolean;
 
 // Application & UI thread dispatch
@@ -3397,6 +3398,423 @@ begin
   Result := True;
 end;
 
+function LazValidateTiffStream(S: TStream; StartOff, FileSize: Int64; out ErrMsg: string): Boolean;
+  function TiffU16(const B: array of Byte; Off: Integer; BigEnd: Boolean): Word; inline;
+  begin
+    if BigEnd then
+      Result := (Word(B[Off]) shl 8) or Word(B[Off + 1])
+    else
+      Result := ReadLE16(B, Off);
+  end;
+  function TiffU32(const B: array of Byte; Off: Integer; BigEnd: Boolean): LongWord; inline;
+  begin
+    if BigEnd then
+      Result := ReadBE32(B, Off)
+    else
+      Result := ReadLE32(B, Off);
+  end;
+  function TiffU64(const B: array of Byte; Off: Integer; BigEnd: Boolean): QWord; inline;
+  begin
+    if BigEnd then
+      Result := (QWord(ReadBE32(B, Off)) shl 32) or QWord(ReadBE32(B, Off + 4))
+    else
+      Result := (QWord(ReadLE32(B, Off + 4)) shl 32) or QWord(ReadLE32(B, Off));
+  end;
+  function TiffElemSize(Typ: Word; BigTiff: Boolean): QWord;
+  begin
+    case Typ of
+      1, 2, 6, 7: Result := 1;
+      3, 8:       Result := 2;
+      4, 9, 11:   Result := 4;
+      5, 10, 12:  Result := 8;
+      16, 17, 18: if BigTiff then Result := 8 else Result := 0;
+    else
+      Result := 0;
+    end;
+  end;
+var
+  Hdr: array[0..15] of Byte;
+  Ent: array[0..19] of Byte;
+  CntBuf: array[0..7] of Byte;
+  BpsBuf: array[0..15] of Byte;
+  BigEnd, BigTiff: Boolean;
+  RelSize, IfdOff, EntryCount, EntryPos, MaxInline, ElemSz, ByteCnt, ValOff, NextOff: QWord;
+  Width, Height, RowsPerStrip, TileW, TileH, SamplesPerPixel: QWord;
+  StripOffCnt, StripByteCnt, TileOffCnt, TileByteCnt, BpsCnt, ColorMapCnt: QWord;
+  StripOffType, TileOffType, Photometric, SampleFormat, BpsMax: Word;
+  HasBps, HasColorMap, BpsBad: Boolean;
+  IfdIter, NumEntries, EntSize, ValFieldOff, I, J, BpsRead: Integer;
+  Tag, Typ: Word;
+  ValU64, ChunkCount, TilesX, TilesY, ExpectedCmap: QWord;
+  Visited: array[0..63] of QWord;
+begin
+  Result := False;
+  ErrMsg := '';
+  if (S = nil) or (StartOff < 0) or (FileSize < StartOff + 8) then
+  begin
+    ErrMsg := 'truncated TIFF header';
+    Exit;
+  end;
+  RelSize := QWord(FileSize - StartOff);
+  S.Position := StartOff;
+  if S.Read(Hdr[0], 8) <> 8 then
+  begin
+    ErrMsg := 'short read on TIFF header';
+    Exit;
+  end;
+  if (Hdr[0] = Ord('I')) and (Hdr[1] = Ord('I')) then
+    BigEnd := False
+  else if (Hdr[0] = Ord('M')) and (Hdr[1] = Ord('M')) then
+    BigEnd := True
+  else
+  begin
+    ErrMsg := 'invalid TIFF byte order';
+    Exit;
+  end;
+
+  Tag := TiffU16(Hdr, 2, BigEnd);
+  if Tag = 42 then
+  begin
+    BigTiff := False;
+    MaxInline := 4;
+    EntSize := 12;
+    IfdOff := TiffU32(Hdr, 4, BigEnd);
+  end
+  else if Tag = 43 then
+  begin
+    BigTiff := True;
+    MaxInline := 8;
+    EntSize := 20;
+    if RelSize < 16 then
+    begin
+      ErrMsg := 'truncated BigTIFF header';
+      Exit;
+    end;
+    if S.Read(Hdr[8], 8) <> 8 then
+    begin
+      ErrMsg := 'short read on BigTIFF header';
+      Exit;
+    end;
+    if (TiffU16(Hdr, 4, BigEnd) <> 8) or (TiffU16(Hdr, 6, BigEnd) <> 0) then
+    begin
+      ErrMsg := 'invalid BigTIFF offset size';
+      Exit;
+    end;
+    IfdOff := TiffU64(Hdr, 8, BigEnd);
+  end
+  else
+  begin
+    ErrMsg := 'invalid TIFF version';
+    Exit;
+  end;
+
+  if (IfdOff = 0) or (IfdOff >= RelSize) then
+  begin
+    ErrMsg := 'TIFF IFD offset out of range';
+    Exit;
+  end;
+
+  IfdIter := 0;
+  FillChar(Visited, SizeOf(Visited), 0);
+  while IfdOff <> 0 do
+  begin
+    if IfdIter >= 64 then
+    begin
+      ErrMsg := 'too many TIFF IFDs';
+      Exit;
+    end;
+    for J := 0 to IfdIter - 1 do
+      if Visited[J] = IfdOff then
+      begin
+        ErrMsg := 'cyclic TIFF IFD chain';
+        Exit;
+      end;
+    Visited[IfdIter] := IfdOff;
+    Inc(IfdIter);
+
+    if BigTiff then
+    begin
+      if (IfdOff > RelSize) or (RelSize - IfdOff < 8) then
+      begin
+        ErrMsg := 'truncated BigTIFF IFD count';
+        Exit;
+      end;
+      S.Position := StartOff + Int64(IfdOff);
+      if S.Read(CntBuf[0], 8) <> 8 then
+      begin
+        ErrMsg := 'short read on BigTIFF IFD count';
+        Exit;
+      end;
+      ValU64 := TiffU64(CntBuf, 0, BigEnd);
+      EntryPos := IfdOff + 8;
+    end
+    else
+    begin
+      if (IfdOff > RelSize) or (RelSize - IfdOff < 2) then
+      begin
+        ErrMsg := 'truncated TIFF IFD count';
+        Exit;
+      end;
+      S.Position := StartOff + Int64(IfdOff);
+      if S.Read(CntBuf[0], 2) <> 2 then
+      begin
+        ErrMsg := 'short read on TIFF IFD count';
+        Exit;
+      end;
+      ValU64 := TiffU16(CntBuf, 0, BigEnd);
+      EntryPos := IfdOff + 2;
+    end;
+
+    if (ValU64 = 0) or (ValU64 > 1024) then
+    begin
+      ErrMsg := 'invalid TIFF IFD entry count';
+      Exit;
+    end;
+    NumEntries := Integer(ValU64);
+    if (EntryPos > RelSize) or (QWord(NumEntries) * QWord(EntSize) + MaxInline > RelSize - EntryPos) then
+    begin
+      ErrMsg := 'truncated TIFF IFD directory';
+      Exit;
+    end;
+
+    Width := 0;
+    Height := 0;
+    RowsPerStrip := 0;
+    TileW := 0;
+    TileH := 0;
+    SamplesPerPixel := 1;
+    StripOffCnt := 0;
+    StripByteCnt := 0;
+    TileOffCnt := 0;
+    TileByteCnt := 0;
+    StripOffType := 0;
+    TileOffType := 0;
+    BpsCnt := 0;
+    ColorMapCnt := 0;
+    Photometric := 0;
+    SampleFormat := 1;
+    BpsMax := 0;
+    HasBps := False;
+    HasColorMap := False;
+    BpsBad := False;
+
+    for I := 0 to NumEntries - 1 do
+    begin
+      S.Position := StartOff + Int64(EntryPos + QWord(I) * QWord(EntSize));
+      if S.Read(Ent[0], EntSize) <> EntSize then
+      begin
+        ErrMsg := 'short read on TIFF IFD entry';
+        Exit;
+      end;
+      Tag := TiffU16(Ent, 0, BigEnd);
+      Typ := TiffU16(Ent, 2, BigEnd);
+      if BigTiff then
+      begin
+        ValFieldOff := 12;
+        EntryCount := TiffU64(Ent, 4, BigEnd);
+        ValOff := TiffU64(Ent, 12, BigEnd);
+      end
+      else
+      begin
+        ValFieldOff := 8;
+        EntryCount := TiffU32(Ent, 4, BigEnd);
+        ValOff := TiffU32(Ent, 8, BigEnd);
+      end;
+
+      ElemSz := TiffElemSize(Typ, BigTiff);
+      if ElemSz = 0 then
+      begin
+        ErrMsg := 'invalid TIFF entry type';
+        Exit;
+      end;
+      // Guard fpc#42269: EntryCount * ElemSize wraparound / oversized allocation
+      if (EntryCount > 0) and (EntryCount > (High(QWord) div ElemSz)) then
+      begin
+        ErrMsg := 'TIFF entry count overflow';
+        Exit;
+      end;
+      ByteCnt := EntryCount * ElemSz;
+      if ByteCnt > 64 * 1024 * 1024 then
+      begin
+        ErrMsg := 'TIFF tag payload exceeds 64 MiB limit';
+        Exit;
+      end;
+      if ByteCnt > MaxInline then
+      begin
+        if (ValOff >= RelSize) or (ByteCnt > RelSize - ValOff) then
+        begin
+          ErrMsg := 'TIFF tag payload exceeds stream length';
+          Exit;
+        end;
+      end;
+      // Guard fpc#42267: ASCII tag EntryCount=0 causes SetLength(Result, -1)
+      if (Typ = 2) and (EntryCount = 0) then
+      begin
+        ErrMsg := 'TIFF ASCII tag has zero length';
+        Exit;
+      end;
+
+      // Helper scalar decode for 1-value SHORT/LONG/LONG8 tags
+      ValU64 := 0;
+      if EntryCount = 1 then
+      begin
+        if Typ = 3 then
+          ValU64 := TiffU16(Ent, ValFieldOff, BigEnd)
+        else if Typ = 4 then
+          ValU64 := TiffU32(Ent, ValFieldOff, BigEnd)
+        else if BigTiff and (Typ in [16, 17, 18]) then
+          ValU64 := ValOff;
+      end;
+
+      case Tag of
+        256: Width := ValU64;
+        257: Height := ValU64;
+        258: begin
+               HasBps := True;
+               BpsCnt := EntryCount;
+               if Typ <> 3 then BpsBad := True
+               else if (EntryCount = 1) then
+                 BpsMax := Word(ValU64)
+               else if (EntryCount > 0) and (EntryCount <= 8) then
+               begin
+                 FillChar(BpsBuf, SizeOf(BpsBuf), 0);
+                 BpsRead := Integer(EntryCount * 2);
+                 if ByteCnt <= MaxInline then
+                   Move(Ent[ValFieldOff], BpsBuf[0], BpsRead)
+                 else
+                 begin
+                   S.Position := StartOff + Int64(ValOff);
+                   if S.Read(BpsBuf[0], BpsRead) <> BpsRead then
+                   begin
+                     ErrMsg := 'truncated TIFF BitsPerSample';
+                     Exit;
+                   end;
+                 end;
+                 for J := 0 to Integer(EntryCount) - 1 do
+                   if TiffU16(BpsBuf, J * 2, BigEnd) > BpsMax then
+                     BpsMax := TiffU16(BpsBuf, J * 2, BigEnd);
+               end;
+             end;
+        262: Photometric := Word(ValU64);
+        273: begin StripOffCnt := EntryCount; StripOffType := Typ; end;
+        277: if EntryCount = 1 then SamplesPerPixel := ValU64;
+        278: RowsPerStrip := ValU64;
+        279: StripByteCnt := EntryCount;
+        320: begin HasColorMap := True; ColorMapCnt := EntryCount; end;
+        322: TileW := ValU64;
+        323: TileH := ValU64;
+        324: begin TileOffCnt := EntryCount; TileOffType := Typ; end;
+        325: TileByteCnt := EntryCount;
+        339: if (EntryCount >= 1) and (Typ = 3) then
+               SampleFormat := TiffU16(Ent, ValFieldOff, BigEnd);
+      end;
+    end;
+
+    // Validate IFD dimensions & chunk structure (guards fpc#42266 and OOMs)
+    if (Width = 0) or (Height = 0) or
+       (Width > LAZ_MAX_IMAGE_DIM) or (Height > LAZ_MAX_IMAGE_DIM) or
+       (Width * Height > LAZ_MAX_IMAGE_PIXELS) then
+    begin
+      ErrMsg := 'TIFF dimensions exceed safety limit';
+      Exit;
+    end;
+    if (not HasBps) or BpsBad or (SamplesPerPixel = 0) or (BpsCnt <> SamplesPerPixel) then
+    begin
+      ErrMsg := 'TIFF BitsPerSample does not match SamplesPerPixel';
+      Exit;
+    end;
+    if Photometric = 3 then
+    begin
+      if (SampleFormat = 3) or (BpsMax = 0) or (BpsMax > 16) then
+      begin
+        ErrMsg := 'unsupported TIFF floating-point or >16-bit palette';
+        Exit;
+      end;
+      ExpectedCmap := (QWord(1) shl BpsMax) * 3;
+      if (not HasColorMap) or (ColorMapCnt <> ExpectedCmap) then
+      begin
+        ErrMsg := 'TIFF ColorMap size mismatch';
+        Exit;
+      end;
+    end;
+
+    if TileW > 0 then
+    begin
+      if (TileH = 0) then
+      begin
+        ErrMsg := 'TIFF missing TileLength';
+        Exit;
+      end;
+      TilesX := (Width + TileW - 1) div TileW;
+      TilesY := (Height + TileH - 1) div TileH;
+      if (TilesX > 0) and (TilesY > (High(QWord) div TilesX)) then
+      begin
+        ErrMsg := 'TIFF tile count overflow';
+        Exit;
+      end;
+      ChunkCount := TilesX * TilesY;
+      if (TileOffCnt < ChunkCount) or (TileByteCnt < ChunkCount) then
+      begin
+        ErrMsg := 'TIFF tile offset/bytecount mismatch';
+        Exit;
+      end;
+      if BigTiff and (ChunkCount >= 2) and (TileOffType in [3, 4]) then
+      begin
+        ErrMsg := 'unsupported BigTIFF non-64-bit TileOffsets';
+        Exit;
+      end;
+    end
+    else
+    begin
+      if RowsPerStrip = 0 then
+      begin
+        ErrMsg := 'TIFF missing RowsPerStrip';
+        Exit;
+      end;
+      ChunkCount := ((Height - 1) div RowsPerStrip) + 1;
+      if (StripOffCnt < ChunkCount) or (StripByteCnt < ChunkCount) then
+      begin
+        ErrMsg := 'TIFF strip offset/bytecount mismatch';
+        Exit;
+      end;
+      if BigTiff and (ChunkCount >= 2) and (StripOffType in [3, 4]) then
+      begin
+        ErrMsg := 'unsupported BigTIFF non-64-bit StripOffsets';
+        Exit;
+      end;
+    end;
+
+    S.Position := StartOff + Int64(EntryPos + QWord(NumEntries) * QWord(EntSize));
+    if BigTiff then
+    begin
+      if S.Read(CntBuf[0], 8) <> 8 then
+      begin
+        ErrMsg := 'short read on next BigTIFF IFD offset';
+        Exit;
+      end;
+      NextOff := TiffU64(CntBuf, 0, BigEnd);
+    end
+    else
+    begin
+      if S.Read(CntBuf[0], 4) <> 4 then
+      begin
+        ErrMsg := 'short read on next TIFF IFD offset';
+        Exit;
+      end;
+      NextOff := TiffU32(CntBuf, 0, BigEnd);
+    end;
+    if NextOff >= RelSize then
+    begin
+      ErrMsg := 'TIFF next IFD offset out of range';
+      Exit;
+    end;
+    IfdOff := NextOff;
+  end;
+
+  S.Position := StartOff;
+  Result := True;
+end;
+
 function LazValidateImageStream(S: TStream; out ErrMsg: string): Boolean;
 var
   Hdr: array[0..127] of Byte;
@@ -3498,6 +3916,15 @@ begin
           ((Hdr[2] = 9) or (Hdr[2] = 10) or (Hdr[2] = 13) or (Hdr[2] = 32)) then
   begin
     if not LazValidatePNMStream(S, ErrMsg) then
+      Exit;
+  end
+  else if (N >= 4) and
+          (((Hdr[0] = Ord('I')) and (Hdr[1] = Ord('I')) and
+            (((Hdr[2] = 42) or (Hdr[2] = 43)) and (Hdr[3] = 0))) or
+           ((Hdr[0] = Ord('M')) and (Hdr[1] = Ord('M')) and
+            ((Hdr[2] = 0) and ((Hdr[3] = 42) or (Hdr[3] = 43))))) then
+  begin
+    if not LazValidateTiffStream(S, 0, FileSize, ErrMsg) then
       Exit;
   end;
 
