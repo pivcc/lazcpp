@@ -3046,6 +3046,51 @@ begin
   Result := LazValidateDIBStreamEx(S, StartPos, StreamEnd, -1, IsIcon, ErrMsg);
 end;
 
+function LazValidatePngChunks(S: TStream; StartOff, EndOff: Int64; out ErrMsg: string): Boolean;
+var
+  ChHdr: array[0..7] of Byte;
+  Pos, Rem, ChunkLen: Int64;
+begin
+  Result := False;
+  if (StartOff < 0) or (EndOff - StartOff < 33) then
+  begin
+    ErrMsg := 'invalid or truncated PNG IHDR';
+    Exit;
+  end;
+  Pos := StartOff + 8;
+  while Pos < EndOff do
+  begin
+    Rem := EndOff - Pos;
+    if Rem < 12 then
+    begin
+      ErrMsg := 'truncated PNG chunk header or CRC';
+      Exit;
+    end;
+    S.Position := Pos;
+    if S.Read(ChHdr[0], 8) <> 8 then
+    begin
+      ErrMsg := 'short read on PNG chunk header';
+      Exit;
+    end;
+    ChunkLen := Int64(ReadBE32(ChHdr, 0));
+    if (ChunkLen > $7FFFFFFF) or (ChunkLen > Rem - 12) then
+    begin
+      ErrMsg := 'PNG chunk length exceeds stream length';
+      Exit;
+    end;
+    if (ChHdr[4] = Ord('I')) and (ChHdr[5] = Ord('E')) and
+       (ChHdr[6] = Ord('N')) and (ChHdr[7] = Ord('D')) then
+    begin
+      S.Position := StartOff;
+      Result := True;
+      Exit;
+    end;
+    Pos := Pos + 12 + ChunkLen;
+  end;
+  S.Position := StartOff;
+  Result := True;
+end;
+
 function LazValidateIconStream(S: TStream; out ErrMsg: string): Boolean;
 var
   Dir: array[0..5] of Byte;
@@ -3140,6 +3185,8 @@ begin
         ErrMsg := 'PNG dimensions inside ICO exceed safety limit';
         Exit;
       end;
+      if not LazValidatePngChunks(S, EntryOff, EntryEnd, ErrMsg) then
+        Exit;
     end
     else if not LazValidateDIBStreamEx(S, EntryOff, EntryEnd, -1, True, ErrMsg) then
       Exit;
@@ -3435,6 +3482,8 @@ begin
       ErrMsg := 'PNG dimensions exceed safety limit';
       Exit;
     end;
+    if not LazValidatePngChunks(S, 0, FileSize, ErrMsg) then
+      Exit;
   end
   else if (N >= 6) and
           (Hdr[0] = Ord('G')) and (Hdr[1] = Ord('I')) and (Hdr[2] = Ord('F')) and
