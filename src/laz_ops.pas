@@ -41,6 +41,7 @@ function LazValidateDIBStream(S: TStream; StartPos, StreamEnd: Int64;
 function LazValidateIconStream(S: TStream; out ErrMsg: string): Boolean;
 function LazValidateIcnsStream(S: TStream; out ErrMsg: string): Boolean;
 function LazValidateTiffStream(S: TStream; StartOff, FileSize: Int64; out ErrMsg: string): Boolean;
+function LazValidateXpmStream(S: TStream; StartOff, FileSize: Int64; out ErrMsg: string): Boolean;
 function LazValidateImageStream(S: TStream; out ErrMsg: string): Boolean;
 
 // Application & UI thread dispatch
@@ -3815,6 +3816,218 @@ begin
   Result := True;
 end;
 
+function LazValidateXpmStream(S: TStream; StartOff, FileSize: Int64; out ErrMsg: string): Boolean;
+const
+  LAZ_MAX_XPM_CPP = 256;
+var
+  RelSize: Int64;
+  Src: AnsiString;
+  SrcLen, SrcPos: Integer;
+  LS, LE, ReadPos, I, ColorStart, ColorEnd, HexLen: Integer;
+  W, H, ColorCount, Cpp, XHot, YHot: Int64;
+  KeyStr: string;
+  SeenKeys: TStringList;
+
+  function ReadNextLine(out LineStart, LineEnd: Integer): Boolean;
+  begin
+    Result := False;
+    while SrcPos <= SrcLen do
+    begin
+      case Src[SrcPos] of
+        '/':
+          begin
+            if (SrcPos < SrcLen) and (Src[SrcPos + 1] = '*') then
+            begin
+              Inc(SrcPos, 2);
+              while SrcPos < SrcLen do
+              begin
+                if (Src[SrcPos] = '*') and (Src[SrcPos + 1] = '/') then
+                begin
+                  Inc(SrcPos, 2);
+                  Break;
+                end;
+                Inc(SrcPos);
+              end;
+            end else
+            begin
+              ErrMsg := 'invalid XPM syntax';
+              Exit;
+            end;
+          end;
+        '"':
+          begin
+            Inc(SrcPos);
+            LineStart := SrcPos;
+            while SrcPos < SrcLen do
+            begin
+              if (Src[SrcPos] = '"') and (Src[SrcPos - 1] <> '\') then
+              begin
+                LineEnd := SrcPos;
+                Inc(SrcPos);
+                Exit(True);
+              end;
+              Inc(SrcPos);
+            end;
+            ErrMsg := 'unterminated XPM string';
+            Exit;
+          end;
+      else
+        Inc(SrcPos);
+      end;
+    end;
+    ErrMsg := 'unexpected end of XPM stream';
+  end;
+
+  function ReadNumber(var Pos: Integer; LineEnd: Integer; Required: Boolean; out Val: Int64): Boolean;
+  var
+    Digit: Int64;
+  begin
+    Result := False;
+    Val := 0;
+    while (Pos < LineEnd) and (Src[Pos] in [' ', #9]) do
+      Inc(Pos);
+    if (Pos < LineEnd) and (Src[Pos] in ['0'..'9']) then
+    begin
+      repeat
+        Digit := Ord(Src[Pos]) - Ord('0');
+        if Val > (High(Integer) - Digit) div 10 then
+        begin
+          ErrMsg := 'XPM header number overflow';
+          Exit;
+        end;
+        Val := Val * 10 + Digit;
+        Inc(Pos);
+      until (Pos >= LineEnd) or not (Src[Pos] in ['0'..'9']);
+      Result := True;
+    end
+    else if Required then
+      ErrMsg := 'XPM header number expected'
+    else
+      Result := True;
+  end;
+
+begin
+  Result := False;
+  ErrMsg := '';
+  RelSize := FileSize - StartOff;
+  if (S = nil) or (StartOff < 0) or (RelSize < 9) or (RelSize > LAZ_MAX_IMAGE_FILE_BYTES) then
+  begin
+    ErrMsg := 'invalid XPM stream bounds';
+    Exit;
+  end;
+  SetLength(Src, Integer(RelSize));
+  S.Position := StartOff;
+  if S.Read(Src[1], Integer(RelSize)) <> Integer(RelSize) then
+  begin
+    ErrMsg := 'short read on XPM stream';
+    Exit;
+  end;
+  S.Position := StartOff;
+  SrcLen := Length(Src);
+  SrcPos := 1;
+
+  if not ReadNextLine(LS, LE) then Exit;
+  ReadPos := LS;
+  if not ReadNumber(ReadPos, LE, True, W) then Exit;
+  if not ReadNumber(ReadPos, LE, True, H) then Exit;
+  if not ReadNumber(ReadPos, LE, True, ColorCount) then Exit;
+  if not ReadNumber(ReadPos, LE, True, Cpp) then Exit;
+  if not ReadNumber(ReadPos, LE, False, XHot) then Exit;
+  if not ReadNumber(ReadPos, LE, XHot <> 0, YHot) then Exit;
+
+  if (W <= 0) or (H <= 0) or
+     (W > LAZ_MAX_IMAGE_DIM) or (H > LAZ_MAX_IMAGE_DIM) or
+     (W * H > LAZ_MAX_IMAGE_PIXELS) then
+  begin
+    ErrMsg := 'XPM dimensions exceed safety limit';
+    Exit;
+  end;
+  if (ColorCount < 1) or (ColorCount > SrcLen) then
+  begin
+    ErrMsg := 'invalid XPM color count';
+    Exit;
+  end;
+  if (Cpp < 1) or (Cpp > SrcLen) or (Cpp > LAZ_MAX_XPM_CPP) then
+  begin
+    ErrMsg := 'invalid XPM chars per pixel';
+    Exit;
+  end;
+
+  SeenKeys := nil;
+  try
+    if ColorCount <= 4096 then
+    begin
+      SeenKeys := TStringList.Create;
+      SeenKeys.CaseSensitive := True;
+      SeenKeys.Duplicates := dupError;
+      SeenKeys.Sorted := True;
+    end;
+    for I := 1 to Integer(ColorCount) do
+    begin
+      if not ReadNextLine(LS, LE) then Exit;
+      if LE - LS < Integer(Cpp) then
+      begin
+        ErrMsg := 'XPM palette line too short';
+        Exit;
+      end;
+      if SeenKeys <> nil then
+      begin
+        KeyStr := Copy(Src, LS, Integer(Cpp));
+        if SeenKeys.IndexOf(KeyStr) >= 0 then
+        begin
+          ErrMsg := 'duplicate XPM palette symbol';
+          Exit;
+        end;
+        SeenKeys.Add(KeyStr);
+      end;
+      ReadPos := LS + Integer(Cpp);
+      while (ReadPos < LE) and (Src[ReadPos] in [' ', #9]) do
+        Inc(ReadPos);
+      if (ReadPos >= LE) or not (Src[ReadPos] in ['c', 's']) then
+      begin
+        ErrMsg := 'invalid XPM palette key';
+        Exit;
+      end;
+      Inc(ReadPos);
+      while (ReadPos < LE) and (Src[ReadPos] in [' ', #9]) do
+        Inc(ReadPos);
+      if ReadPos >= LE then
+      begin
+        ErrMsg := 'missing XPM palette color';
+        Exit;
+      end;
+      if Src[ReadPos] = '#' then
+      begin
+        Inc(ReadPos);
+        ColorStart := ReadPos;
+        while (ReadPos < LE) and (Src[ReadPos] in ['0'..'9', 'A'..'F', 'a'..'f']) do
+          Inc(ReadPos);
+        ColorEnd := ReadPos;
+        HexLen := ColorEnd - ColorStart;
+        if not (HexLen in [3, 6, 9, 12]) then
+        begin
+          ErrMsg := 'invalid XPM hex color';
+          Exit;
+        end;
+      end;
+    end;
+  finally
+    SeenKeys.Free;
+  end;
+
+  for I := 1 to Integer(H) do
+  begin
+    if not ReadNextLine(LS, LE) then Exit;
+    if Cpp * W > Int64(LE - LS) then
+    begin
+      ErrMsg := 'XPM pixel line too short';
+      Exit;
+    end;
+  end;
+
+  Result := True;
+end;
+
 function LazValidateImageStream(S: TStream; out ErrMsg: string): Boolean;
 var
   Hdr: array[0..127] of Byte;
@@ -3925,6 +4138,14 @@ begin
             ((Hdr[2] = 0) and ((Hdr[3] = 42) or (Hdr[3] = 43))))) then
   begin
     if not LazValidateTiffStream(S, 0, FileSize, ErrMsg) then
+      Exit;
+  end
+  else if (N >= 9) and
+          (Hdr[0] = Ord('/')) and (Hdr[1] = Ord('*')) and (Hdr[2] = Ord(' ')) and
+          (Hdr[3] = Ord('X')) and (Hdr[4] = Ord('P')) and (Hdr[5] = Ord('M')) and
+          (Hdr[6] = Ord(' ')) and (Hdr[7] = Ord('*')) and (Hdr[8] = Ord('/')) then
+  begin
+    if not LazValidateXpmStream(S, 0, FileSize, ErrMsg) then
       Exit;
   end;
 
