@@ -964,7 +964,22 @@ const
             Sub.Free;
           end;
         end
-        else if not ((ItemSig[0] = Ord('/')) and (ItemSig[1] = Ord('*'))) then
+        else if (ItemSig[0] = Ord('/')) and (ItemSig[1] = Ord('*')) then
+        begin
+          // DoReadLaz2 routes any '/*' prefix to TPixmap; validate XPM body here.
+          if not ReadSlice(S, ItemStart, Int64(ItemSize), Sub) then
+          begin
+            AErrMsg := 'invalid ImageList LAZ2 XPM slice';
+            Exit;
+          end;
+          try
+            if not LazValidateXpmStream(Sub, 0, Int64(ItemSize), AErrMsg) then
+              Exit;
+          finally
+            Sub.Free;
+          end;
+        end
+        else
         begin
           AErrMsg := 'unsupported ImageList LAZ2 item format';
           Exit;

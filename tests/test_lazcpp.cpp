@@ -660,6 +660,51 @@ int main(int argc, char **argv) {
             CHECK(drawCellHits >= 1, "StringGrid onDrawCell callback fired");
             CHECK(virtualDataHits >= 0 && wheelHits >= 0, "Virtual ListView onData + onMouseWheel bound cleanly");
         }
+        // Regression (v1.6.5): ImageList LAZ2 '/*' XPM items must be validated via LazValidateXpmStream.
+        {
+            auto makeLaz2XpmLfm = [](const std::string &xpm) {
+                std::vector<uint8_t> blob;
+                auto pushLe32 = [&](uint32_t v) {
+                    blob.push_back(static_cast<uint8_t>(v & 0xFF));
+                    blob.push_back(static_cast<uint8_t>((v >> 8) & 0xFF));
+                    blob.push_back(static_cast<uint8_t>((v >> 16) & 0xFF));
+                    blob.push_back(static_cast<uint8_t>((v >> 24) & 0xFF));
+                };
+                blob.push_back(static_cast<uint8_t>('l'));
+                blob.push_back(static_cast<uint8_t>('i'));
+                pushLe32(1); // count
+                pushLe32(1); // width
+                pushLe32(1); // height
+                pushLe32(static_cast<uint32_t>(xpm.size()));
+                blob.insert(blob.end(), xpm.begin(), xpm.end());
+
+                static const char kHex[] = "0123456789ABCDEF";
+                std::string lfm = "object XpmIlForm: TForm\n  object Il: TImageList\n    Bitmap = {";
+                for (uint8_t b : blob) {
+                    lfm.push_back(kHex[(b >> 4) & 0xF]);
+                    lfm.push_back(kHex[b & 0xF]);
+                }
+                lfm += "}\n  end\nend\n";
+                return lfm;
+            };
+
+            const std::string badPrefix = makeLaz2XpmLfm("/* not xpm */");
+            auto fBad1 = laz::Form::createStandalone();
+            CHECK(!fBad1->loadFromMemory(badPrefix.data(), static_cast<int32_t>(badPrefix.size())),
+                  "ImageList LAZ2 rejects malformed /* non-XPM item");
+
+            const std::string badCpp = makeLaz2XpmLfm(
+                "/* XPM */\nstatic char *x[] = {\n\"1 1 1 999999\",\n\"a c #000000\",\n\"a\"\n};");
+            auto fBad2 = laz::Form::createStandalone();
+            CHECK(!fBad2->loadFromMemory(badCpp.data(), static_cast<int32_t>(badCpp.size())),
+                  "ImageList LAZ2 rejects XPM item with excessive chars_per_pixel");
+
+            const std::string goodXpm = makeLaz2XpmLfm(
+                "/* XPM */\nstatic char *x[] = {\n\"1 1 1 1\",\n\"a c #000000\",\n\"a\"\n};");
+            auto fGood = laz::Form::createStandalone();
+            CHECK(fGood->loadFromMemory(goodXpm.data(), static_cast<int32_t>(goodXpm.size())),
+                  "ImageList LAZ2 accepts valid 1x1 XPM item");
+        }
         CHECK(laz::Runtime::activeCallbackCount() == 0, "all perf/async/virtual/drawCell callbacks auto-freed");
     } catch (const std::exception &ex) {
         std::cerr << "UNHANDLED EXCEPTION: " << ex.what() << "\n";
